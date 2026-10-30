@@ -875,6 +875,12 @@ function setProviderEnabled(bullswarmDir, pool, enabled, reason = null) {
   updateState(bullswarmDir, (state) => {
     toggle = setPoolEnabled(state, pool, enabled, { via: 'set-provider', reason });
   });
+  // The next load renames pool keys. Report the flag that load actually
+  // keeps, not the value this call asked to write.
+  const saved = loadState(bullswarmDir).pools?.[pool]?.enabled;
+  if (saved !== enabled) {
+    throw new Error(`pool "${pool}" enabled flag did not stick (saved ${saved}, wanted ${enabled})`);
+  }
   return { action: 'provider-updated', pool, enabled, toggle };
 }
 
