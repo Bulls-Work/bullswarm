@@ -36,11 +36,13 @@ import {
   restoreChangedOutOfScope, runStepEvidence,
 } from './evidence-runner.js';
 import {
-  attemptSilenceTimeoutSec, noProgressLimitApplies, workerNoProgressTimeoutSec, workerSilenceTimeoutSec,
+  attemptSilenceTimeoutSec, noNewGroundLimitApplies, noProgressLimitApplies, workerNoNewGroundTimeoutSec,
+  workerNoProgressTimeoutSec, workerSilenceTimeoutSec,
 } from './dispatch-silence.js';
 import { createFileChangeClock } from '../lib/stale.js';
 import { authHoldActive, preparePools, retryPoolTiers, retryTierNote, selectedModel } from './dispatch-pools.js';
 import { authHoldText, clearAuthHolds, recordAuthFailure } from '../lib/auth-hold.js';
+import { createNewGroundTracker } from '../lib/new-ground.js';
 import { attemptPaths, evidenceLogFile, fileBytes, runIdFromPaths, withAttemptArtifacts } from './dispatch-attempt-files.js';
 import {
   captureDiffSnapshot, hashTerritory, headCommit, statDeliverablePaths, territoryFiles, trackedFiles, uniquePaths,
@@ -278,6 +280,7 @@ async function dispatchUncapped({
   // Seconds a build or chore step may change no file before its worker is
   // stopped as `stalled`; null reads BULLSWARM_WORKER_NO_PROGRESS_SEC, 0 is off.
   noProgressTimeoutSec = null,
+  noNewGroundTimeoutSec = null,
   shouldCancel = null,
   onAttempt = null,
   onSpawn = null,
@@ -370,6 +373,11 @@ async function dispatchUncapped({
     ? (noProgressTimeoutSec !== null && noProgressTimeoutSec !== undefined
       ? Number(noProgressTimeoutSec)
       : workerNoProgressTimeoutSec(parentEnv))
+    : 0;
+  const noNewGroundSec = noNewGroundLimitApplies(action)
+    ? (noNewGroundTimeoutSec !== null && noNewGroundTimeoutSec !== undefined
+      ? Number(noNewGroundTimeoutSec)
+      : workerNoNewGroundTimeoutSec(parentEnv))
     : 0;
   const effort = action.effort ?? DEFAULT_EFFORT_BY_LANE[action.lane] ?? 'medium';
   const failedProbes = new Set();
@@ -925,6 +933,9 @@ async function dispatchUncapped({
       caller: runDir ? readGoalCaller(runDir) : null,
     }));
     let workerPid = null;
+    // Analyze steps: the last new tool target, new analysis text or edit.
+    const newGround = noNewGroundSec > 0 ? createNewGroundTracker({ cwd: targetDir, startedAtMs: Date.parse(startedAt) }) : null;
+    const editClock = newGround ? createFileChangeClock({ streamFile: files.streamFile, targetDir: null, action, startedAtMs: Date.parse(startedAt) }) : null;
     let verdict;
     let snapshot = { ok: false, statText: '', changedFiles: [] };
     let deliverableFact = null;
@@ -945,6 +956,10 @@ async function dispatchUncapped({
             streamFile: files.streamFile, targetDir, action, startedAtMs: Date.parse(startedAt),
           }),
         } : {}),
+        ...(newGround ? {
+          newGroundTimeoutSec: noNewGroundSec,
+          newGroundAt: () => Math.max(newGround.lastAt(), editClock() ?? 0),
+        } : {}),
         processGroup: true,
         onSpawn: (pid) => {
           workerPid = pid;
@@ -953,7 +968,7 @@ async function dispatchUncapped({
         },
         outputValidator,
         onActivity,
-        onAgentEvent,
+        onAgentEvent: newGround ? (event, fullSummary) => { newGround.observe(event, fullSummary); onAgentEvent?.(event, fullSummary); } : onAgentEvent,
         onAgentProgress,
         bullswarmDir,
         poolName: pool.name,
@@ -1353,10 +1368,12 @@ async function dispatchUncapped({
       ...(kind === 'stalled'
         ? {
           stalled: true, partialOutput: files.outFile,
-          // The limit that stopped it: silence, or no file change.
+          // The limit that stopped it: silence, no file change, or no new ground.
           ...(verdict?.meta?.stalledBy === 'no-progress'
             ? { stalledBy: 'no-progress', noProgressSec }
-            : { stalledBy: 'silence', silentSec: attemptSilenceSec }),
+            : verdict?.meta?.stalledBy === 'no-new-ground'
+              ? { stalledBy: 'no-new-ground', noNewGroundSec }
+              : { stalledBy: 'silence', silentSec: attemptSilenceSec }),
         }
         : {}),
     });
@@ -1481,7 +1498,9 @@ async function dispatchUncapped({
     } else if (kind === 'stalled') {
       fallbackWhy = verdict?.meta?.stalledBy === 'no-progress'
         ? `fallback from ${pool.name} after no file change for ${Math.round(noProgressSec)}s`
-        : `fallback from ${pool.name} after stall ${Math.round(attemptSilenceSec)}s`;
+        : verdict?.meta?.stalledBy === 'no-new-ground'
+          ? `fallback from ${pool.name} after no new file or command for ${Math.round(noNewGroundSec)}s`
+          : `fallback from ${pool.name} after stall ${Math.round(attemptSilenceSec)}s`;
     }
   }
 

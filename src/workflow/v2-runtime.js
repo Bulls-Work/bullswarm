@@ -737,6 +737,7 @@ async function runV2Kernel({
               silentSec: record.silentSec ?? null,
               ...(record.stalledBy ? { stalledBy: record.stalledBy } : {}),
               ...(record.noProgressSec != null ? { noProgressSec: record.noProgressSec } : {}),
+              ...(record.noNewGroundSec != null ? { noNewGroundSec: record.noNewGroundSec } : {}),
             } : {}),
           });
         }
