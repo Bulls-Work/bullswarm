@@ -85,7 +85,7 @@ const TABLE = {
   'caps clear': ['pool', 'json'],
   pools: ['force', 'json', 'pool', 'max-age'],
   'pools label': ['list', 'clear', 'json'],
-  place: ['role', 'current', 'pin', 'avoid', 'five-hour-cap', 'json'],
+  place: ['role', 'current', 'pin', 'avoid', 'five-hour-cap', 'max-age', 'json'],
   assignments: ['json', 'max-age'],
   doctor: ['json'],
   home: [],
