@@ -702,7 +702,9 @@ async function dispatchUncapped({
     };
     // A retry that moves pools (after a sign-in failure or any other) tries
     // the pools running the failed attempt's model first, then its model
-    // family, then the rest; pace ranks inside each tier (retryPoolTiers).
+    // family, then the rest. A failure that recorded no model uses the model
+    // that pool would run for the tier; with none, the same provider comes
+    // before the rest (retryPoolTiers). Pace ranks inside each tier.
     // The router's own ordering comes first: a pool it puts behind the others
     // over the whole list (a 5-hour forecast past 100%, or near its 5-hour
     // limit while another pool is behind pace) is kept out of the tiers while
@@ -724,7 +726,13 @@ async function dispatchUncapped({
         if (!tierRoute.pick) continue;
         route = tierRoute;
         if (tier.pools.length < routingPools.length) {
-          tierNote = `retry kept to pools running ${tier.match === 'model' ? 'the same model as' : 'the same model family as'} the failed attempt (${failedAttempt.model})`;
+          const shown = tier.failedModel ?? failedAttempt.model;
+          const kept = tier.match === 'model'
+            ? `pools running the same model as the failed attempt (${shown})`
+            : tier.match === 'provider'
+              ? `pools of the same provider as the failed attempt (${modelFamilyOf(lastPool)})`
+              : `pools running the same model family as the failed attempt (${shown})`;
+          tierNote = `retry kept to ${kept}`;
         }
         break;
       }
