@@ -2,6 +2,7 @@
 // bullswarm — route work across coding-agent CLI subscriptions.
 
 import { cachedCall, cachedCallMain } from '../src/lib/pools-cache.js';
+import { withJsonUsageErrors } from '../src/lib/json-usage-error.js';
 
 const argv = process.argv.slice(2);
 
@@ -14,7 +15,7 @@ const run = argv.length === 1 && (argv[0] === '--version' || argv[0] === 'versio
   ? import('../src/lib/version.js').then((m) => { console.log(m.getVersion()); return 0; })
   : cachedCall(argv) !== null
     ? cachedCallMain(argv)
-    : import('../src/cli.js').then((m) => m.main(argv));
+    : withJsonUsageErrors(argv, () => import('../src/cli.js').then((m) => m.main(argv)));
 
 run.then(
   (code) => { process.exitCode = code; },
