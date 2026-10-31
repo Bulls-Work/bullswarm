@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { MAX_TIMEOUT_SEC } from '../lib/run-delegate.js';
 import { resolveRunId, v2RunnerLiveness, isLegacyRunDir, readKernelStderrTail, runStartingFacts, startingRunLine } from './short-id.js';
 import { legacyRunSummary, legacySummaryLines } from './cli-run-lookup.js';
-import { invalidStateLine, invalidStateOf } from './invalid-state.js';
+import { invalidStateLine, readInvalidStateMarker } from './invalid-state.js';
 import { glyphs } from '../lib/glyphs.js';
 import { withPoolLabels } from '../lib/pool-labels.js';
 import { hasPassingRequirementEvidence, isProgramWorkflow } from './execution-policy.js';
@@ -1343,9 +1343,9 @@ export async function runWorkflowWatch(bullswarmDir, token, {
   // A watch that waited for the run to start has spent part of --timeout.
   let startedMs = resolved.waitedForStart ? watchBeganMs : null;
   while (true) {
-    // A state that fails validation never changes by itself and no kernel can
-    // load it: say so and stop rather than wait for an outcome.
-    const invalid = invalidStateOf(resolved.runDir);
+    // A verb or kernel that found the state invalid left a marker: say so and
+    // stop rather than wait for an outcome. Watch never validates by itself.
+    const invalid = readInvalidStateMarker(resolved.runDir);
     if (invalid) { console.error(invalidStateLine(resolved.shortId ?? resolved.runId, invalid)); return 1; }
     const state = withV2Cancellation(readJson(statePath), resolved.runDir);
     if (state) {

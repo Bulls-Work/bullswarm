@@ -62,7 +62,7 @@ export async function wfCancel(opts, { ensureHome } = {}) {
   ensureHome?.();
   const legacy = legacyRunRefusal(token, opts, 'cancel');
   if (legacy !== null) return legacy;
-  const invalid = invalidStateRefusal(BULLSWARM_DIR(), token);
+  const invalid = invalidStateRefusal(BULLSWARM_DIR(), token, 'cancel');
   if (invalid !== null) return invalid;
   let resolvedRun;
   try { resolvedRun = loadV2RunState(token); }
@@ -195,8 +195,6 @@ export async function wfResume(opts, { ensureHome } = {}) {
   ensureHome?.();
   const viewOnly = drivableRunRefusal(token, opts, 'resume');
   if (viewOnly !== null) return viewOnly;
-  const invalid = invalidStateRefusal(BULLSWARM_DIR(), token);
-  if (invalid !== null) return invalid;
   const resolvedRun = resolveRunId(BULLSWARM_DIR(), token);
   if (!resolvedRun) { console.error(`✗ no run found for "${token}"`); return 1; }
   const durableGoalPath = join(resolvedRun.runDir, 'goal.json');
@@ -210,6 +208,9 @@ export async function wfResume(opts, { ensureHome } = {}) {
     console.error(`✗ goal cwd is not an existing directory: ${doc.intent?.cwd ?? '(missing)'}`);
     return 1;
   }
+  // Checked after the goal is known to exist, before anything is started or lifted.
+  const invalid = invalidStateRefusal(BULLSWARM_DIR(), token, 'resume');
+  if (invalid !== null) return invalid;
   // Resume is the one command that lifts a pause. A pause still draining is
   // withdrawn and the live kernel simply carries on.
   try {
@@ -259,7 +260,7 @@ export function wfSteer(opts, { ensureHome } = {}) {
   ensureHome?.();
   const viewOnly = drivableRunRefusal(token, opts, 'steer');
   if (viewOnly !== null) return viewOnly;
-  const invalid = invalidStateRefusal(BULLSWARM_DIR(), token);
+  const invalid = invalidStateRefusal(BULLSWARM_DIR(), token, 'steer');
   if (invalid !== null) return invalid;
   try {
     const result = queueSteering(BULLSWARM_DIR(), token, message);
