@@ -25,7 +25,7 @@ import { attachForecast } from './lib/forecast.js';
 import {
   clearPoolLabel, poolLabel, poolLabelEntries, resolvePoolId, setPoolLabel, withPoolLabels,
 } from './lib/pool-labels.js';
-import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, runStepRequest } from './lib/run-step.js';
+import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
 import { normaliseProgramV3 } from './workflow/program-v3.js';
 import { meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
 import { previewStepPick } from './workflow/pick-preview.js';
@@ -494,6 +494,7 @@ export async function cmdRun(opts, dependencies = {}) {
     // A preview is a pure read (D3): no strategy refresh, no ledger entry, no
     // decision log, no run folder. It dispatches nothing, so no --check hint.
     const { pools } = await buildPools();
+    for (const line of unknownAvoidWarnings(request, pools)) console.error(line);
     const [action] = normaliseProgramV3(runStepProgram(request)).steps;
     verdict = await previewStepPick({
       action, pools, bullswarmDir: home, coreState: state, targetDir: request.targetDir, runReasoning: request.reasoning,
@@ -508,6 +509,7 @@ export async function cmdRun(opts, dependencies = {}) {
     // Only an explicitly approved strategy policy may change assignments.
     await (dependencies.refreshStrategy ?? maybeRefreshStrategy)(home);
     const { pools } = await buildPools();
+    for (const line of unknownAvoidWarnings(request, pools)) console.error(line);
     verdict = await (dependencies.runOneStep ?? runOneStep)({
       bullswarmDir: home, request, pools,
       ...(opts['no-wait'] ? { noWait: true } : {}),
