@@ -9,6 +9,7 @@ import { readEvents } from './events.js';
 import { routeSummary } from './step-route.js';
 import { runWorkflowWatch } from './watch-cli.js';
 import { helpText, usageLine } from '../help.js';
+import { reportUsageError } from '../lib/json-usage-error.js';
 import { stepPageModel } from './step-model.js';
 import { taskStepInput, taskStepModel } from './task-step.js';
 import { stepJsonModel } from './step-json.js';
@@ -27,7 +28,7 @@ export function wfEvents(opts, { ensureHome } = {}) {
   if (flagExit !== null) return flagExit;
   const token = opts.rest[0];
   if (!token) {
-    console.error(`usage: ${usageLine(['workflow', 'events'])}`);
+    console.error(`usage: ${usageLine(['workflow', 'events'])}`); reportUsageError({ message: 'missing or invalid arguments', usage: usageLine(['workflow', 'events']) });
     return 2;
   }
   const after = Number(opts.after ?? 0);
@@ -57,7 +58,7 @@ export async function wfWatch(opts, { ensureHome } = {}) {
   if (flagError != null) return flagError;
   const token = opts.rest[0];
   if (!token) {
-    console.error(`usage: ${usageLine(['workflow', 'watch'])}`);
+    console.error(`usage: ${usageLine(['workflow', 'watch'])}`); reportUsageError({ message: 'missing or invalid arguments', usage: usageLine(['workflow', 'watch']) });
     return 2;
   }
   // --classic forces the older heartbeat-based watcher, which has no notion
@@ -207,7 +208,7 @@ export function wfAction(opts, { ensureHome } = {}) {
   const flagExit = flagErrors(opts, path);
   if (flagExit !== null) return flagExit;
   if (sub !== 'show' || !token || !actionId) {
-    console.error(`usage: ${usageLine(['workflow', 'action', 'show'])}`);
+    console.error(`usage: ${usageLine(['workflow', 'action', 'show'])}`); reportUsageError({ message: 'missing or invalid arguments', usage: usageLine(['workflow', 'action', 'show']) });
     return 2;
   }
   ensureHome?.();
@@ -251,7 +252,7 @@ export function wfTask(opts, home, { ensureHome } = {}) {
   const flagExit = flagErrors(opts, path);
   if (flagExit !== null) return flagExit;
   if (sub !== 'show' || !token) {
-    console.error(`usage: ${usageLine(['workflow', 'task', 'show'])}`);
+    console.error(`usage: ${usageLine(['workflow', 'task', 'show'])}`); reportUsageError({ message: 'missing or invalid arguments', usage: usageLine(['workflow', 'task', 'show']) });
     return 2;
   }
   ensureHome?.();

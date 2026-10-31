@@ -20,6 +20,7 @@ import { cmdIntegrate, installIntegration } from './integrate.js';
 import { cmdProvider } from './provider-cli.js';
 import { helpForArgs, usageLine } from './help.js';
 import { flagNames, unknownFlagExit } from './lib/cli-flags.js';
+import { UsageFault, reportUsageError } from './lib/json-usage-error.js';
 import { describeAssignment, listAssignments } from './lib/assignments.js';
 import { attachForecast } from './lib/forecast.js';
 import {
@@ -155,6 +156,7 @@ function cmdPoolsLabel(opts, { ensureHome } = {}) {
   if (opts.list === true) {
     if (opts.rest.length !== 1) {
       console.error(`usage: ${usageLine(['pools', 'label'])}`);
+      reportUsageError({ message: 'wrong number of arguments', usage: usageLine(['pools', 'label']) });
       return 2;
     }
     ensureHome?.();
@@ -168,7 +170,7 @@ function cmdPoolsLabel(opts, { ensureHome } = {}) {
   try {
     let result;
     if (opts.clear === true) {
-      if (!typed || opts.rest.length !== 2) throw new Error(`usage: ${usageLine(['pools', 'label'])}`);
+      if (!typed || opts.rest.length !== 2) throw new UsageFault('wrong number of arguments', usageLine(['pools', 'label']));
       ensureHome?.();
       const pool = resolvePoolId(typed, home);
       result = clearPoolLabel(home, pool, knownPoolIds(home));
@@ -177,7 +179,7 @@ function cmdPoolsLabel(opts, { ensureHome } = {}) {
       return 0;
     }
     const label = opts.rest[2];
-    if (!typed || !label || opts.rest.length !== 3) throw new Error(`usage: ${usageLine(['pools', 'label'])}`);
+    if (!typed || !label || opts.rest.length !== 3) throw new UsageFault('wrong number of arguments', usageLine(['pools', 'label']));
     ensureHome?.();
     const pool = resolvePoolId(typed, home);
     result = setPoolLabel(home, pool, label, knownPoolIds(home));
@@ -186,6 +188,7 @@ function cmdPoolsLabel(opts, { ensureHome } = {}) {
     return 0;
   } catch (error) {
     console.error(`✗ ${error.message}`);
+    if (error instanceof UsageFault) reportUsageError({ message: error.reason, usage: error.usage });
     return 2;
   }
 }
@@ -226,6 +229,7 @@ async function cmdPools(opts, { ensureHome } = {}) {
   if (opts.rest.length) {
     console.error(`✗ unknown pools subcommand "${opts.rest[0]}"`);
     console.error(`usage: ${usageLine(['pools'])}`);
+    reportUsageError({ message: `unknown pools subcommand "${opts.rest[0]}"`, usage: usageLine(['pools']) });
     return 2;
   }
   let only = null;
@@ -459,6 +463,11 @@ export async function cmdRun(opts, dependencies = {}) {
   const parsed = runStepRequest(opts);
   if (parsed.error) {
     console.error(parsed.error);
+    const flagged = /^usage: /.test(parsed.error);
+    reportUsageError({
+      message: parsed.error.replace(/^usage: /, ''),
+      usage: flagged ? usageLine(['run']) : null,
+    });
     return 2;
   }
   const { request } = parsed;
@@ -906,6 +915,7 @@ export async function main(argv) {
       return cmdProvider(tail, { bullswarmDir: getBullswarmDir(), ensureHome });
     default:
       console.error(`unknown verb "${verb}". Run "bullswarm --help" for the list of commands.`);
+      reportUsageError({ message: `unknown verb "${verb}"`, usage: usageLine([]) });
       return 2;
   }
 }
