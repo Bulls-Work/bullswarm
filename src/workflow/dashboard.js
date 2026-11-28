@@ -264,7 +264,10 @@ export async function runDashboard(bullswarmDir, {
   // The runs in flight, read every refresh without parsing 293 run
   // directories. The whole catalogue is only read when the Runs page asks
   // for it, because only that page lists finished runs one by one.
-  let activeRuns = activeDashboardRows(bullswarmDir);
+  // Each finished run directory's stat memo, kept between refreshes so a
+  // finished run costs one stat per tick until its directory moves.
+  const activeRowsCache = new Map();
+  let activeRuns = activeDashboardRows(bullswarmDir, activeRowsCache);
   let catalog = null;
   // Each run directory's row, kept between rebuilds until its files change.
   const catalogCache = new Map();
@@ -717,7 +720,7 @@ export async function runDashboard(bullswarmDir, {
     const previousRunId = selectedRunId;
     const previousTaskId = selectedTaskId;
     try {
-      activeRuns = activeDashboardRows(bullswarmDir);
+      activeRuns = activeDashboardRows(bullswarmDir, activeRowsCache);
       readTaskLedger();
       const indexBefore = rollupFingerprint;
       readIndex();

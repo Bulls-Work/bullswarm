@@ -198,17 +198,53 @@ export function catalogRows(bullswarmDir, cache = new Map()) {
  * directories and parses only the ones that can still be running: a run that
  * wrote `rollup.json`, `result.json` or `report.json` has finished, and its
  * numbers live in the index.
+ *
+ * With a `cache` Map held across calls, a directory first seen with a
+ * finished marker is remembered finished with its directory mtime, and a
+ * later call costs exactly one `statSync` of the run directory while that
+ * mtime is unchanged — no marker probes, no state.json parse. A reopen
+ * always moves the directory mtime (the reopen paths rename the markers
+ * aside, and `writeRunState`'s temp+rename lands inside the run directory),
+ * so the reopened run is probed and parsed in full again and reappears in
+ * the result on the next call. A directory without a finished marker is
+ * never recorded: it keeps today's per-call probes and liveness. Entries
+ * for directories that no longer exist are dropped.
  */
-export function activeDashboardRows(bullswarmDir) {
+export function activeDashboardRows(bullswarmDir, cache = null) {
   const runsRoot = join(bullswarmDir, 'workflows');
-  if (!existsSync(runsRoot)) return [];
+  if (!existsSync(runsRoot)) {
+    if (cache) cache.clear();
+    return [];
+  }
   let entries;
   try { entries = readdirSync(runsRoot, { withFileTypes: true }); } catch { return []; }
   const rows = [];
+  const seen = cache ? new Set() : null;
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith('wf-')) continue;
     const dir = join(runsRoot, entry.name);
-    if (FINISHED_MARKERS.some((marker) => existsSync(join(dir, marker)))) continue;
+    if (cache) {
+      seen.add(entry.name);
+      const memo = cache.get(entry.name);
+      if (memo?.finished) {
+        // The one stat a finished run costs per tick: while the directory
+        // is unchanged, nothing of it is read.
+        let dirMtime;
+        try { dirMtime = statSync(dir).mtimeMs; } catch { dirMtime = null; }
+        if (dirMtime != null && dirMtime === memo.dirMtime) continue;
+        // The directory moved — a reopen renamed a marker aside or the
+        // state write's temp+rename landed inside it — so it is probed
+        // and parsed in full again below.
+      }
+    }
+    if (FINISHED_MARKERS.some((marker) => existsSync(join(dir, marker)))) {
+      if (cache) {
+        try { cache.set(entry.name, { finished: true, dirMtime: statSync(dir).mtimeMs }); }
+        catch { /* vanished between the readdir and the stat; the sweep drops it */ }
+      }
+      continue;
+    }
+    if (cache) cache.delete(entry.name);
     const statePath = join(dir, 'state.json');
     if (!existsSync(statePath)) continue;
     let raw = null;
@@ -222,6 +258,7 @@ export function activeDashboardRows(bullswarmDir) {
       legacy: false, state, report: null, ongoing: true,
     }));
   }
+  if (cache) for (const name of [...cache.keys()]) if (!seen.has(name)) cache.delete(name);
   return rows.sort(byNewestStart);
 }
 
