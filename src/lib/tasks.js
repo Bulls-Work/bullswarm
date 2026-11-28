@@ -94,7 +94,9 @@ function taskText(record, home, promptMemo = null) {
     let stat;
     try { stat = statSync(candidate); } catch { continue; }
     if (!stat.isFile()) continue;
-    const key = promptMemo ? JSON.stringify([candidate, stat.size, stat.mtimeMs]) : null;
+    // ctime too: a same-size rewrite with its old mtime put back (cp -p,
+    // rsync -a, touch -r) still changes ctime.
+    const key = promptMemo ? JSON.stringify([candidate, stat.size, stat.mtimeMs, stat.ctimeMs]) : null;
     if (promptMemo) {
       const cached = memoGet(promptMemo, key);
       if (cached !== undefined) return cached;
