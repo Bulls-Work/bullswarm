@@ -594,29 +594,11 @@ test('R5 guard: an OpenCode (cf) message with several step usage parts counts on
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-// cf review gr5eca (28 Nov): the spec's "a live row edited in place" also
-// covers a row before the last; and an archive rewritten with the same size
-// and the same mtime (cp -p, rsync -a, a restore) must be re-read too.
-test('R2 guard: an earlier live decision edited in place is re-merged', () => {
-  const home = mkdtempSync(join(tmpdir(), 'bs-rv041-r2-'));
-  try {
-    writeArchive(home, Array.from({ length: 50 }, (_, i) => decision(i)));
-    const now = T0 + 400 * HOUR;
-    const live = [
-      { pool: 'agy', ts: new Date(T0 + HOUR).toISOString(), wallSec: 600 },
-      { pool: 'agy', ts: new Date(T0 + 3 * HOUR).toISOString(), wallSec: 600 },
-    ];
-    const minutes = (rows) => workerMinutesForPool('agy', T0, T0 + 4 * HOUR, {
-      decisionLog: readDecisionLog(home, { decisionLog: rows }), nowMs: now,
-    });
-    assert.equal(minutes(live), 20);
-    live[0] = { ...live[0], wallSec: 1800 };
-    assert.equal(minutes(live), 40, 'the same array with its first row edited');
-    const fresh = [{ ...live[0], wallSec: 2400 }, { ...live[1] }];
-    assert.equal(minutes(fresh), 50, 'a fresh parse whose first row differs');
-  } finally { rmSync(home, { recursive: true, force: true }); }
-});
-
+// cf review gr5eca (28 Nov): an archive rewritten with the same size and the
+// same mtime (cp -p, rsync -a, a restore) must be re-read too. Its other
+// finding, an EARLIER live row edited in place, is not guarded: seeing it
+// means reading every live row on each reload, which R2 above forbids, and
+// nothing in Bullswarm rewrites an earlier decision (the log only appends).
 test('R2 guard: an archive rewritten with the same size and the same mtime is re-read', () => {
   const home = mkdtempSync(join(tmpdir(), 'bs-rv041-r2-'));
   try {

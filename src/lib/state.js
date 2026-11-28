@@ -321,6 +321,7 @@ export function decisionLogArchivePath(bullswarmDir) {
 // inode is caught by the boundary byte check below. `fullKey`/`appendedFrom`
 // describe this generation and are reset only by a full parse.
 const archivedLogCache = new Map();
+const archiveKey = ({ size, mtimeMs, ctimeMs }) => `${size}:${mtimeMs}:${ctimeMs}`;
 
 function tagArchivedRows(rows, p, key, fullKey, appendedFrom) {
   Object.defineProperty(rows, DECISION_LOG_ARCHIVE, {
@@ -373,9 +374,12 @@ export function readArchivedDecisionLog(bullswarmDir) {
   let stat;
   try { stat = statSync(p); } catch { return []; }
   const cached = archivedLogCache.get(p);
-  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+  // ctime too: a rewrite that keeps size and mtime (cp -p, rsync -a, a
+  // restore) still changes ctime, which no tool can set back.
+  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs
+      && cached.ino === stat.ino && cached.ctimeMs === stat.ctimeMs) {
     return tagArchivedRows(
-      cached.rows.slice(), p, `${cached.size}:${cached.mtimeMs}`, cached.fullKey, cached.appendedFrom,
+      cached.rows.slice(), p, archiveKey(cached), cached.fullKey, cached.appendedFrom,
     );
   }
   if (cached && cached.ino === stat.ino && stat.size > cached.size) {
@@ -390,25 +394,25 @@ export function readArchivedDecisionLog(bullswarmDir) {
         const rows = cached.rows.concat(parseArchiveLines(completeText));
         const size = cached.size + Buffer.byteLength(completeText, 'utf8');
         archivedLogCache.set(p, {
-          size, mtimeMs: stat.mtimeMs, ino: stat.ino, rows,
+          size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino, rows,
           fullKey: cached.fullKey, appendedFrom: cached.rows.length,
         });
         return tagArchivedRows(
-          rows.slice(), p, `${size}:${stat.mtimeMs}`, cached.fullKey, cached.rows.length,
+          rows.slice(), p, archiveKey({ size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs }), cached.fullKey, cached.rows.length,
         );
       }
       // Nothing complete was appended yet: keep the snapshot we have.
       return tagArchivedRows(
-        cached.rows.slice(), p, `${cached.size}:${cached.mtimeMs}`, cached.fullKey, cached.appendedFrom,
+        cached.rows.slice(), p, archiveKey(cached), cached.fullKey, cached.appendedFrom,
       );
     }
   }
   let text = '';
   try { text = readFileSync(p, 'utf8'); } catch { return []; }
   const rows = parseArchiveLines(text);
-  const key = `${stat.size}:${stat.mtimeMs}`;
+  const key = archiveKey(stat);
   archivedLogCache.set(p, {
-    size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino, rows, fullKey: key, appendedFrom: null,
+    size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino, rows, fullKey: key, appendedFrom: null,
   });
   return tagArchivedRows(rows.slice(), p, key, key, null);
 }
