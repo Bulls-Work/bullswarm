@@ -668,7 +668,8 @@ export async function runDashboard(bullswarmDir, {
     const text = frame.lines.join('\n');
     if (text !== builtText) spinIdle = false;
     builtText = text;
-    onFrame?.(frame);
+    // An observer: one that throws must not turn this frame into an error frame.
+    try { onFrame?.(frame); } catch { /* ignored */ }
     return frame;
   };
   // A render error must never kill the TUI or strand the terminal in
@@ -697,6 +698,9 @@ export async function runDashboard(bullswarmDir, {
         regions = frame.regions;
         writeFrame(frame.lines.join('\n'));
         lastFrameResult = frame;
+        // The next good frame must count as changed, so spinner ticks resume.
+        builtText = null;
+        spinIdle = false;
         return frame;
       } catch { /* keep the loop alive */ }
       return lastFrameResult;

@@ -342,7 +342,14 @@ function archiveWindows(decisionLog, meta) {
   return byPool;
 }
 
-/** The memo key for a live tail: '' when empty, null when unserializable. */
+/**
+ * The memo key for a live tail: '' when empty, null when unserializable.
+ * Only the last row is read, so a reload with nothing new never walks the
+ * live rows (0.41 spec R2). An edit to an EARLIER live row is therefore not
+ * seen until the tail grows or rotates; nothing in Bullswarm makes one (the
+ * log only appends, v2-dispatch.js, and rotates its oldest rows into the
+ * archive, state.js), which changes the key. Reviewed 28 Nov (gr5eca, nchnti).
+ */
 function lastRowKey(row) {
   if (!row) return '';
   try { return JSON.stringify(row); } catch { return null; }
