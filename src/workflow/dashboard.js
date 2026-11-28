@@ -618,6 +618,9 @@ export async function runDashboard(bullswarmDir, {
   });
   // The aggregates last painted, reused until their inputs change (see dashboardModel).
   const aggregateCache = {};
+  // The last built page's text, and whether spinner ticks found it unchanged (see spin).
+  let builtText = null;
+  let spinIdle = false;
   const paintUnsafe = () => {
     if (selected >= rows.length) selected = Math.max(0, rows.length - 1);
     // Every page but Run and Step is paintable without a run; those two fall
@@ -662,6 +665,9 @@ export async function runDashboard(bullswarmDir, {
     regions = frame.regions;
     writeFrame(frame.lines.join('\n'));
     lastFrameResult = frame;
+    const text = frame.lines.join('\n');
+    if (text !== builtText) spinIdle = false;
+    builtText = text;
     onFrame?.(frame);
     return frame;
   };
@@ -1082,9 +1088,17 @@ export async function runDashboard(bullswarmDir, {
     } catch (err) { message = `install failed: ${err.message}`; }
     return paint();
   };
+  // A spinner tick whose frame came out unchanged means nothing on the page
+  // spins; later ticks skip the rebuild until a refresh, a key or a resize
+  // paints a different frame. Rebuilding an idle page every 400 ms was most
+  // of the dashboard's idle CPU (28 Nov profile: Runs page 11-22%).
   const spin = () => {
     ui.spinnerFrame = (ui.spinnerFrame + 1) % glyphs().spinner.length;
-    if (ui.page !== 'home' || activeRuns.length) paint();
+    if (ui.page === 'home' && !activeRuns.length) return;
+    if (spinIdle) return;
+    const before = builtText;
+    paint();
+    spinIdle = builtText === before;
   };
   /**
    * ctrl+s: the painted screen as plain text, through OSC 52 so it reaches
