@@ -17,7 +17,9 @@
 // time the run stopped for a person (a needs-you block, a loop out of rounds)
 // counts one. The runner answers a loop out of rounds by ending the loop
 // (`workflow continue`, recorded as condition not met) and never rescues a
-// failed step, so a run that needed a person scores as it stood.
+// failed step, so a run that needed a person scores as it stood. Loops end by
+// themselves by default (CHANGELOG Unreleased, 28 Nov 2026): a loop parks out
+// of rounds only under --goal-flags '--out-of-rounds wait'.
 //
 // --check-kits proves every kit without Bullswarm: hidden tests mostly fail on
 // the fixture and all pass on fixture + reference.

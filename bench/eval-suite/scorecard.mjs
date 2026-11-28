@@ -182,8 +182,8 @@ const staleLevel = (event) => Number(event.payload?.level ?? event.level ?? Numb
 
 // How each v3 loop ended: dry, yield (low yield), continued (a caller ended
 // it with `workflow continue` after it ran out of rounds: a person or agent
-// was needed), rounds-spent (ended by itself at its last round, run flag
-// --out-of-rounds end), passed (a plain loop's condition held), blocked,
+// was needed), rounds-spent (ended by itself at its last round: the default
+// since 28 Nov 2026, or run flag --out-of-rounds end), passed (a plain loop's condition held), blocked,
 // waiting (out of rounds, nobody answered yet) or pending.
 function loopFacts(state) {
   return (state.controlNodes ?? []).filter((node) => node?.type === 'loop').map((node) => ({
@@ -417,7 +417,7 @@ function markdown(card) {
   const lines = [];
   lines.push(`# Bullswarm scorecard ${card.window.from.slice(0, 10)} → ${card.window.until.slice(0, 10)}`, '');
   lines.push(`Measured from ${card.source.home} (${card.source.runDirs} run directories in the window, ${card.routing.dispatches} dispatch rows). Scorecard v${card.version}.`, '');
-  lines.push('Definitions: a run is in the window when it started in it. review = the goal starts with the word "Review" (the blind reviews leads launch; other reviews inside workflows count as workflow); task = any other run with one step (`bullswarm run`); workflow = the rest. success = result completed; failed = partial, interrupted, or abandoned (still marked running with no event for over a day); wall time counts every finished run (completed, partial, cancelled). v2 figures: a loop ended `continued` when its caller ended it after it ran out of rounds, `rounds-spent` when it ended itself (--out-of-rounds end); a stale episode is a saved attempt.stale warning at level 1; a strict review is any run with a checked answer carrying a boolean `passed` (first try = first per working directory); loop reviewer answers are findings lists without `passed` in runs that have a dry loop.', '');
+  lines.push('Definitions: a run is in the window when it started in it. review = the goal starts with the word "Review" (the blind reviews leads launch; other reviews inside workflows count as workflow); task = any other run with one step (`bullswarm run`); workflow = the rest. success = result completed; failed = partial, interrupted, or abandoned (still marked running with no event for over a day); wall time counts every finished run (completed, partial, cancelled). v2 figures: a loop ended `continued` when its caller ended it after it ran out of rounds, `rounds-spent` when it ended itself (the default since 28 Nov 2026, or --out-of-rounds end); a stale episode is a saved attempt.stale warning at level 1; a strict review is any run with a checked answer carrying a boolean `passed` (first try = first per working directory); loop reviewer answers are findings lists without `passed` in runs that have a dry loop.', '');
   lines.push('## Runs', '', '| kind | runs | success | failed | cancelled | stalled | open | wall p50 (min) | wall p90 (min) | tokens / successful run (all) | output tokens / successful run | API-equivalent USD |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const [kind, s] of Object.entries(k)) lines.push(`| ${kind} | ${s.runs} | ${s.success} | ${s.failed} | ${s.cancelled} | ${s.stalled} | ${s.open} | ${s.wallMinP50 ?? '—'} | ${s.wallMinP90 ?? '—'} | ${s.tokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.outputTokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.apiUsdEquivalent} |`);
   lines.push('', 'Tokens per merged or accepted outcome: not recorded (Bullswarm does not know which outputs were merged).', '');
@@ -436,7 +436,7 @@ function markdown(card) {
   const l = card.loops;
   lines.push('## Review loops', '', `- v3 loops: ${l.loops} (${l.dryLoops} dry loops); how they ended: ${JSON.stringify(l.byEnd)}`,
     `- out of rounds and ended by the caller (\`workflow continue\`, a person or agent needed): ${l.neededPerson}; those runs cost $${l.neededPersonRunUsd} API-equivalent`,
-    `- out of rounds and ended by themselves (--out-of-rounds end): ${l.endedByItselfOutOfRounds}`, '');
+    `- out of rounds and ended by themselves (default, or --out-of-rounds end): ${l.endedByItselfOutOfRounds}`, '');
   const q = card.quality;
   lines.push('## Quality', '', `- reviews with a checked answer: ${q.reviews}; passed ${q.passed}`, `- first try per reviewed change: ${q.firstTryPassed}/${q.firstTries} passed (${q.firstTryPassRate == null ? '—' : `${round(q.firstTryPassRate * 100)}%`})`, `- findings per review (reviews whose answer has a findings list: ${q.reviewsWithFindings}): ${q.findingsPerReview ?? '—'}; by severity ${JSON.stringify(q.findingsBySeverity)}`);
   if (q.allStrict) {

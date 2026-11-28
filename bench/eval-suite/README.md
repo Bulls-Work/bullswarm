@@ -57,7 +57,11 @@ in `prompt.md` / `program.json`, runs it, and scores it with `check.sh`
 (hidden tests copied in after the run). Interventions count each time a run
 stopped for a person: a run that came back, or a loop out of rounds, which the
 runner ends with `workflow continue` (condition not met). It never rescues a
-failed step.
+failed step. Since loops end by themselves by default (CHANGELOG Unreleased,
+28 Nov 2026), a default run never parks out of rounds, so that case counts
+nothing; pass `--goal-flags '--out-of-rounds wait'` to count it as before.
+Interventions in reports from before that change are not comparable on this
+point.
 
 ## Rules for changing it
 
