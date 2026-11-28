@@ -165,7 +165,7 @@ One preference applies only among pools that survived the steps above. An explic
 
 ## Concurrency caps
 
-Before any of the above, a step waits for its caller's slot when its caller is at its cap (`bullswarm caps`), and a pool already running its cap of attempts sits out the pick. A capped wait is a queue, not a failure: the step starts when a slot frees. See [`bullswarm caps`](../reference/cli.md#caps).
+Before any of the above, a step waits for its caller's slot when its caller is at its cap (`bullswarm caps`), and a pool already running its cap of attempts sits out the pick. A capped wait is a queue, not a failure: the step starts when a slot frees. The exception is a pool capped at 0, which is closed: it leaves the pick, and a step only closed pools could take fails `unavailable` at once, naming them. See [`bullswarm caps`](../reference/cli.md#caps).
 
 ## The caller
 

@@ -503,7 +503,7 @@ test('F2: a capped pool that frees after the router refused every other pool is 
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-// Found live on 28 Nov: claude-code:cowcow was set to max 0 and a step that
+// Found live on 28 Nov: a personal pool was set to max 0 and a step that
 // only that pool could take sat queued for two hours with no wake. A cap of 0
 // closes the pool: it never opens, so nothing waits for it.
 test('a pool capped at 0 is closed: a step only it could take fails at once instead of waiting', async () => {
