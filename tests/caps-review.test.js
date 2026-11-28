@@ -904,3 +904,38 @@ test('F2: a capped pool that is not one of the step\'s candidates never makes it
     assert.equal(result.failureKind, 'unavailable', `got ${result.failureKind}: ${result.why ?? ''}`);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// cf release review yq5hmi (28 Nov): after one attempt failed and the retry
+// moved pools, a remaining pool closed (cap 0) stopped the step with the old
+// attempt's why, so the user never saw which pool was closed. The verdict
+// names the closed pool and stays unavailable, keeping the attempt's facts.
+test('a pool capped at 0 after an attempt is named in the verdict, not the earlier attempt\'s why', async () => {
+  const root = home('bs-caps-zero-after-');
+  try {
+    let calls = 0;
+    let closedPool = null;
+    const watchOnce = async (pool) => {
+      calls += 1;
+      if (calls > 1) return good;
+      // Before the next pick, close the pool the retry would move to.
+      closedPool = pool.name === 'luna-1' ? 'luna-2' : 'luna-1';
+      writeCaps(root, caps({}, { [closedPool]: 0 }));
+      return { ok: false, why: 'worker exited 1', meta: { exitCode: 1, wallSec: 1 } };
+    };
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'closed-after-attempt', {
+        pools: [connector('luna-1'), connector('luna-2')], maxMechanicalRetries: 1,
+      }),
+      dependencies: deps(watchOnce),
+    });
+    assert.equal(calls, 1, 'the step did not run again on the closed pool');
+    assert.equal(result.attempts.length, 1);
+    assert.equal(result.ok, false);
+    assert.equal(result.failureKind, 'unavailable');
+    assert.equal(result.verdict.failureKind, 'unavailable');
+    assert.equal(result.verdict.why, result.why, 'the verdict carries the closed-pool reason');
+    assert.match(result.verdict.why, new RegExp(`${closedPool}.*closed \\(pool cap 0\\)`),
+      `the closed pool is named (got: ${result.verdict.why})`);
+    assert.equal(result.verdict.meta?.exitCode, 1, 'the earlier attempt\'s other facts are kept');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
