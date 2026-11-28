@@ -377,7 +377,6 @@ export async function runDashboard(bullswarmDir, {
     focus: 0,
     period: '7d',
     statsTab: 'spending',
-    statsStackBy: 'pool',
     metric: 'runs',
     fleetBy: 'lane',
     budgetPool: null,
@@ -584,7 +583,7 @@ export async function runDashboard(bullswarmDir, {
     rows, allRows, selected,
     filter: dashboardFilter, query, filterEditing,
     selectedRunId, selectedTaskId, listSelectedId: selectedRunId, message, bodyScroll,
-    period: ui.period, statsTab: ui.statsTab, statsStackBy: ui.statsStackBy,
+    period: ui.period, statsTab: ui.statsTab,
     metric: ui.metric, fleetBy: ui.fleetBy,
     slice: slicePinned ?? sliceHover,
     budgetPool: ui.budgetPool,
@@ -1305,11 +1304,6 @@ export async function runDashboard(bullswarmDir, {
     if (action.kind === 'back') return moveOut();
     if (action.kind === 'install') return runInstall();
     if (action.kind === 'tab') return showTab(action.tab);
-    if (action.kind === 'stackBy') {
-      clearSliceState();
-      if (ui.page === 'stats') ui.statsStackBy = action.statsStackBy === 'model' || action.stackBy === 'model' ? 'model' : 'pool';
-      return paint();
-    }
     if (action.kind === 'trend') {
       clearSliceState();
       if (PERIODS.includes(action.period)) ui.period = action.period;

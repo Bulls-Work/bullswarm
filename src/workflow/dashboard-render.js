@@ -90,7 +90,6 @@ export function renderDashboardPage(model, options = {}) {
     narrow: options.narrow ?? width < 100,
     period: PERIODS.includes(options.period) ? options.period : '7d',
     statsTab: STATS_TABS.includes(options.statsTab) ? options.statsTab : 'spending',
-    statsStackBy: options.statsStackBy === 'model' ? 'model' : 'pool',
     metric: TREND_METRICS.includes(options.metric) ? options.metric : 'runs',
     fleetBy: FLEET_TABS.includes(options.fleetBy) ? options.fleetBy : 'lane',
     nowMs: Number(options.nowMs) || model.nowMs || Date.now(),

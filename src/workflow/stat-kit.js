@@ -1148,7 +1148,7 @@ export function paintChartHoverReadout(lines, {
  * order.  The blank hover row is reserved in both modes.
  */
 export function renderStatsSurface({
-  tab, period, width, height, stackBy = null,
+  tab, period, width, height,
   tabs = TABS, summary, chart, panels, legend, notes = [], ansi = true,
 } = {}) {
   const cols = widthOf(width, 55);

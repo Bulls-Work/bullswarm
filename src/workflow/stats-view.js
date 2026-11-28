@@ -168,27 +168,21 @@ function findTrend(candidate, metric = null) {
   }
   return null;
 }
-function trendFor(stats, tab, stackBy) {
+function trendFor(stats, tab) {
   const source = object(stats) ?? {};
   const model = object(source.models);
   const project = object(source.projects);
   const pool = object(source.pools);
-  if (tab === 'spending' && stackBy === 'model') {
-    const cost = findTrend(source.modelSpendPerDay, 'spend') ?? findTrend(source.modelSpendTrend, 'spend') ?? findTrend(source.trends?.spend?.model, 'spend');
-    if (cost) return { trend: cost, metric: 'spend', unit: 'usd', modelCostMeasured: true };
-    const minutes = findTrend(source.modelTrend, 'minutes') ?? findTrend(model?.trend, 'minutes') ?? findTrend(source.trends?.minutes?.model, 'minutes');
-    return { trend: minutes, metric: 'minutes', unit: 'minutes', modelCostMeasured: false };
-  }
   if (tab === 'spending' || tab === 'pool') {
     const spend = findTrend(source.spendPerDay, 'spend') ?? findTrend(source.poolSpendPerDay, 'spend') ?? findTrend(source.trend, 'spend') ?? findTrend(pool?.trend, 'spend');
-    return { trend: spend, metric: 'spend', unit: 'usd', modelCostMeasured: false };
+    return { trend: spend, metric: 'spend', unit: 'usd' };
   }
   if (tab === 'model') {
     const minutes = findTrend(source.modelTrend, 'minutes') ?? findTrend(model?.trend, 'minutes') ?? findTrend(source.trend, 'minutes');
-    return { trend: minutes, metric: 'minutes', unit: 'minutes', modelCostMeasured: false };
+    return { trend: minutes, metric: 'minutes', unit: 'minutes' };
   }
   const runs = findTrend(source.projectTrend, 'runs') ?? findTrend(project?.trend, 'runs') ?? findTrend(source.trend, 'runs');
-  return { trend: runs, metric: 'runs', unit: 'runs', modelCostMeasured: false };
+  return { trend: runs, metric: 'runs', unit: 'runs' };
 }
 function totalFor(rows, totals, field, valueOf = null) {
   const declared = finite(totals?.[field]);
@@ -358,19 +352,6 @@ function proofOutcomeRows(outcomes) {
     { id: 'fully-proven', label: 'All proven', value: fully, valueText: fully == null || runs == null ? null : `${fully}/${runs} runs`, missingReason: 'proof not recorded' },
   ];
 }
-function licenceRows(table) {
-  return rowsOf(table).map((row) => {
-    const used = finite(row?.live?.usedPct);
-    // `reset 17 Oct`, not `reset 2026-10-17`: this panel shares one label
-    // column with three others, and its longer value cut every pool name in
-    // all four (`claude-c…w`).
-    const resetMs = Date.parse(row?.live?.resetsAt ?? '');
-    const reset = Number.isFinite(resetMs)
-      ? `reset ${new Date(resetMs).getDate()} ${new Date(resetMs).toLocaleString('en-GB', { month: 'short' })}`
-      : row?.live?.resetsAt ? `reset ${String(row.live.resetsAt).slice(0, 10)}` : null;
-    return { id: rowName(row), label: rowName(row), fullLabel: rowName(row), value: used, valueText: used == null ? null : `${used}%${reset ? ` · ${reset}` : ''}`, missingReason: 'meter unavailable' };
-  });
-}
 function modelCostRows(table) {
   void table;
   return [{ id: 'model-cost', label: 'Cost', value: null, missingReason: 'per-pool only' }];
@@ -436,7 +417,7 @@ function normalizedTrend(info, table, tab) {
   const trend = info.trend ?? (tab === 'model' ? dailyTrendFromRows(table, 'minutes', 'minutes') : null) ?? (tab === 'project' ? dailyTrendFromRows(table, 'runs', 'runs') : null);
   return trend && Array.isArray(trend.buckets) ? trend : { metric: info.metric, buckets: [], total: null };
 }
-function chartInput(info, table, tab, stackBy, width, period, extraColorNames = [], geometry = {}) {
+function chartInput(info, table, tab, width, period, extraColorNames = [], geometry = {}) {
   const trend = normalizedTrend(info, table, tab);
   // A `usd` bucket is the strict day total when every attempt carried a price,
   // else the recorded subtotal over the attempts that did: the same lower bound
@@ -473,17 +454,11 @@ function chartInput(info, table, tab, stackBy, width, period, extraColorNames = 
     const split = (bucket.segments ?? []).reduce((sum, segment) => sum + (finite(segment?.value) ?? 0), 0);
     return measured != null && measured - split > 1e-9 ? measured - split : null;
   });
-  // By Model deliberately switches to the measured worker-minute trend when
-  // per-model dollars are absent. Do not add a second null dollar slice on
-  // top of that series: it would double-paint the measured column and make a
-  // null cost placeholder look like another metric.
-  const placeholder = tab === 'spending' && stackBy === 'model'
-    && info.metric === 'spend' && !info.modelCostMeasured;
   const subtotalSeries = { subtotal: true, partial: true };
-  if (placeholder || (!names.length && fallback.some((value) => value != null))) {
+  if (!names.length && fallback.some((value) => value != null)) {
     const fallbackName = info.metric === 'spend' ? 'model cost unavailable' : 'unallocated';
     names.push(fallbackName);
-    valuesByName.set(fallbackName, placeholder ? sourceBuckets.map((bucket) => bucket.value) : fallback);
+    valuesByName.set(fallbackName, fallback);
   } else if (fallback.some((value) => value != null)) {
     names.push('unallocated');
     valuesByName.set('unallocated', fallback);
@@ -494,7 +469,7 @@ function chartInput(info, table, tab, stackBy, width, period, extraColorNames = 
   const panelColors = Array.isArray(extraColorNames) ? extraColorNames.map(colorName) : [];
   const colors = seriesColors([...colorNames, ...panelColors]);
   const series = names.map((name, index) => {
-    const unallocated = name === 'unallocated' && !placeholder;
+    const unallocated = name === 'unallocated';
     return {
       id: name,
       label: name,
@@ -505,7 +480,7 @@ function chartInput(info, table, tab, stackBy, width, period, extraColorNames = 
     };
   });
   const title = tab === 'spending'
-    ? info.modelCostMeasured ? 'Spend per day · API-equivalent · model' : stackBy === 'model' ? 'Worker-minutes per day · model cost is not measured' : 'Spend per day · API-equivalent · pool'
+    ? 'Spend per day · API-equivalent · pool'
     : tab === 'pool' ? 'Spend per day · API-equivalent · pool' : tab === 'model' ? 'Worker-minutes per day · model' : 'Runs per day · project';
   // Keep the chart's marker aligned with the money rule: `~` means a local
   // byte estimate, and a day whose attempts were only partly priced is a
@@ -543,20 +518,7 @@ function chartInput(info, table, tab, stackBy, width, period, extraColorNames = 
   const chart = (info.unit === 'usd' || info.unit === 'minutes' || info.unit === 'runs')
     ? geometry.fit ? chartFilling(drawn, geometry.rows ?? 6) : drawn(geometry.rows ?? 6)
     : renderColumnChart({ title, buckets: sourceBuckets, width, height: 6, unit: info.unit, totals: false, tab, metric: info.metric, period });
-  if (placeholder) {
-    for (const region of chart.regions ?? []) {
-      if (region.kind !== 'slice' || region.payload?.series !== 'model cost unavailable') continue;
-      region.payload = {
-        ...region.payload,
-        value: null,
-        share: null,
-        series: null,
-        label: 'model cost unavailable',
-        missingReason: 'not measured',
-      };
-    }
-  }
-  return { chart, trend, names, colors, placeholder };
+  return { chart, trend, names, colors };
 }
 function summaryItems(overview, outcomes, poolTable, projectTable) {
   const keys = object(overview?.keys) ?? {};
@@ -576,7 +538,7 @@ function summaryItems(overview, outcomes, poolTable, projectTable) {
   // second Outcome panel.
   return [{ id: 'totals', label: 'Totals', value: totals ? 0 : null, valueText: totals || null, missingReason: 'no measured totals' }];
 }
-function panelSet({ tab, stackBy, period, poolTable, modelTable, projectTable, outcomes, basis }) {
+function panelSet({ tab, period, poolTable, modelTable, projectTable, outcomes, basis }) {
   const poolKind = rowsOf(poolTable).some((row) => row?.poolLabel) ? 'poolLabel' : 'pool';
   const poolSpend = panelRows(poolTable, 'apiEquivalentUsd', 'usd');
   const poolMinutes = panelRows(poolTable, 'minutes', 'minutes', { shareField: 'minutesShare' });
@@ -778,7 +740,7 @@ function tokensLines(stats, { cols, height, period, ansi, slice }) {
     'Basis · provider-reported token counts per attempt; input is uncached, cache read and cache write; output includes reasoning.',
   ];
   if (attempts.unsplit) notes.push('History · older index lines hold only a total; `bullswarm workflow reindex --force` splits them.');
-  const surface = renderStatsSurface({ tab: 'tokens', period, width: cols, height, stackBy: 'pool', tabs: TABS, summary, chart: surfaceChart, panels: surfacePanels, legend, notes, ansi });
+  const surface = renderStatsSurface({ tab: 'tokens', period, width: cols, height, tabs: TABS, summary, chart: surfaceChart, panels: surfacePanels, legend, notes, ansi });
   const hovered = object(slice?.payload) ?? null;
   surface.lines[2] = hovered ? fit(` ${formatHoverLabel({ ...hovered, kind: hovered.kind ?? slice?.kind })}`, cols) : ' '.repeat(cols);
   const regions = [];
@@ -795,7 +757,7 @@ function tokensLines(stats, { cols, height, period, ansi, slice }) {
   const controlLine = fit(`Tokens · ${periodControl.text}`, cols);
   surface.lines[1] = ansi ? controlLine : visible(controlLine);
   for (const region of periodControl.regions ?? []) regions.push({ x: region.x + 'Tokens'.length + 3, y: 2, width: region.width, action: region.action });
-  return { lines: surface.lines, regions, meta: { ...surface.meta, tab: 'tokens', period, stackBy: 'pool' } };
+  return { lines: surface.lines, regions, meta: { ...surface.meta, tab: 'tokens', period } };
 }
 
 /** Render the four fixed Stats tabs through the shared stat-kit surface. */
@@ -803,21 +765,18 @@ function statsLines(stats, { width = 120, height = 36, tab = 'spending', period 
   const cols = widthOf(width);
   const activeTab = normalizeTab(tab);
   const activePeriod = normalizePeriod(period);
-  // Spending is by pool only: its By Model switch showed what the Model tab
-  // shows (Charlie, 27 Nov).
-  const stackBy = 'pool';
   if (activeTab === 'tokens') return tokensLines(stats, { cols, height, period: activePeriod, ansi, slice });
-  const basis = stackBy === 'model' ? 'model worker-minutes; model cost is not measured' : 'rollup values; cost is recorded per pool';
+  const basis = 'rollup values; cost is recorded per pool';
   const overview = overviewModel(stats);
   const poolTable = tableModel(stats, 'pools', overview);
   const modelTable = tableModel(stats, 'models', overview);
   const projectTable = tableModel(stats, 'projects', overview);
   const outcomes = object(stats)?.outcomes ?? overview?.outcomes ?? null;
-  const info = trendFor(stats, activeTab, stackBy);
+  const info = trendFor(stats, activeTab);
   const desktop = cols >= 80;
   const chartWidth = desktop ? Math.max(1, Math.floor((cols - 2) / 2)) : cols;
   const summary = { title: `Summary · ${activePeriod}`, items: summaryItems(overview, outcomes, poolTable, projectTable), width: cols };
-  const panels = panelSet({ tab: activeTab, stackBy, period: activePeriod, poolTable, modelTable, projectTable, outcomes, basis });
+  const panels = panelSet({ tab: activeTab, period: activePeriod, poolTable, modelTable, projectTable, outcomes, basis });
   const chartTable = activeTab === 'spending' || activeTab === 'pool' ? poolTable : activeTab === 'model' ? modelTable : projectTable;
   // The chart fills the panel it shares with the grid: on desktop its bars
   // take their width from the chart column's own columns and their height from
@@ -832,7 +791,7 @@ function statsLines(stats, { width = 120, height = 36, tab = 'spending', period 
     : { rows: 6 };
   // One map feeds the chart, legend, and every visible panel row in this
   // render. The placeholder +N more row is deliberately not a name.
-  const chartData = chartInput(info, chartTable, activeTab, stackBy, chartWidth, activePeriod, panelColorNames(panels), geometry);
+  const chartData = chartInput(info, chartTable, activeTab, chartWidth, activePeriod, panelColorNames(panels), geometry);
   const coloredPanels = colorPanels(panels, chartData.colors);
   const surfacePanels = desktop
     ? desktopPanelColumns(coloredPanels, Math.max(1, cols - 2 - chartWidth), activeTab, activePeriod)
@@ -843,11 +802,6 @@ function statsLines(stats, { width = 120, height = 36, tab = 'spending', period 
   const legend = { ...legendDrawn, lines: legendDrawn.lines.map((line, index) => index === 0 ? `Legend  ${line}` : line) };
   const notes = [];
   const trend = chartData.trend;
-  if (activeTab === 'spending' && stackBy === 'model') {
-    notes.push(info.modelCostMeasured
-      ? 'Basis · measured model cost is available in this rollup.'
-      : 'Basis · worker-minutes per day · model cost is not measured; no pool dollar value is prorated.');
-  }
   if (activeTab === 'model') notes.push('Basis · cost per pool, not per model; model cost is not measured.');
   else if (trend?.segmentBasis) notes.push(`Basis · ${trend.segmentBasis}.`);
   const coverage = coverageNote(poolTable);
@@ -855,7 +809,7 @@ function statsLines(stats, { width = 120, height = 36, tab = 'spending', period 
   const durations = durationNote(outcomes);
   if (durations) notes.push(durations);
   if (trend?.truncated) notes.push('History · the requested period is longer than the retained rollups.');
-  const surface = renderStatsSurface({ tab: activeTab, period: activePeriod, width: cols, height, stackBy, tabs: TABS, summary, chart: surfaceChart, panels: surfacePanels, legend, notes, ansi });
+  const surface = renderStatsSurface({ tab: activeTab, period: activePeriod, width: cols, height, tabs: TABS, summary, chart: surfaceChart, panels: surfacePanels, legend, notes, ansi });
   const hovered = object(slice?.payload) ?? (slice?.kind === 'slice' || slice?.kind === 'share' || slice?.kind === 'column' ? slice : null);
   const hoverLabel = hovered
     ? formatHoverLabel({ ...hovered, kind: hovered.kind ?? slice?.kind }).replace(/of day/g, 'of the day')
@@ -895,7 +849,7 @@ function statsLines(stats, { width = 120, height = 36, tab = 'spending', period 
   const controlLine = fit(`${activeLabel} · ${periodControl.text}`, cols);
   surface.lines[1] = ansi ? controlLine : visible(controlLine);
   for (const region of periodControl.regions ?? []) regions.push({ x: region.x + activeLabel.length + 3, y: 2, width: region.width, action: region.action });
-  return { lines: surface.lines, regions, meta: { ...surface.meta, tab: activeTab, period: activePeriod, stackBy } };
+  return { lines: surface.lines, regions, meta: { ...surface.meta, tab: activeTab, period: activePeriod } };
 }
 
 export { statsLines };
