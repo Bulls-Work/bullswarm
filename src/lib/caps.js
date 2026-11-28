@@ -318,13 +318,24 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
  * Remove the slots lock, but only while it is still this holder's: a contender
  * may have broken this holder's stale-looking lock and re-taken the path since
  * lockSlots returned, and removing that lock would break the critical section
- * for the new holder. An owner that cannot be read is left for the stale-break
- * rules.
+ * for the new holder. The lock is renamed aside first (atomic), then its owner
+ * is read from the renamed copy, so no contender can take the path between
+ * the check and the remove; a lock that turns out not to be this holder's is
+ * put back. An owner that cannot be read is put back for the stale-break rules.
  */
 function unlockSlots(lock) {
-  const current = readLockOwner(lock.dir);
-  if (!current || current.pid !== lock.owner.pid || current.at !== lock.owner.at) return;
-  try { rmSync(lock.dir, { recursive: true, force: true }); } catch { /* best effort */ }
+  const moved = `${lock.dir}.unlock.${process.pid}.${randomUUID().slice(0, 8)}`;
+  try { renameSync(lock.dir, moved); } catch { return; }
+  const current = readLockOwner(moved);
+  if (current && current.pid === lock.owner.pid && current.at === lock.owner.at) {
+    try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
+    return;
+  }
+  // Not this holder's: put it back. If yet another holder took the path in
+  // that instant, the put-back fails and the two holders overlap whatever we
+  // do (the same window as a break's put-back); the moved copy is removed
+  // rather than left behind.
+  try { renameSync(moved, lock.dir); } catch { rmSync(moved, { recursive: true, force: true }); }
 }
 
 const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });

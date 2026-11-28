@@ -236,7 +236,7 @@ export async function dispatchV2Action(options = {}) {
     // with the same refusal line the launch check prints. The verdict carries
     // the line so the kernel records it as the step's why.
     const why = String(slot.refusal ?? '').replace(/^✗ /, '');
-    return { ok: false, failureKind: 'capped', why, verdict: { ok: false, failureKind: 'capped', why }, attempts: [] };
+    return { ok: false, status: 'failed', failureKind: 'capped', why, verdict: { ok: false, failureKind: 'capped', why }, attempts: [] };
   }
   if (slot?.cancelled) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts: [], verdict: null };
   try {
