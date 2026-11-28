@@ -224,6 +224,8 @@ export async function runDashboard(bullswarmDir, {
   input = process.stdin, output = process.stdout, refreshMs = 1000,
   spinnerMs = 400, token = null, openSetupTui = null, homeDir = process.env.HOME ?? '',
   clipboard = writeClipboard, autoReprice = true, autoPrune = true,
+  // Called with every frame built (tests count paints with it).
+  onFrame = null,
 } = {}) {
   if ((!input.isTTY || !output.isTTY) && !token) throw new Error('workflow dashboard requires a TTY, or pass a run ID for a static text tree');
   if ((!input.isTTY || !output.isTTY) && token) {
@@ -660,6 +662,7 @@ export async function runDashboard(bullswarmDir, {
     regions = frame.regions;
     writeFrame(frame.lines.join('\n'));
     lastFrameResult = frame;
+    onFrame?.(frame);
     return frame;
   };
   // A render error must never kill the TUI or strand the terminal in
