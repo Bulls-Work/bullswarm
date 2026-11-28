@@ -203,10 +203,13 @@ export function catalogRows(bullswarmDir, cache = new Map()) {
  * finished marker is remembered finished with its directory mtime, and a
  * later call costs exactly one `statSync` of the run directory while that
  * mtime is unchanged — no marker probes, no state.json parse. A reopen
- * always moves the directory mtime (the reopen paths rename the markers
- * aside, and `writeRunState`'s temp+rename lands inside the run directory),
- * so the reopened run is probed and parsed in full again and reappears in
- * the result on the next call. A directory without a finished marker is
+ * moves the directory mtime (the reopen paths rename the markers aside, and
+ * `writeRunState`'s temp+rename lands inside the run directory), so the
+ * reopened run is probed in full again on the next call; it is listed once
+ * its relaunched kernel has written state that reads live. Two limits: on a
+ * filesystem that keeps mtimes to the second, a reopen within the same
+ * second as the memo is seen at the kernel's next state write; and a run
+ * that still holds a `report.json` stays finished, as it did before the memo. A directory without a finished marker is
  * never recorded: it keeps today's per-call probes and liveness. Entries
  * for directories that no longer exist are dropped.
  */
