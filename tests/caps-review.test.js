@@ -864,3 +864,43 @@ test('F1: unlock never moves aside a lock that is already another holder\'s', as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// cf release review yq5hmi (28 Nov): poolsAtCap counts every capped pool in
+// caps.json, so a closed (cap 0) pool, or a capped pool the step never had,
+// kept the F2 wait going forever after the router refused the open pools.
+// Only this step's own open candidates at their cap may make it wait.
+test('F2: a closed candidate does not make a router-refused step wait; it fails at once', async () => {
+  const root = home('bs-caps-f2-closed-');
+  try {
+    writeCaps(root, caps({}, { 'luna-1': 0 }));
+    let polls = 0;
+    const queued = [];
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'closed-refused', { pools: [connector('luna-1'), connector('luna-2')] }),
+      onQueued: (event) => queued.push(event),
+      shouldCancel: () => polls > 5,
+      dependencies: deps(async () => good, { pickPool: refusesLuna2, sleep: async () => { polls += 1; await tick(); } }),
+    });
+    assert.equal(polls, 0, 'never waits on a closed pool');
+    assert.deepEqual(queued, []);
+    assert.equal(result.ok, false);
+    assert.equal(result.failureKind, 'unavailable', `got ${result.failureKind}: ${result.why ?? ''}`);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('F2: a capped pool that is not one of the step\'s candidates never makes it wait', async () => {
+  const root = home('bs-caps-f2-other-');
+  try {
+    writeCaps(root, caps({}, { 'other-pool': 0, 'luna-9': 1 }));
+    registerAssignment(root, { pool: 'luna-9', lane: 'analyze', effort: 'low', source: 'run' });
+    let polls = 0;
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'not-candidate', { pools: [connector('luna-2')] }),
+      shouldCancel: () => polls > 5,
+      dependencies: deps(async () => good, { pickPool: refusesLuna2, sleep: async () => { polls += 1; await tick(); } }),
+    });
+    assert.equal(polls, 0, 'never waits on a pool the step could not use');
+    assert.equal(result.ok, false);
+    assert.equal(result.failureKind, 'unavailable', `got ${result.failureKind}: ${result.why ?? ''}`);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
