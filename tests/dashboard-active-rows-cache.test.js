@@ -1,0 +1,222 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs, {
+  mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync, utimesSync, realpathSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+
+import { activeDashboardRows } from '../src/workflow/dashboard-rows.js';
+
+// C2 (out/refresh-design2/plan.md): activeDashboardRows keeps a per-run-
+// directory memo of finished runs. The five mandated cases, all on temp
+// homes (nothing from the real ~/.bullswarm, no worker CLI):
+//  1. a finished run costs exactly one statSync per later call while its
+//     directory mtime is unchanged — no marker probe, no state.json parse;
+//  2. a finished run reopened the way run-control.js does it (result.json
+//     and rollup.json renamed aside, state.json written back to running
+//     through a temp file renamed inside the run dir) reappears on the next
+//     call;
+//  3. the same reopen when the run has NO result.json or rollup.json — the
+//     state.json temp+rename is the only thing that moves the directory
+//     mtime — also reappears on the next call;
+//  4. a removed run directory drops out;
+//  5. without a cache the result and the per-call probes are exactly
+//     today's.
+//
+// The fs spy replaces the sync functions on the node:fs object and calls
+// module.syncBuiltinESMExports(), which updates the named ESM imports
+// src/workflow/dashboard-rows.js and short-id.js already hold, exactly as
+// tests/rv041-fixes.test.js does for R3.
+
+const V2 = 'bullswarm.workflow.state.v2';
+const TERMINAL = ['completed', 'partial', 'cancelled', 'failed', 'interrupted'];
+
+function v2State(runId, status) {
+  const at = new Date().toISOString();
+  return {
+    schemaVersion: V2,
+    runId,
+    shortId: runId.slice(-6),
+    lifecycle: { status, startedAt: at, finishedAt: TERMINAL.includes(status) ? at : null },
+    intent: { goal: `goal ${runId}`, cwd: '/tmp' },
+    actions: [],
+    attempts: [],
+    planner: { status: 'waiting', turns: 0, attempts: [] },
+    presentation: { stages: [] },
+    ledger: { requirements: {} },
+    // A live kernel's facts: this process is the fake runner, its heartbeat
+    // is fresh, so v2RunnerLiveness says alive without anything injected.
+    runner: { pid: process.pid, lastHeartbeatAt: at },
+  };
+}
+
+/** Seeds `<home>/workflows/<name>` with a state.json and optional markers. */
+function seedRun(home, name, { status = 'completed', markers = ['rollup.json', 'result.json'] } = {}) {
+  const dir = join(home, 'workflows', name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'state.json'), JSON.stringify(v2State(name, status)));
+  writeFileSync(join(dir, 'events.jsonl'), '');
+  for (const marker of markers) writeFileSync(join(dir, marker), '{}');
+  return { name, dir };
+}
+
+/**
+ * The reopen as run-control.js performs it (commitRevisionUnderLease and
+ * reopenV2RunForRetry): result.json and rollup.json are archived beside the
+ * run when they exist, the lifecycle goes back to running, and state.json is
+ * written through a temp file renamed inside the run directory —
+ * writeRunState's writeJsonAtomic, the write that has to move the directory
+ * mtime even when no marker is there to rename.
+ */
+function reopenRun(run) {
+  const before = fs.statSync(run.dir).mtimeMs;
+  if (fs.existsSync(join(run.dir, 'result.json'))) {
+    renameSync(join(run.dir, 'result.json'), join(run.dir, 'result-before-revision-1.json'));
+  }
+  if (fs.existsSync(join(run.dir, 'rollup.json'))) {
+    renameSync(join(run.dir, 'rollup.json'), join(run.dir, 'rollup-before-revision-1.json'));
+  }
+  const state = JSON.parse(fs.readFileSync(join(run.dir, 'state.json'), 'utf8'));
+  Object.assign(state.lifecycle, { status: 'running', finishedAt: null, resultFile: null });
+  state.runner = { pid: process.pid, lastHeartbeatAt: new Date().toISOString() };
+  const tmp = join(run.dir, 'state.json.tmp-reopen');
+  writeFileSync(tmp, JSON.stringify(state));
+  renameSync(tmp, join(run.dir, 'state.json'));
+  // The directory mtime is the memo's only input, so it must really move:
+  // the temp+rename above does it, and a filesystem whose resolution would
+  // hide that gets an explicit utimesSync.
+  if (fs.statSync(run.dir).mtimeMs === before) {
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(run.dir, later, later);
+  }
+  return state;
+}
+
+const SPIED = ['statSync', 'lstatSync', 'existsSync', 'readFileSync', 'readdirSync', 'openSync'];
+
+function spyFs() {
+  const originals = Object.fromEntries(SPIED.map((name) => [name, fs[name]]));
+  const calls = [];
+  for (const name of SPIED) {
+    fs[name] = function spied(path, ...rest) {
+      calls.push({ name, path: String(path) });
+      return originals[name].call(this, path, ...rest);
+    };
+  }
+  syncBuiltinESMExports();
+  return {
+    calls,
+    on: (dir) => calls.filter((call) => call.path === dir || call.path.startsWith(`${dir}${sep}`)),
+    restore() {
+      for (const name of SPIED) fs[name] = originals[name];
+      syncBuiltinESMExports();
+    },
+  };
+}
+
+const home = () => realpathSync(mkdtempSync(join(tmpdir(), 'bs-dact-')));
+const ids = (rows) => rows.map((row) => row.runId);
+
+test('a finished run costs exactly one statSync per later call while its directory is unchanged', () => {
+  const dir = home();
+  try {
+    const finished = seedRun(dir, 'wf-cach10-000001');
+    const live = seedRun(dir, 'wf-cach10-000002', { status: 'running', markers: [] });
+    const cache = new Map();
+    const first = activeDashboardRows(dir, cache);
+    assert.deepEqual(ids(first), [live.name], 'only the running run is active');
+
+    const spy = spyFs();
+    let second;
+    try { second = activeDashboardRows(dir, cache); } finally { spy.restore(); }
+    assert.deepEqual(ids(second), [live.name], 'the finished run stays out and the live one stays in');
+    const calls = spy.on(finished.dir);
+    assert.equal(calls.length, 1, `the finished run's directory must cost exactly one fs call, saw ${calls.length}: ${calls.map((call) => `${call.name} ${call.path.slice(finished.dir.length) || '.'}`).join(', ')}`);
+    assert.equal(calls[0].name, 'statSync', 'the one call is the directory stat');
+    assert.equal(calls[0].path, finished.dir, 'it stats the run directory itself');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a finished run reopened by the run-control renames reappears on the next call', () => {
+  const dir = home();
+  try {
+    const run = seedRun(dir, 'wf-cach20-000001');
+    const cache = new Map();
+    assert.deepEqual(activeDashboardRows(dir, cache), [], 'a finished run is not in the running block');
+    assert.ok(cache.get(run.name)?.finished, 'its directory is memoised as finished');
+
+    reopenRun(run);
+
+    const rows = activeDashboardRows(dir, cache);
+    assert.deepEqual(ids(rows), [run.name], 'the reopened run is back on the next call');
+    assert.equal(rows[0].status, 'running');
+    assert.equal(cache.get(run.name), undefined, 'the finished memo is gone once the marker is');
+    assert.deepEqual(ids(activeDashboardRows(dir, cache)), [run.name], 'and it stays in on later calls');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the same reopen without result.json or rollup.json reappears on the next call', () => {
+  const dir = home();
+  try {
+    // No markers at all: nothing is renamed aside, so the state.json
+    // temp+rename inside the run directory is the only thing that moves its
+    // mtime — the safety net a future in-place state writer would lose.
+    const run = seedRun(dir, 'wf-cach30-000001', { markers: [] });
+    const cache = new Map();
+    const before = fs.statSync(run.dir).mtimeMs;
+    assert.deepEqual(activeDashboardRows(dir, cache), [], 'a terminal run without markers is not ongoing');
+
+    reopenRun(run);
+    assert.notEqual(fs.statSync(run.dir).mtimeMs, before, 'the state write moved the directory mtime');
+
+    const rows = activeDashboardRows(dir, cache);
+    assert.deepEqual(ids(rows), [run.name], 'the reopened run reappears on the next call');
+    assert.equal(rows[0].status, 'running');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a removed run directory drops out of the rows and the memo', () => {
+  const dir = home();
+  try {
+    const gone = seedRun(dir, 'wf-cach40-000001');
+    const live = seedRun(dir, 'wf-cach40-000002', { status: 'running', markers: [] });
+    const cache = new Map();
+    assert.deepEqual(ids(activeDashboardRows(dir, cache)), [live.name]);
+    assert.ok(cache.has(gone.name), 'the finished run is memoised before it vanishes');
+
+    rmSync(gone.dir, { recursive: true, force: true });
+    rmSync(live.dir, { recursive: true, force: true });
+
+    assert.deepEqual(activeDashboardRows(dir, cache), [], 'no row for a removed directory, and no throw');
+    assert.equal(cache.size, 0, 'entries for directories that no longer exist are dropped');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('without a cache the result and the probes are exactly today\'s', () => {
+  const dir = home();
+  try {
+    const finished = seedRun(dir, 'wf-cach50-000001');
+    const live = seedRun(dir, 'wf-cach50-000002', { status: 'running', markers: [] });
+    // A torn state.json (a read mid-write) keeps today's skip.
+    const torn = seedRun(dir, 'wf-cach50-000003', { status: 'running', markers: [] });
+    writeFileSync(join(torn.dir, 'state.json'), '{"schemaVersion":"bullswarm.workflow.state.v2","lifecycle');
+
+    const withoutCache = activeDashboardRows(dir);
+    assert.deepEqual(ids(withoutCache), [live.name], 'finished and torn runs stay out, the live one is in');
+    assert.deepEqual(activeDashboardRows(dir), withoutCache, 'every call re-reads, as today');
+
+    // With a fresh cache the same home gives the same rows.
+    const withCache = activeDashboardRows(dir, new Map());
+    assert.deepEqual(withCache, withoutCache, 'a first cache call equals a no-cache call');
+
+    // And the fs pattern keeps today's shape: without a cache every call
+    // probes the finished run's markers; the memo never gates it.
+    const spy = spyFs();
+    try { activeDashboardRows(dir); } finally { spy.restore(); }
+    const plainCalls = spy.on(finished.dir);
+    assert.ok(plainCalls.length >= 1 && plainCalls.every((call) => call.name === 'existsSync'), 'no cache: the finished run is marker-probed, not stat-gated');
+    assert.ok(plainCalls.some((call) => call.path === join(finished.dir, 'rollup.json')), 'the first marker is probed');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
