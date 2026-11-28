@@ -23,7 +23,7 @@ import { dayKey, historyDays } from './history.js';
 import { readRollups, rollupIndexPath } from './rollup.js';
 import { tokensModel } from './tokens-model.js';
 import { loadState } from '../lib/state.js';
-import { listTasks, taskKey } from '../lib/tasks.js';
+import { listTasksCached, taskKey } from '../lib/tasks.js';
 import { filterDashboardRows } from './runs-view.js';
 import { workflowPanelModel } from './run-model.js';
 import {
@@ -355,9 +355,10 @@ export async function runDashboard(bullswarmDir, {
   let meterHistory = null;
   let tasks = { inflight: [], finished: [] };
   let taskFingerprint = null;
+  const taskCache = new Map();
   const readTaskLedger = () => {
     let next;
-    try { next = listTasks({ home: bullswarmDir, now: Date.now() }); }
+    try { next = listTasksCached({ home: bullswarmDir, cache: taskCache, now: Date.now() }); }
     catch { next = { inflight: [], finished: [] }; }
     const signature = [
       ...(next.inflight ?? []).map((entry) => [

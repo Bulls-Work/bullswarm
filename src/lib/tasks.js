@@ -11,14 +11,16 @@
 // only when the old record also preserved its cwd; records with no cwd stay
 // anonymous.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { readJsonSafe } from './fsjson.js';
 import { listAssignments } from './assignments.js';
 import { projectName } from './project.js';
-import { readDecisionLog } from './state.js';
+import { decisionLogArchivePath, readDecisionLog } from './state.js';
 
 const TASK_KIND = 'run';
+const TASK_CACHE_PREFIX = 'tasks:';
+const PROMPT_MEMO_LIMIT = 256;
 
 function timeMs(value) {
   if (value instanceof Date) {
@@ -70,27 +72,49 @@ function projectOf(entry) {
   return cwd ? projectName(cwd) : null;
 }
 
-function taskText(record, home) {
+function memoGet(memo, key) {
+  if (!memo.has(key)) return undefined;
+  const value = memo.get(key);
+  memo.delete(key);
+  memo.set(key, value);
+  return value;
+}
+
+function memoSet(memo, key, value) {
+  memo.set(key, value);
+  while (memo.size > PROMPT_MEMO_LIMIT) memo.delete(memo.keys().next().value);
+}
+
+function taskText(record, home, promptMemo = null) {
   if (typeof record?.taskText === 'string' && record.taskText.trim()) return record.taskText;
   const path = nullableString(record?.taskFile);
   if (!path) return null;
   const candidates = [path, home ? join(home, 'runs', basename(path)) : null].filter(Boolean);
   for (const candidate of candidates) {
+    let stat;
+    try { stat = statSync(candidate); } catch { continue; }
+    if (!stat.isFile()) continue;
+    const key = promptMemo ? JSON.stringify([candidate, stat.size, stat.mtimeMs]) : null;
+    if (promptMemo) {
+      const cached = memoGet(promptMemo, key);
+      if (cached !== undefined) return cached;
+    }
     try {
-      if (!existsSync(candidate)) continue;
       // Task prompts are bounded at write time. Keep a defensive display-side
       // ceiling so a corrupt ledger pointer cannot make the dashboard ingest
       // an arbitrary large file.
       const text = readFileSync(candidate, 'utf8').slice(0, 256 * 1024);
-      return text.trim() || null;
+      const value = text.trim() || null;
+      if (promptMemo) memoSet(promptMemo, key, value);
+      return value;
     } catch { /* a legacy or disappearing task file remains displayable */ }
   }
   return null;
 }
 
-function taskRow(record, home, { withText = true } = {}) {
+function taskRow(record, home, { withText = true, promptMemo = null } = {}) {
   const usage = record?.usage && typeof record.usage === 'object' ? record.usage : null;
-  const prompt = withText ? taskText(record, home) : null;
+  const prompt = withText ? taskText(record, home, promptMemo) : null;
   const amount = finiteNumber(record?.apiEquivalentUsd
     ?? record?.apiUsd
     ?? record?.costUsd
@@ -147,8 +171,8 @@ function sinceAllows(entry, sinceMs) {
  * One finished single-run log entry as a row. `withText: false` skips reading
  * the prompt file, for readers that only count the run.
  */
-export function finishedRow(entry, home, { withText = true } = {}) {
-  const row = taskRow(entry, home, { withText });
+export function finishedRow(entry, home, { withText = true, promptMemo = null } = {}) {
+  const row = taskRow(entry, home, { withText, promptMemo });
   const endedAt = nullableString(entry?.endedAt ?? entry?.finishedAt ?? entry?.ts);
   const reasonValue = entry && Object.hasOwn(entry, 'reason')
     ? entry.reason
@@ -207,6 +231,68 @@ export function listTasks({ home, since = null, now = Date.now() } = {}) {
   const finished = entries
     .filter((entry) => isRunEntry(entry) && sinceAllows(entry, sinceMs))
     .map((entry) => finishedRow(entry, home))
+    .sort((a, b) => {
+      const at = timeMs(a.endedAt) ?? timeMs(a.startedAt) ?? -Infinity;
+      const bt = timeMs(b.endedAt) ?? timeMs(b.startedAt) ?? -Infinity;
+      return bt - at;
+    });
+
+  return { inflight, finished };
+}
+
+function fileFingerprint(path) {
+  try {
+    const stat = statSync(path);
+    return `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+  } catch {
+    return 'absent';
+  }
+}
+
+function cacheEntryFor(cache, home) {
+  const key = `${TASK_CACHE_PREFIX}${home}`;
+  let entry = cache.get(key);
+  if (!entry) {
+    entry = { fingerprint: null, entries: [], prompts: new Map() };
+    cache.set(key, entry);
+  }
+  return entry;
+}
+
+/**
+ * listTasks with the finished side cached between calls.
+ *
+ * The inflight side is never cached: listAssignments runs on every call so its
+ * per-call liveness, 12 h age cap and orphan unlink are unchanged. The finished
+ * side is rebuilt only when state.json or the archived decision log changes
+ * size, mtime or ctime (or appears/disappears); prompt text is memoized per
+ * file keyed by its size and mtime, with read errors never cached.
+ *
+ * @param {{home?: string, cache?: Map, since?: string|number|Date, now?: string|number|Date}} options
+ * @returns {{inflight: object[], finished: object[]}}
+ */
+export function listTasksCached({ home, cache = new Map(), since = null, now = Date.now() } = {}) {
+  if (typeof home !== 'string' || !home) return { inflight: [], finished: [] };
+  if (!(cache instanceof Map)) cache = new Map();
+  const sinceMs = timeMs(since);
+  const nowMs = timeMs(now) ?? Date.now();
+
+  const inflight = listAssignments(home, { now: nowMs })
+    .filter((record) => record?.source === TASK_KIND)
+    .map((record) => taskRow(record, home))
+    .sort((a, b) => (timeMs(b.startedAt) ?? -Infinity) - (timeMs(a.startedAt) ?? -Infinity));
+
+  const statePath = join(home, 'state.json');
+  const fingerprint = `${fileFingerprint(statePath)}|${fileFingerprint(decisionLogArchivePath(home))}`;
+  const entry = cacheEntryFor(cache, home);
+  if (entry.fingerprint !== fingerprint) {
+    const state = readJsonSafe(statePath, null);
+    entry.entries = readDecisionLog(home, state ?? { decisionLog: [] });
+    entry.fingerprint = fingerprint;
+  }
+  const finished = entry.entries
+    .filter((item) => isRunEntry(item) && sinceAllows(item, sinceMs))
+    .map((item) => finishedRow(item, home, { promptMemo: entry.prompts }))
     .sort((a, b) => {
       const at = timeMs(a.endedAt) ?? timeMs(a.startedAt) ?? -Infinity;
       const bt = timeMs(b.endedAt) ?? timeMs(b.startedAt) ?? -Infinity;
