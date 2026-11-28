@@ -619,7 +619,12 @@ async function dispatchUncapped({
       if (!fallbackWhy?.includes(closedNote)) fallbackWhy = fallbackWhy ? `${fallbackWhy} · ${closedNote}` : closedNote;
     }
     if (Object.keys(capsNow.pools).length) {
-      const full = poolsAtCap(capsNow, new Map(routingPools.map((candidate) => [candidate.name, candidate.inflight?.count ?? 0])));
+      // Only this step's own open candidates count: caps.json lists every
+      // capped pool, and one the step cannot use (or a closed one, removed
+      // above) must never make it wait.
+      const candidateNames = new Set(routingPools.map((candidate) => candidate.name));
+      const full = new Map([...poolsAtCap(capsNow, new Map(routingPools.map((candidate) => [candidate.name, candidate.inflight?.count ?? 0])))]
+        .filter(([name]) => candidateNames.has(name)));
       if (full.size) {
         cappedPools = [...full].map(([name, view]) => ({ pool: name, running: view.count, max: view.max }));
         const open = routingPools.filter((candidate) => !full.has(candidate.name));

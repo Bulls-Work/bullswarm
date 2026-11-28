@@ -399,7 +399,7 @@ Reads `~/.bullswarm/assignments/` only — no meters, no network, no pool build.
 
 ## caps
 
-Concurrency caps: how many steps one caller (a lead) may have running at once, and how many attempts one pool may run at once. Over a caller's cap a step **queues**: it waits in arrival order and starts when one of that caller's steps ends. A pool at its cap sits out picks, and a step that no other pool can take waits for it. Nothing fails because of a cap. With no caps set, every step dispatches as before.
+Concurrency caps: how many steps one caller (a lead) may have running at once, and how many attempts one pool may run at once. Over a caller's cap a step **queues**: it waits in arrival order and starts when one of that caller's steps ends. A pool at its cap sits out picks, and a step that no other pool can take waits for it. A pool capped at 0 is closed: it leaves the pick, and a step only closed pools could take fails `unavailable` at once, naming them. No other cap makes a step fail. With no caps set, every step dispatches as before.
 
 ```bash
 bullswarm caps                                          # what is capped, running and queued now
@@ -409,7 +409,7 @@ bullswarm caps set-default 3                            # each caller no group m
 bullswarm caps clear wati-lead                          # or: caps clear --pool claude-code:w
 ```
 
-Which caller a step belongs to is decided at launch, in this order: `--caller <name>` on `run` / `workflow goal` (or `BULLSWARM_CALLER`), then a herdr pane listed with `--pane`, then the longest `--cwd` prefix that holds the launch directory. A worker's own nested run (`BULLSWARM_DEPTH` set) is never capped, so it cannot wait on the slot its parent holds. Every step of a workflow counts, and one step holds its slot through all of its attempts and retries. A lowered cap never stops a running step; it holds back the next ones. `run --no-wait` and `workflow goal --no-wait` refuse at launch (exit 1) instead of queueing when the caller has no free slot.
+Which caller a step belongs to is decided at launch, in this order: `--caller <name>` on `run` / `workflow goal` (or `BULLSWARM_CALLER`), then a herdr pane listed with `--pane`, then the longest `--cwd` prefix that holds the launch directory. A worker's own nested run (`BULLSWARM_DEPTH` set) is never capped, so it cannot wait on the slot its parent holds. Every step of a workflow counts, and one step holds its slot through all of its attempts and retries. A lowered cap never stops a running step; it holds back the next ones. `run --no-wait` and `workflow goal --no-wait` refuse at launch (exit 1) instead of queueing when the caller has no free slot; `run --no-wait` also refuses inside the slot check itself (failure kind `capped`) if the slot was taken after launch.
 
 While a step waits, `workflow watch` prints `⧖ <step> queued · caller <group> at its cap of <n>` (or `every pool it can use is at its cap`), then `left the queue after <time>`.
 
