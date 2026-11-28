@@ -55,3 +55,28 @@ test('an idle Runs page is not rebuilt on every spinner tick', async () => {
     assert.ok(ticksPainted <= 1, `about 15 spinner ticks rebuilt the idle page ${ticksPainted} times`);
   } finally { cleanup(); }
 });
+
+// cf review nchnti (28 Nov): onFrame is an observer; one that throws must not
+// turn a healthy frame into the 'display error' fallback.
+test('a throwing onFrame observer does not turn a frame into an error frame', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    let text = '';
+    output.write = (chunk) => { text += chunk; };
+    let calls = 0;
+    const running = runDashboard(home, {
+      input, output, refreshMs: 60_000, spinnerMs: 60_000,
+      autoReprice: false, autoPrune: false, openSetupTui: async () => {},
+      onFrame: () => { calls += 1; throw new Error('observer broke'); },
+    });
+    await wait(50);
+    input.emit('data', Buffer.from('r'));
+    await wait(30);
+    input.emit('data', Buffer.from('q'));
+    assert.equal(await running, 0);
+    assert.ok(calls >= 2, `the observer saw the frames (${calls})`);
+    assert.doesNotMatch(text, /display error/);
+  } finally { cleanup(); }
+});

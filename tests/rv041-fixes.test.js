@@ -619,5 +619,14 @@ test('R2 guard: an archive rewritten with the same size and the same mtime is re
     assert.equal(after.size, before.size, 'same size');
     assert.equal(after.mtimeMs, before.mtimeMs, 'same mtime');
     assert.equal(minutes(), bruteForce(rows(900), 'cf:glm', T0 - HOUR, T0 + 500 * HOUR), 'the rewrite is re-read');
+
+    // Restored by rename (new inode), still the same size and mtime.
+    const temp = `${path}.restore`;
+    writeFileSync(temp, `${rows(300).map((row) => JSON.stringify(row)).join('\n')}\n`);
+    utimesSync(temp, fixed, fixed);
+    fs.renameSync(temp, path);
+    assert.equal(fs.statSync(path).size, before.size, 'same size after the rename');
+    assert.equal(fs.statSync(path).mtimeMs, before.mtimeMs, 'same mtime after the rename');
+    assert.equal(minutes(), bruteForce(rows(300), 'cf:glm', T0 - HOUR, T0 + 500 * HOUR), 'the renamed restore is re-read');
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
