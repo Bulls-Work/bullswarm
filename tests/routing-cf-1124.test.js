@@ -110,3 +110,12 @@ test('a check refusal leads the why under a route and beside other off-tier reas
   // With no check refusal the tier wording stays.
   assert.match(routeUnavailableWhy({ summary: 'use luna' }, { lane: 'build', effort: 'low', offTier: [plan] }), /no enabled pool left has a model on the low tier/);
 });
+
+// A connector that lists raw Workers AI ids (no provider prefix) keeps them:
+// an id may start with `@` (strict review, 28 Nov).
+test('discovery keeps a bare @cf/ Workers AI id', () => {
+  assert.deepEqual(parseDiscoveredModels('@cf/zai-org/glm-5.3\n@cf/deepseek-ai/deepseek-v4.1-flash-1017\n', {}), [
+    '@cf/zai-org/glm-5.3',
+    '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
+  ]);
+});
