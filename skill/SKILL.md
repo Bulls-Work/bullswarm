@@ -22,7 +22,7 @@ work directly unless it explicitly requires nested delegation.
 Decide first, from the request itself (there is no classifier command):
 
 - **One worker can hold the whole input and make one deliverable** (triage a
-  file of 40 tickets, a research brief, a review): `bullswarm
+  file of 40 tickets, a research brief, one feature, a review): `bullswarm
   run`, with `--answer-schema` when you need a checkable answer. Do not split
   an input into chunks unless one worker cannot hold it: chunks lose
   judgement across items (a 40-ticket triage split four ways scored 31-32/40
@@ -124,8 +124,8 @@ the wake; give it a `--timeout` under your tool's time limit (`--until trouble
 --timeout 100` for 2 minutes). A restart without `--after` attaches at the
 newest event and skips wakes in between. Never end your turn while a run you
 own is still running. At a gate: `bullswarm workflow continue <shortId>
-<gate>`; a loop out of rounds takes `--rounds <1-5>` (a wait run is one
-launched with `--out-of-rounds wait`, or saved before that setting). `workflow
+<gate>`; a loop out of rounds takes `--rounds <1-5>` (a wait run: one
+launched with `--out-of-rounds wait` or saved before it). `workflow
 step accept` on a failed step inside a loop does not end the loop (the next
 round still starts); to stop a loop early let it run out of rounds
 (`maxRounds`): by default it ends by itself at its last round, recorded
