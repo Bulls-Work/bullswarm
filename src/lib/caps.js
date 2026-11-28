@@ -318,23 +318,24 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
  * Remove the slots lock, but only while it is still this holder's: a contender
  * may have broken this holder's stale-looking lock and re-taken the path since
  * lockSlots returned, and removing that lock would break the critical section
- * for the new holder. The lock is renamed aside first (atomic), then its owner
- * is read from the renamed copy, so no contender can take the path between
- * the check and the remove; a lock that turns out not to be this holder's is
- * put back. An owner that cannot be read is put back for the stale-break rules.
+ * for the new holder. The owner is read first and a lock that is not this
+ * holder's (or has no readable owner) is left untouched. This holder's own
+ * lock is renamed aside (atomic) and its owner read again from the renamed
+ * copy, so a contender that took the path between the first read and the
+ * rename is put back instead of removed. The put-back can still fail if yet
+ * another contender took the path in that instant; that window needs a stale
+ * break and two contenders inside one rename, and is the same as the one a
+ * stale break's own put-back has.
  */
 function unlockSlots(lock) {
+  const isMine = (owner) => Boolean(owner && owner.pid === lock.owner.pid && owner.at === lock.owner.at);
+  if (!isMine(readLockOwner(lock.dir))) return;
   const moved = `${lock.dir}.unlock.${process.pid}.${randomUUID().slice(0, 8)}`;
   try { renameSync(lock.dir, moved); } catch { return; }
-  const current = readLockOwner(moved);
-  if (current && current.pid === lock.owner.pid && current.at === lock.owner.at) {
+  if (isMine(readLockOwner(moved))) {
     try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
     return;
   }
-  // Not this holder's: put it back. If yet another holder took the path in
-  // that instant, the put-back fails and the two holders overlap whatever we
-  // do (the same window as a break's put-back); the moved copy is removed
-  // rather than left behind.
   try { renameSync(moved, lock.dir); } catch { rmSync(moved, { recursive: true, force: true }); }
 }
 
