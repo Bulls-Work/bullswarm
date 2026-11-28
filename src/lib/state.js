@@ -376,6 +376,8 @@ export function readArchivedDecisionLog(bullswarmDir) {
   const cached = archivedLogCache.get(p);
   // ctime too: a rewrite that keeps size and mtime (cp -p, rsync -a, a
   // restore) still changes ctime, which no tool can set back.
+  // (On a filesystem without a real ctime, such as FAT or exFAT, the inode
+  // check still catches a restore by rename; an in-place one is not seen.)
   if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs
       && cached.ino === stat.ino && cached.ctimeMs === stat.ctimeMs) {
     return tagArchivedRows(
