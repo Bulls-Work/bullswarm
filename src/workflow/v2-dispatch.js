@@ -614,7 +614,13 @@ async function dispatchUncapped({
       routingPools = routingPools.filter((candidate) => capsNow.pools[candidate.name] !== 0);
       if (!routingPools.length) {
         const why = `no pool can take this step: ${closedNote} (bullswarm caps show)`;
-        return { ok: false, status: 'failed', failureKind: 'unavailable', why, attempts, verdict: last ?? { ok: false, failureKind: 'unavailable', why } };
+        // The closed pools are why this step stops, so they own the verdict's
+        // why and kind even after an earlier attempt failed: that attempt's
+        // other facts stay for the readers of the result's verdict.
+        return {
+          ok: false, status: 'failed', failureKind: 'unavailable', why, attempts,
+          verdict: { ...(last ?? {}), ok: false, failureKind: 'unavailable', why },
+        };
       }
       if (!fallbackWhy?.includes(closedNote)) fallbackWhy = fallbackWhy ? `${fallbackWhy} · ${closedNote}` : closedNote;
     }
