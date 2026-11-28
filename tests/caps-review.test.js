@@ -755,3 +755,67 @@ test('F5: a killed holder\'s slot is freed (dead pid pruned) and a waiter starts
     slot.release();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// cf review rr7k7a (28 Nov): unlockSlots read the owner, then removed the
+// directory; a contender that took the path in between lost its lock. The
+// hook below makes a new holder take the lock right after unlock reads an
+// owner file, the narrowest form of that race.
+test('F1: a lock taken by a new holder between unlock\'s owner read and its remove is kept', async () => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const dir = home();
+  const realRead = fs.readFileSync;
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const caller = { name: 'lead', cwd: '/w' };
+    const lockDir = join(slotsDir(dir), '.lock');
+    const newOwner = { pid: 1, at: 777 };
+    let armed = false;
+    let fired = false;
+    fs.readFileSync = function patched(path, ...rest) {
+      const out = realRead.call(this, path, ...rest);
+      if (armed && !fired && String(path).endsWith('owner.json')) {
+        fired = true;
+        // A new holder takes the slots lock path: re-taken in place if it is
+        // still there, or freshly made if the unlock already moved it away.
+        mkdirSync(lockDir, { recursive: true });
+        writeFileSync(join(lockDir, 'owner.json'), `${JSON.stringify(newOwner)}\n`);
+      }
+      return out;
+    };
+    syncBuiltinESMExports();
+    const listSlotsFn = (bullswarmDir, opts) => {
+      const seen = listSlots(bullswarmDir, opts);
+      armed = true;
+      return seen;
+    };
+    const holder = await acquireCallerSlot({ bullswarmDir: dir, caller, sleep: tick, pollMs: 1, listSlotsFn });
+    fs.readFileSync = realRead;
+    syncBuiltinESMExports();
+    assert.equal(fired, true, 'the unlock read an owner file');
+    assert.equal(existsSync(lockDir), true, 'the new holder\'s lock is still there');
+    assert.deepEqual(JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf8')), newOwner);
+    holder.release();
+  } finally {
+    fs.readFileSync = realRead;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('F4: the capped refusal carries status failed, like the other failure returns', async () => {
+  const root = home('bs-caps-f4-');
+  try {
+    writeCaps(root, caps({ lead: { max: 1 } }));
+    const caller = { name: 'lead', cwd: '/w' };
+    const held = await acquireCallerSlot({ bullswarmDir: root, caller, sleep: tick, pollMs: 1 });
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, runDirFor(root, 'r1', caller), 'nowait-status'),
+      noWait: true,
+      dependencies: deps(async () => good),
+    });
+    assert.equal(result.failureKind, 'capped');
+    assert.equal(result.status, 'failed');
+    held.release();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
