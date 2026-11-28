@@ -819,3 +819,48 @@ test('F4: the capped refusal carries status failed, like the other failure retur
     held.release();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// cf review 4zggi2 (28 Nov): unlocking a lock that is already another
+// holder's (C1, after a stale break) must not move it aside at all: if a third
+// contender (C2) takes the freed path in that window, the put-back fails and
+// C1's lock would be deleted while C1 still holds it.
+test('F1: unlock never moves aside a lock that is already another holder\'s', async () => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const dir = home();
+  const realRename = fs.renameSync;
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const caller = { name: 'lead', cwd: '/w' };
+    const lockDir = join(slotsDir(dir), '.lock');
+    const c1 = { pid: 1, at: 111 };
+    const c2 = { pid: 1, at: 222 };
+    let retaken = false;
+    fs.renameSync = function patched(from, to, ...rest) {
+      const out = realRename.call(this, from, to, ...rest);
+      if (retaken && String(from) === lockDir && String(to).includes('.unlock.')) {
+        mkdirSync(lockDir, { recursive: true });
+        writeFileSync(join(lockDir, 'owner.json'), `${JSON.stringify(c2)}\n`);
+      }
+      return out;
+    };
+    syncBuiltinESMExports();
+    const listSlotsFn = (bullswarmDir, opts) => {
+      const seen = listSlots(bullswarmDir, opts);
+      if (!retaken) {
+        retaken = true;
+        writeFileSync(join(lockDir, 'owner.json'), `${JSON.stringify(c1)}\n`);
+      }
+      return seen;
+    };
+    const holder = await acquireCallerSlot({ bullswarmDir: dir, caller, sleep: tick, pollMs: 1, listSlotsFn });
+    fs.renameSync = realRename;
+    syncBuiltinESMExports();
+    assert.deepEqual(JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf8')), c1, 'C1 still holds the lock');
+    holder.release();
+  } finally {
+    fs.renameSync = realRename;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
