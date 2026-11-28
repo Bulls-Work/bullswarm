@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A loop that runs out of rounds now ends by itself by default: it settles at its last round with reason `rounds-spent`, reads as `continued-unmet` (condition not met), runs the steps behind it, and hands its findings to the caller in the result (`loops[].findings` on a dry loop); its last watch line reports what the last round found and the areas not reviewed since. `workflow goal --out-of-rounds wait` keeps the old wake for a run that wants to decide. Evidence: in 14 days to 28 Nov, 99 out-of-rounds wakes; 75 were ended by hand with no more rounds, 21 were given more rounds and 14 of those ran out again, and no run used `--out-of-rounds end`. The 0.38.19 design pre-registered this flip if no caller added rounds (`docs/design/0.38.19-loops-end-themselves.md`).
+
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 
 - Cloudflare's own rate-limit wording (codes 3021 and 971) now counts only where its error framing sits right before it (an error class or code such as `AiError:`, `Error:` or `429`, also after a log prefix; a JSON `"message"` value; or a leading `Too Many Requests`), or on a line that is the bare phrase; then a long body counts too. Before, a bare or long body was read as a provider failure and hopped pools, and a worker's prose quoting the wording was read as a throttle. A `Too Many Requests:` line that mentions "unauthorized" or "not authenticated" is no longer taken for a sign-in failure.
