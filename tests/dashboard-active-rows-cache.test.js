@@ -220,3 +220,78 @@ test('without a cache the result and the probes are exactly today\'s', () => {
     assert.ok(plainCalls.some((call) => call.path === join(finished.dir, 'rollup.json')), 'the first marker is probed');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// cf review m3r3h2 (28 Nov): the tests above emulate the reopen by hand. This
+// guard runs a real partial run through the kernel (dispatch stubbed, no
+// worker CLI), memoizes it as finished, reopens it with the REAL
+// reopenV2RunForRetry, and checks the memo is invalidated by the reopen alone
+// (no utimesSync), then that the run reappears once its relaunched kernel has
+// written its first state.
+test('a finished run reopened by the real reopenV2RunForRetry leaves the memo and reappears', async () => {
+  const { runV2AutonomousWorkflow } = await import('../src/workflow/v2-runtime.js');
+  const { reopenV2RunForRetry } = await import('../src/workflow/run-control.js');
+  const { createV2GoalDocument } = await import('../src/workflow/v2-state.js');
+  const { readFileSync } = await import('node:fs');
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bs-dact-reopen-')));
+  try {
+    const bullswarmDir = join(root, 'home');
+    const workspace = join(root, 'repo');
+    mkdirSync(workspace); mkdirSync(bullswarmDir);
+    const work = (id) => ({
+      id, purpose: `Deliver ${id}`, dependsOn: [], affects: ['deliver'], ownedFiles: [`${id}.txt`],
+      prompt: `Write ${id}.txt.`, lane: 'build', effort: 'low', evidenceFor: [], inputs: [], produces: [],
+    });
+    // Step `a` fails, so the run ends partial and can be reopened for retry.
+    const dispatchV2Action = async (options) => {
+      const files = options.paths(1);
+      const record = { ordinal: 1, pool: 'fixture', model: 'fixture', status: 'running', startedAt: new Date().toISOString(), taskFile: files.taskFile, outFile: files.outFile };
+      writeFileSync(files.taskFile, options.taskText);
+      options.onAttempt?.('started', record);
+      if (options.action.id === 'a') {
+        const why = 'stalled: the worker wrote nothing for 60 min and was stopped';
+        Object.assign(record, { status: 'failed', finishedAt: new Date().toISOString(), failureKind: 'stalled', why });
+        options.onAttempt?.('finished', record);
+        return { attempts: [record], ok: false, status: 'failed', failureKind: 'stalled', verdict: { ok: false, why, meta: { exitCode: null } } };
+      }
+      writeFileSync(join(options.targetDir, `${options.action.id}.txt`), 'done');
+      writeFileSync(files.outFile, `delivered ${options.action.id}`);
+      Object.assign(record, { status: 'succeeded', finishedAt: new Date().toISOString() });
+      options.onAttempt?.('finished', record);
+      return { ok: true, status: 'succeeded', attempts: [record], verdict: { ok: true, outFile: files.outFile } };
+    };
+    const runId = 'wf-dactro1-abcdef';
+    const first = await runV2AutonomousWorkflow({
+      bullswarmDir, pools: [], runId, dependencies: { savedRunTwin: true, dispatchV2Action },
+      goalDocument: createV2GoalDocument({
+        goal: 'Deliver the requested files', cwd: workspace,
+        requirements: [{ id: 'deliver', text: 'Deliver the requested files and validate them.' }],
+        settings: { executionMode: 'program', workspaceMode: 'shared', scout: false, plannerMode: 'caller', concurrency: 2 },
+      }),
+      initialPlannerResponse: {
+        schemaVersion: 'bullswarm.workflow.planner-response.v2', kind: 'program', summary: 'Initial plan.',
+        program: { schemaVersion: 'bullswarm.workflow.program.v2', actions: [work('a'), work('b')] },
+      },
+    });
+    assert.equal(first.result.status, 'partial');
+
+    const cache = new Map();
+    assert.deepEqual(activeDashboardRows(bullswarmDir, cache).map((row) => row.runId), [], 'finished: not in flight');
+    assert.equal(cache.get(runId)?.finished, true, 'remembered finished');
+
+    const reopened = reopenV2RunForRetry({ bullswarmDir, runId });
+    assert.equal(reopened.status, 'reopened');
+    // The reopen alone must invalidate the memo: the run is probed in full
+    // again (it stays out of the block until a live kernel owns it).
+    activeDashboardRows(bullswarmDir, cache);
+    assert.equal(cache.has(runId), false, 'the reopen moved the run directory, so the memo let it go');
+
+    // The relaunched kernel's first persist: this process stands in as the
+    // live kernel, writing state.json through a temp file renamed in place.
+    const runDir = join(bullswarmDir, 'workflows', runId);
+    const state = JSON.parse(readFileSync(join(runDir, 'state.json'), 'utf8'));
+    state.runner = { ...(state.runner ?? {}), pid: process.pid, lastHeartbeatAt: new Date().toISOString() };
+    writeFileSync(join(runDir, '.state.tmp'), JSON.stringify(state));
+    renameSync(join(runDir, '.state.tmp'), join(runDir, 'state.json'));
+    assert.deepEqual(activeDashboardRows(bullswarmDir, cache).map((row) => row.runId), [runId], 'the reopened run is in flight again');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
