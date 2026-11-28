@@ -176,3 +176,40 @@ test('listTasksCached deep-equals listTasks for a home with inflight and finishe
     assert.deepEqual(listTasksCached({ home, cache, now: NOW }), plain);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+// cf review y879ea (28 Nov): the prompt memo keyed on size and mtime only, so
+// a same-size rewrite with its old mtime put back (cp -p, rsync -a, touch -r)
+// kept the old text. ctime changes on any write, so it joins the key.
+test('a prompt rewritten with the same size and its old mtime shows the new text', () => {
+  const home = fixtureHome();
+  try {
+    const prompt = join(home, 'runs', 'task-same-size.md');
+    writeFileSync(prompt, 'AAAAAAAAAA\n');
+    const fixed = new Date('2026-11-20T00:00:00.000Z');
+    fs.utimesSync(prompt, fixed, fixed);
+    writeState(home, [finishedEntry({ taskFile: prompt })]);
+    const cache = new Map();
+    assert.equal(listTasksCached({ home, cache, now: NOW }).finished[0].taskText, 'AAAAAAAAAA');
+    writeFileSync(prompt, 'BBBBBBBBBB\n');
+    fs.utimesSync(prompt, fixed, fixed);
+    assert.equal(listTasksCached({ home, cache, now: NOW }).finished[0].taskText, 'BBBBBBBBBB');
+    assert.deepEqual(listTasksCached({ home, cache, now: NOW }), listTasks({ home, now: NOW }));
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+// Guard (same review): the archive half of the rebuild condition had no test.
+test('a decision appended to the archive shows up as a finished task on the next call', () => {
+  const home = fixtureHome();
+  try {
+    writeState(home, [finishedEntry({ id: 'live-1' })]);
+    const archive = decisionLogArchivePath(home);
+    fs.mkdirSync(join(archive, '..'), { recursive: true });
+    writeFileSync(archive, `${JSON.stringify(finishedEntry({ id: 'arch-1', endedAt: '2026-11-27T01:00:00.000Z' }))}\n`);
+    const cache = new Map();
+    const before = listTasksCached({ home, cache, now: NOW }).finished.length;
+    fs.appendFileSync(archive, `${JSON.stringify(finishedEntry({ id: 'arch-2', endedAt: '2026-11-27T02:00:00.000Z' }))}\n`);
+    const after = listTasksCached({ home, cache, now: NOW });
+    assert.equal(after.finished.length, before + 1);
+    assert.deepEqual(after, listTasks({ home, now: NOW }));
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
