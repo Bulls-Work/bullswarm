@@ -353,3 +353,49 @@ test('the clock member moves every 30 s, inside one wall-clock minute', async ()
     assert.equal(await dash.quit(), 0);
   } finally { cleanup(); }
 });
+
+// Review sy927i: the error path of paint() never recorded a signature, so a
+// Home page whose build kept throwing was rebuilt (and threw) on every
+// refresh tick. The usage stub's `pools` getter throws whenever it is read
+// inside paintUnsafe (the page build) and counts each throw; the error frame
+// and the signature read it from outside paintUnsafe, so they still work.
+test('a Home page whose build keeps throwing is not rebuilt on every idle tick; a real change still rebuilds it', async () => {
+  const { home, cleanup } = emptyHome();
+  let throws = 0;
+  const throwingUsage = async () => ({
+    get pools() {
+      if (new Error().stack.includes('paintUnsafe')) { throws += 1; throw new Error('home build exploded'); }
+      return [];
+    },
+    assignments: [], rungs: [], capturedAt: null,
+  });
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  let written = '';
+  output.write = (chunk) => { written += String(chunk); return true; };
+  const running = runDashboard(home, {
+    input, output, refreshMs: 80, spinnerMs: 200,
+    autoReprice: false, autoPrune: false, homeDir: home, loadUsage: throwingUsage,
+    now: () => FIXED_NOW,
+  });
+  try {
+    await wait(300);
+    // Empty pools leave the signature unchanged, so the usage arrival alone
+    // skips the rebuild; a width change makes the timer path build the page.
+    output.columns = 110;
+    await wait(300);
+    assert.match(plain(written), /display error: home build exploded/);
+    const settled = throws;
+    assert.ok(settled >= 1, 'the throwing build ran');
+    await wait(800); // about ten refresh ticks with nothing changed
+    assert.ok(throws - settled <= 1, `idle ticks rebuilt the throwing page ${throws - settled} times`);
+    const beforeChange = throws;
+    output.columns = 100; // a real change the signature sees, without a resize event
+    await wait(300);
+    assert.ok(throws > beforeChange, 'a changed terminal width rebuilds the page');
+  } finally {
+    input.emit('data', Buffer.from('q'));
+    await running;
+    cleanup();
+  }
+});
