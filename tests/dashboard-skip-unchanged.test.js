@@ -34,6 +34,15 @@ const plain = (text) => String(text ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''
 // the frame signature reads the injected `now`, not Date.now().
 const FIXED_NOW = Date.now();
 
+// Usage the tests hand the dashboard instead of the real loader: no pools, so
+// no connector, credential or meter snapshot is read (review gbawma), and the
+// usage arrival lands at once instead of 2-3 s into a counted window.
+let usageLoads = 0;
+const stubUsage = async () => {
+  usageLoads += 1;
+  return { pools: [], assignments: [], rungs: [], capturedAt: null };
+};
+
 function emptyHome() {
   const home = mkdtempSync(join(tmpdir(), 'bsw-skip-unchanged-'));
   mkdirSync(join(home, 'workflows'), { recursive: true });
@@ -91,7 +100,7 @@ function openDashboard(home, { token = null, refreshMs = 80, spinnerMs = 200, no
   let lastLines = [];
   const running = runDashboard(home, {
     input, output, token, refreshMs, spinnerMs,
-    autoReprice: false, autoPrune: false, homeDir: home,
+    autoReprice: false, autoPrune: false, homeDir: home, loadUsage: stubUsage,
     now: now ?? (() => FIXED_NOW),
     onFrame: (frame) => { frames += 1; lastLines = frame.lines; },
   });
@@ -298,6 +307,19 @@ test('Home with an active run repaints when the clock moves 6 s inside one minut
     fakeNow += 6_000;
     await wait(80 + 60);
     assert.ok(dash.count() > settled, `6 s inside the minute built a frame (${dash.count() - settled})`);
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
+
+// Review gbawma: the harness must never reach the real meter layer. The
+// dashboard reads usage only through its injected loader.
+test('the dashboard reads usage through the injected loader', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    const before = usageLoads;
+    const dash = openDashboard(home);
+    await wait(200);
+    assert.ok(usageLoads > before, `the injected usage loader was called (${usageLoads - before})`);
     assert.equal(await dash.quit(), 0);
   } finally { cleanup(); }
 });

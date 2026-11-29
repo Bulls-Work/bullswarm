@@ -41,6 +41,8 @@ test('an idle Runs page is not rebuilt on every spinner tick', async () => {
     const running = runDashboard(home, {
       input, output, refreshMs: 60_000, spinnerMs: 20,
       autoReprice: false, autoPrune: false, openSetupTui: async () => {},
+      // No real meter reads (review gbawma).
+      loadUsage: async () => ({ pools: [], assignments: [], rungs: [], capturedAt: null }),
       onFrame: () => { frames += 1; },
     });
     await wait(50);
@@ -69,6 +71,8 @@ test('a throwing onFrame observer does not turn a frame into an error frame', as
     const running = runDashboard(home, {
       input, output, refreshMs: 60_000, spinnerMs: 60_000,
       autoReprice: false, autoPrune: false, openSetupTui: async () => {},
+      // No real meter reads (review gbawma).
+      loadUsage: async () => ({ pools: [], assignments: [], rungs: [], capturedAt: null }),
       onFrame: () => { calls += 1; throw new Error('observer broke'); },
     });
     await wait(50);
