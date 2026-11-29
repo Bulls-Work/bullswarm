@@ -370,6 +370,13 @@ export async function runDashboard(bullswarmDir, {
   let meterHistory = null;
   let tasks = { inflight: [], finished: [] };
   let taskFingerprint = null;
+  // Each task's prompt text, compared one by one beside the fingerprint: a
+  // prompt file rewritten in place moves no ledger field, so the fingerprint
+  // alone kept the old tasks object and the new text never reached the page
+  // (review i64jji). listTasksCached hands back the same string while a
+  // prompt is unchanged, so the comparison is cheap.
+  let taskTexts = null;
+  let taskTextVersion = 0;
   const taskCache = new Map();
   const readTaskLedger = () => {
     let next;
@@ -385,8 +392,14 @@ export async function runDashboard(bullswarmDir, {
         entry.pool, entry.model, entry.project, entry.taskFile, entry.reason,
       ].join(':')),
     ].join('|');
-    if (signature !== taskFingerprint) {
+    const texts = [...(next.inflight ?? []), ...(next.finished ?? [])].map((entry) => entry.taskText ?? '');
+    const textsMoved = !taskTexts || texts.length !== taskTexts.length
+      || texts.some((text, index) => text !== taskTexts[index]);
+    if (signature !== taskFingerprint || textsMoved) {
       taskFingerprint = signature;
+      taskTexts = texts;
+      // A frame-signature member, so a text-only change repaints too.
+      if (textsMoved) taskTextVersion += 1;
       tasks = next;
       rollupFingerprint = null;
     }
@@ -490,7 +503,7 @@ export async function runDashboard(bullswarmDir, {
       // not once per one-second refresh.
       usage = loaded;
       meterHistory = readLicencePerDay(bullswarmDir, loaded.pools, {
-        period: ui.period, now: Date.now(), rollups,
+        period: ui.period, now: now(), rollups,
       });
       return paint();
     }, (err) => {
@@ -667,7 +680,7 @@ export async function runDashboard(bullswarmDir, {
     }
     if (usage && meterHistory?.period !== ui.period) {
       meterHistory = readLicencePerDay(bullswarmDir, usage.pools, {
-        period: ui.period, now: Date.now(), rollups,
+        period: ui.period, now: now(), rollups,
       });
     }
     readFleetPicks();
@@ -757,6 +770,10 @@ export async function runDashboard(bullswarmDir, {
     // string added there must move its page to the always-paint list in
     // paintIfChanged.
     Math.floor(now() / 60_000),
+    // Home's per-step progress bar fills continuously (elapsed / expected
+    // over 4-10 cells, home-view.js stepBarText), so while a run is active
+    // Home also takes a 5 s clock floor (review i64jji).
+    ui.page === 'home' && activeRuns.length ? Math.floor(now() / 5_000) : 0,
     activeRuns.map((row) => {
       let stateFp = '-';
       let eventsFp = '-';
@@ -767,8 +784,13 @@ export async function runDashboard(bullswarmDir, {
         stateFp, eventsFp];
     }),
     taskFingerprint,
+    taskTextVersion,
     rollupFingerprint,
     catalogVersion,
+    // Home's licence 'measured' share also reads the calibration ledger at
+    // build time (home-model.js todayLicenceRows). It is not a member: its
+    // appends ride with meter reads, which move the captured_at below, and
+    // any other write shows by the next minute flip (review i64jji, accepted).
     // Not the single oldest capturedAt: one pool's snapshot moving must flip
     // the member even when the oldest one did not.
     (usage?.pools ?? []).map((pool) => `${pool.name}:${pool.meterSnapshot?.captured_at ?? ''}`).join('|'),
