@@ -1078,7 +1078,8 @@ test('a gate retry with every pool closed names each closed pool once, the pinne
     for (const name of ['luna-1', 'luna-2', 'luna-3']) {
       assert.equal(why.split(name).length - 1, 1, `${name} named once in: ${why}`);
     }
-    assert.ok(why.indexOf('luna-1') < why.indexOf('luna-2'), `pinned pool first: ${why}`);
+    const order = ['luna-1', 'luna-2', 'luna-3'].map((name) => why.indexOf(name));
+    assert.deepEqual([...order].sort((x, y) => x - y), order, `pinned pool first, then the others in pool order: ${why}`);
     assert.equal(result.verdict?.why, why);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
