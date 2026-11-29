@@ -14,6 +14,10 @@ import { PROGRAM_V3_SCHEMA_VERSION } from '../src/workflow/program-v3.js';
 import { buildV3Contract } from '../src/workflow/contract-v3.js';
 import { helpText } from '../src/help.js';
 
+// A machine's test-slot wrapper (BULLSWARM_EVIDENCE_WRAP) would change these checks' timing; tests that want it set it.
+delete process.env.BULLSWARM_EVIDENCE_WRAP;
+delete process.env.BULLSWARM_EVIDENCE_SLOT_WAIT_SEC;
+
 const cli = resolve('bin/bullswarm.js');
 const V3 = PROGRAM_V3_SCHEMA_VERSION;
 

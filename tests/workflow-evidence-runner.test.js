@@ -12,6 +12,10 @@ import {
   removeCreatedOutOfScope, restoreChangedOutOfScope, rewriteEvidenceCwd, runEvidenceItem, runStepEvidence, stripAnsi, tailLines,
 } from '../src/workflow/evidence-runner.js';
 
+// A machine's test-slot wrapper (BULLSWARM_EVIDENCE_WRAP) would change these checks' timing; tests that want it set it.
+delete process.env.BULLSWARM_EVIDENCE_WRAP;
+delete process.env.BULLSWARM_EVIDENCE_SLOT_WAIT_SEC;
+
 const GIT_ID = ['-c', 'user.email=dev@example.com', '-c', 'user.name=AcmeDev', '-c', 'commit.gpgsign=false'];
 const COMMIT = `git ${GIT_ID.join(' ')} commit -q --allow-empty -m check`;
 

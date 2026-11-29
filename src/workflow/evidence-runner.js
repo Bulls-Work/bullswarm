@@ -13,7 +13,7 @@ import { spawn as nodeSpawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   appendFileSync, chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync,
-  symlinkSync, writeFileSync,
+  statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -178,6 +178,23 @@ export function evidenceEnv(parentEnv = process.env, { cwd, stepId, outFile, run
   };
 }
 
+/**
+ * BULLSWARM_EVIDENCE_WRAP: an absolute path to an executable that runs a
+ * command check as `<wrap> /bin/sh -c <cmd>` (a machine's test-slot queue).
+ * Unset, relative or not a file: the plain `/bin/sh -c <cmd>`.
+ */
+function evidenceWrapBin(env) {
+  const bin = String(env?.BULLSWARM_EVIDENCE_WRAP ?? '').trim();
+  if (!bin || !bin.startsWith('/')) return '';
+  try { return statSync(bin).isFile() ? bin : ''; } catch { return ''; }
+}
+
+/** BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: the longest a wrapped check may queue, added to its timeout (0-3600). */
+function evidenceSlotWaitSec(env) {
+  const n = Number.parseInt(String(env?.BULLSWARM_EVIDENCE_SLOT_WAIT_SEC ?? '0'), 10);
+  return Number.isFinite(n) ? Math.min(3600, Math.max(0, n)) : 0;
+}
+
 /** In an isolated run, replace the caller's cwd inside each `cmd` with the copy (the prompt's rule). */
 export function rewriteEvidenceCwd(items, fromDir, toDir) {
   if (!Array.isArray(items) || !fromDir || !toDir || fromDir === toDir) return items;
@@ -233,11 +250,13 @@ export function runEvidenceItem(item, {
   const timeoutSec = evidenceItemTimeoutSec(item);
   const realCwd = realPath(cwd);
   const schemaItem = item?.type === 'schema';
-  const command = schemaItem ? execPath : '/bin/sh';
+  const wrapBin = schemaItem ? '' : evidenceWrapBin(env);
+  const slotWaitSec = wrapBin ? evidenceSlotWaitSec(env) : 0;
+  const command = schemaItem ? execPath : (wrapBin || '/bin/sh');
   const args = schemaItem
     ? [checkerPath, '--json', '--format', evidenceItemFormat(item), ...(isOutputItem(item) ? ['--unfence'] : []), '--',
       isOutputItem(item) ? resolve(outFile) : item.file, item.schema]
-    : ['-c', item.cmd];
+    : (wrapBin ? ['/bin/sh', '-c', item.cmd] : ['-c', item.cmd]);
   const childEnv = schemaItem ? checkerEnv(env) : env;
   const shown = schemaItem ? `${command} ${args.join(' ')}` : item.cmd;
   const header = [`$ ${clipUtf8(shown, 8192)}`, `cwd: ${realCwd}`, `timeout: ${timeoutSec}s`];
@@ -306,7 +325,7 @@ export function runEvidenceItem(item, {
 
     if (!pid) return; // the 'error' event follows
 
-    later(() => stopGroup('timeout'), timeoutSec * 1000);
+    later(() => stopGroup('timeout'), (timeoutSec + slotWaitSec) * 1000);
     const poll = setInterval(() => {
       let cancel = false;
       try { cancel = Boolean(shouldCancel()); } catch { cancel = false; }
