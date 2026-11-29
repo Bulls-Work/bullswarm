@@ -730,6 +730,14 @@ export async function runDashboard(bullswarmDir, {
   // unchanged knows the screen already shows that frame.
   let lastFrameSignature = null;
   const paintUnsafe = (passedSignature = null) => {
+    // A rebuild drops a stale display error before it renders, so the first
+    // good frame after one does not show it (review faydpi); if this build
+    // throws too, paint()'s catch sets it again. The signature handed in
+    // carried the old message, so it is recomputed below.
+    if (typeof message === 'string' && message.startsWith('display error:')) {
+      message = null;
+      passedSignature = null;
+    }
     if (selected >= rows.length) selected = Math.max(0, rows.length - 1);
     // Every page but Run and Step is paintable without a run; those two fall
     // back to Home without one.
@@ -938,7 +946,10 @@ export async function runDashboard(bullswarmDir, {
     // C5: computed once and handed to paintUnsafe, which would otherwise
     // rebuild the identical string (and re-stat the active rows) for its
     // signature-at-build snapshot.
-    const signature = frameSignature();
+    // A signature that throws must never escape a timer or the usage arrival
+    // (review faydpi): paint() then builds without one and catches.
+    let signature;
+    try { signature = frameSignature(); } catch { return paint(); }
     if (signature === lastFrameSignature) return lastFrameResult;
     return paint(signature);
   };
