@@ -939,3 +939,32 @@ test('a pool capped at 0 after an attempt is named in the verdict, not the earli
     assert.equal(result.verdict.meta?.exitCode, 1, 'the earlier attempt\'s other facts are kept');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Opus review t9mx6a: an owner-less lock older than the 5 s stale window was
+// classed 'age', whose re-check needs an owner, so it was put back and the
+// loop retried without sleeping, forever (a synchronous spin no timer can
+// interrupt). The acquire runs in a child process so a hang fails this test
+// by timeout instead of hanging the suite.
+test('F1: an owner-less lock older than the stale window is broken, never spun on', async () => {
+  const dir = home();
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    plantLock(dir, null, { ageMs: 60_000 });
+    const capsUrl = new URL('../src/lib/caps.js', import.meta.url).href;
+    const code = `
+      const { acquireCallerSlot } = await import(${JSON.stringify(capsUrl)});
+      const slot = await acquireCallerSlot({ bullswarmDir: ${JSON.stringify(dir)}, caller: { name: 'lead', cwd: '/w' }, pollMs: 1 });
+      process.stdout.write(slot.group);
+      slot.release();
+    `;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+    const exit = await new Promise((resolve) => child.on('close', (codeValue, signal) => resolve({ codeValue, signal })));
+    clearTimeout(timer);
+    assert.equal(exit.signal, null, 'the acquire finished instead of spinning until killed');
+    assert.equal(out, 'lead', 'the stale owner-less lock was broken and the slot taken');
+    assert.equal(existsSync(join(slotsDir(dir), '.lock')), false, 'no lock left behind');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
