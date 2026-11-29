@@ -1,0 +1,251 @@
+// C4 (paintIfChanged): the one-second refresh and the spinner tick rebuilt
+// the whole frame even when nothing they painted had changed. The timer
+// paths now compare a frame signature and skip the rebuild when it did not
+// move; every interactive path still paints unconditionally, and every page
+// but Home and Runs never skips. Each test counts frames with onFrame, which
+// fires only when a frame is built, never on a skip.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, renameSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { runDashboard } from '../src/workflow/dashboard.js';
+import { createV2GoalDocument, createV2State } from '../src/workflow/v2-state.js';
+import { applyV2PlannerResponse } from '../src/workflow/v2-planner.js';
+
+class FakeInput extends EventEmitter {
+  isTTY = true;
+  setRawMode() {}
+  resume() {}
+  pause() {}
+}
+class FakeOutput extends EventEmitter {
+  isTTY = true;
+  columns = 120;
+  rows = 30;
+  write() {}
+}
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const plain = (text) => String(text ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+// The dashboard's clock stands still at this instant, so a test's frame
+// counts cannot be flipped by a real minute boundary. The minute member of
+// the frame signature reads the injected `now`, not Date.now().
+const FIXED_NOW = Date.now();
+
+function emptyHome() {
+  const home = mkdtempSync(join(tmpdir(), 'bsw-skip-unchanged-'));
+  mkdirSync(join(home, 'workflows'), { recursive: true });
+  // A configured home: the dashboard opens on Home instead of setup.
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ setupComplete: true }));
+  return { home, cleanup: () => rmSync(home, { recursive: true, force: true }) };
+}
+
+function v2Actions() {
+  return [
+    { id: 'audit-files', purpose: 'Audit every file', dependsOn: [], affects: ['requirement-1'], ownedFiles: ['audit.md'], prompt: 'Audit them.', lane: 'build', effort: 'low', evidenceFor: [], inputs: [], produces: ['audit'] },
+    { id: 'inspect-audit', purpose: 'Inspect the audit', dependsOn: ['audit-files'], affects: [], ownedFiles: [], prompt: 'Inspect it.', lane: 'analyze', effort: 'low', evidenceFor: ['requirement-1'], inputs: ['audit'], produces: [] },
+  ];
+}
+
+// state.json the way the kernel writes it: a temp file renamed into place
+// inside the run directory. The tests that finish or step a run use the same
+// route, so the detectors see what a real writer produces.
+function writeRunState(dir, state) {
+  const temp = join(dir, `state.json.${process.pid}.tmp`);
+  writeFileSync(temp, JSON.stringify(state));
+  renameSync(temp, join(dir, 'state.json'));
+}
+
+// A live V2 run a real home could hold: a program, a lifecycle, and a runner
+// whose pid is this process with a fresh heartbeat, so the run reads as
+// ongoing everywhere.
+function writeV2Run(home, { runId = 'wf-live', shortId = 'liv123', status = 'running' } = {}) {
+  const dir = join(home, 'workflows', runId);
+  mkdirSync(dir, { recursive: true });
+  const document = createV2GoalDocument({
+    goal: 'Audit every file autonomously.',
+    cwd: home,
+    requirements: [{ id: 'requirement-1', text: 'Every file is audited.', mandatory: true }],
+    settings: { scout: false },
+  });
+  let state = createV2State(document, { runId, shortId });
+  state = applyV2PlannerResponse(state, {
+    schemaVersion: 'bullswarm.workflow.planner-response.v2', kind: 'program',
+    summary: 'Audit then inspect.',
+    program: { schemaVersion: 'bullswarm.workflow.program.v2', actions: v2Actions() },
+  });
+  state.lifecycle = { status, startedAt: new Date().toISOString(), finishedAt: null, resultFile: null };
+  state.runner = { pid: process.pid, lastHeartbeatAt: new Date().toISOString() };
+  writeRunState(dir, state);
+  return { dir, state };
+}
+
+// One dashboard under test: temp home, TTY fakes, no reprice/prune children,
+// a still clock by default, and onFrame counting every built frame.
+function openDashboard(home, { token = null, refreshMs = 80, spinnerMs = 200, now = null } = {}) {
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  let frames = 0;
+  let lastLines = [];
+  const running = runDashboard(home, {
+    input, output, token, refreshMs, spinnerMs,
+    autoReprice: false, autoPrune: false, homeDir: home,
+    now: now ?? (() => FIXED_NOW),
+    onFrame: (frame) => { frames += 1; lastLines = frame.lines; },
+  });
+  return {
+    input,
+    running,
+    quit: async () => {
+      input.emit('data', Buffer.from('q'));
+      return running;
+    },
+    count: () => frames,
+    lastText: () => plain(lastLines.join('\n')),
+  };
+}
+
+// Open the Runs page and let the opening frame, the usage arrival and a few
+// refresh ticks settle, so counting starts from a page that is already
+// skipping. Returns the settled frame count.
+const openRunsPage = async (dash) => {
+  await wait(150);
+  dash.input.emit('data', Buffer.from('r'));
+  await wait(300);
+  return dash.count();
+};
+
+test('an idle Runs page with no active run builds no frame across several refresh ticks', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    const dash = openDashboard(home);
+    const settled = await openRunsPage(dash);
+    assert.ok(settled >= 2, `the opening frame and the Runs page were painted (${settled})`);
+    await wait(5 * 80 + 100);
+    assert.equal(dash.count(), settled, 'no frame was built across several refresh and spinner ticks');
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
+
+test('a run that finishes through the real files changes the frame within two refresh ticks', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    const { dir, state } = writeV2Run(home);
+    const dash = openDashboard(home);
+    const settled = await openRunsPage(dash);
+    // Finish the run the way the kernel does: state.json with a completed
+    // lifecycle via temp + rename, plus a finished marker (rollup.json).
+    state.lifecycle = {
+      status: 'completed',
+      startedAt: state.lifecycle.startedAt,
+      finishedAt: new Date().toISOString(),
+      resultFile: null,
+    };
+    writeRunState(dir, state);
+    writeFileSync(join(dir, 'rollup.json'), JSON.stringify({ runId: 'wf-live' }));
+    await wait(2 * 80 + 60);
+    assert.ok(dash.count() > settled, `a frame was built within two refresh ticks (${dash.count() - settled})`);
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
+
+test('an active run whose action moves from pending to running repaints within one refresh, no step succeeding', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    const { dir, state } = writeV2Run(home);
+    assert.equal(state.actions.filter((action) => action.status === 'succeeded').length, 0,
+      'the fixture has no succeeded step');
+    const dash = openDashboard(home);
+    const settled = await openRunsPage(dash);
+    // Real bytes move in state.json: the action's status, written through
+    // the temp + rename path. No step succeeds; stepsOk stays 0.
+    state.actions[0].status = 'running';
+    writeRunState(dir, state);
+    await wait(80 + 60);
+    assert.ok(dash.count() > settled, `a frame was built within one refresh (${dash.count() - settled})`);
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
+
+test('the minute boundary repaints', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    // The injected clock sits exactly mid-minute, so the boundary is one
+    // controlled step away and cannot be crossed by the real clock.
+    let fakeNow = (Math.floor(FIXED_NOW / 60_000) + 0.5) * 60_000;
+    const dash = openDashboard(home, { now: () => fakeNow });
+    const settled = await openRunsPage(dash);
+    await wait(200);
+    assert.equal(dash.count(), settled, 'a still clock builds no frame');
+    fakeNow += 61_000;
+    await wait(80 + 60);
+    assert.ok(dash.count() > settled, `the minute boundary built a frame within one refresh (${dash.count() - settled})`);
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
+
+test('a key press always repaints', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    const dash = openDashboard(home);
+    const settled = await openRunsPage(dash);
+    await wait(200);
+    assert.equal(dash.count(), settled, 'the skipped stretch built no frame');
+    // The press is handled synchronously, so the count must move at once.
+    dash.input.emit('data', Buffer.from('j'));
+    assert.ok(dash.count() > settled, 'the key press repainted at once');
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
+
+test('the Run page of an active run keeps repainting every refresh; the same fixture on Home builds none', async () => {
+  {
+    const { home, cleanup } = emptyHome();
+    try {
+      writeV2Run(home);
+      const dash = openDashboard(home, { token: 'wf-live' });
+      await wait(250);
+      const settled = dash.count();
+      await wait(3 * 80 + 120);
+      const painted = dash.count() - settled;
+      assert.ok(painted > 2, `the Run page repainted on every refresh tick (${painted} frames)`);
+      assert.equal(await dash.quit(), 0);
+    } finally { cleanup(); }
+  }
+  {
+    const { home, cleanup } = emptyHome();
+    try {
+      writeV2Run(home);
+      const dash = openDashboard(home);
+      await wait(250);
+      const settled = dash.count();
+      await wait(3 * 80 + 120);
+      assert.equal(dash.count(), settled,
+        'the same fixture on Home with no change built no frame over the same window');
+      assert.equal(await dash.quit(), 0);
+    } finally { cleanup(); }
+  }
+});
+
+test('a run waiting at a gate whose state.json changes repaints within one catalogue refresh', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    const { dir, state } = writeV2Run(home, { status: 'waiting' });
+    // A caller-planner pause: the run waits at a gate, so the Runs page
+    // holds it through the active rows and the catalogue alike.
+    state.planner = { ...(state.planner ?? {}), awaiting: 'caller' };
+    writeRunState(dir, state);
+    const dash = openDashboard(home);
+    const settled = await openRunsPage(dash);
+    assert.match(dash.lastText(), /liv123/, 'the waiting run renders on the Runs page');
+    // Real bytes move in state.json; the repaint must land well inside the
+    // catalogue's 15 s refresh window.
+    state.actions[0].status = 'running';
+    writeRunState(dir, state);
+    await wait(2 * 80 + 60);
+    assert.ok(dash.count() > settled, `a frame was built within one catalogue refresh (${dash.count() - settled})`);
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
