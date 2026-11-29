@@ -137,6 +137,9 @@ test('(a) a plain loop out of rounds under `end` settles rounds-spent in the sam
   assert.equal(eventsOf(run, 'workflow.waiting').length, 0, 'the run never parks');
   const passed = eventsOf(run, 'loop.passed')[0].payload;
   assert.deepEqual([passed.reason, passed.round, passed.of, passed.outOfRounds], ['rounds-spent', 2, 2, 'end']);
+  // Opus review s7dpqs: the self-ended loop.passed keeps source 'flag', as it
+  // carried before the default flipped, so a reader filtering on it still matches.
+  assert.equal(passed.source, 'flag');
   assert.equal(loopOutcomes(run.state)[0].outcome, 'continued-unmet', 'read as the condition never held, like a caller continue');
   assert.equal(run.result.loops[0].outcome, 'continued-unmet');
 });
@@ -304,4 +307,13 @@ test('(h) `workflow wait` says whether a self-ended loop\'s last fix was reviewe
   assert.match(waitFactLines({ ...base, findings: { ...findings, lastRound: { round: 2, new: 1, reopened: 0, fix: 'next' } } })[1],
     /round 2 found 1 new \(not fixed yet, the fix runs first in another round\)/);
   assert.doesNotMatch(waitFactLines({ ...base, findings: { ...findings, lastRound: { round: 2, new: 0, reopened: 0, fix: 'runs' } } })[1], /fix/);
+});
+
+// Opus review s7dpqs: a loop that ended at its last round with a clean final
+// round says so in `workflow wait`, as the watch line does.
+test('(i) `workflow wait` says a self-ended loop\'s clean last round found nothing new', async () => {
+  const { waitFactLines } = await import('../src/workflow/cli-steps.js');
+  const base = { id: 'harden', type: 'loop', status: 'passed', reason: 'rounds-spent', round: 2, maxRounds: 2 };
+  const findings = { known: ['a'], outOfScope: [], rounds: [1, 0], unreviewed: ['types'], lastRound: { round: 2, new: 0, reopened: 0, fix: 'none' } };
+  assert.match(waitFactLines({ ...base, findings })[1], /round 2 found nothing new/);
 });
