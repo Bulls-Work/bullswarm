@@ -249,3 +249,55 @@ test('a run waiting at a gate whose state.json changes repaints within one catal
     assert.equal(await dash.quit(), 0);
   } finally { cleanup(); }
 });
+
+// Review i64jji finding 1: a finished task's prompt file rewritten in place
+// (no ledger field moves) must reach the Runs page. readTaskLedger used to
+// keep the old tasks object whenever its id/time fingerprint matched, so the
+// new text never arrived, skip or no skip.
+test('a finished task whose prompt file is rewritten shows the new text on the Runs page', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    mkdirSync(join(home, 'runs'), { recursive: true });
+    const prompt = join(home, 'runs', 'task-rewrite.md');
+    writeFileSync(prompt, 'zebra quartz original wording\n');
+    const startedAt = new Date(FIXED_NOW - 5 * 60_000).toISOString();
+    const endedAt = new Date(FIXED_NOW - 3 * 60_000).toISOString();
+    writeFileSync(join(home, 'state.json'), JSON.stringify({ decisionLog: [{
+      kind: 'run', id: 'task-rewrite', lane: 'build', pool: 'echo', model: 'echo-local',
+      project: 'bullswarm', startedAt, endedAt, ok: true, taskFile: prompt,
+    }] }));
+    const dash = openDashboard(home);
+    await openRunsPage(dash);
+    assert.match(dash.lastText(), /zebra quartz original/, 'the task row shows its prompt');
+    writeFileSync(prompt, 'walrus prism rewritten wording, longer than before\n');
+    await wait(3 * 80 + 60);
+    assert.match(dash.lastText(), /walrus prism rewritten/, 'the rewritten prompt reached the Runs page');
+    // Once the new text is on screen, the page skips again: a text check
+    // that moved on every tick would repaint forever.
+    const after = dash.count();
+    await wait(4 * 80);
+    assert.equal(dash.count(), after, 'no frame was built once the new text was shown');
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
+
+// Review i64jji finding 2: Home's per-step progress bar fills continuously
+// (elapsed / expected over 4-10 cells), so a short step can cross a cell
+// inside one minute. While a run is active, Home's clock member is a 5 s
+// floor instead of the minute.
+test('Home with an active run repaints when the clock moves 6 s inside one minute', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    writeV2Run(home);
+    let fakeNow = Math.floor(FIXED_NOW / 60_000) * 60_000 + 10_000;
+    const dash = openDashboard(home, { now: () => fakeNow });
+    await wait(300);
+    const settled = dash.count();
+    await wait(200);
+    assert.equal(dash.count(), settled, 'a still clock builds no frame');
+    fakeNow += 6_000;
+    await wait(80 + 60);
+    assert.ok(dash.count() > settled, `6 s inside the minute built a frame (${dash.count() - settled})`);
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
