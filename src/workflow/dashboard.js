@@ -818,6 +818,10 @@ export async function runDashboard(bullswarmDir, {
         regions = frame.regions;
         writeFrame(frame.lines.join('\n'));
         lastFrameResult = frame;
+        // The error frame's own signature (it carries the error message), so
+        // idle ticks skip a page that keeps throwing instead of rebuilding it
+        // once a second (review sy927i); any real change still rebuilds.
+        try { lastFrameSignature = frameSignature(); } catch { /* keep the old one */ }
         // The next good frame must count as changed, so spinner ticks resume.
         builtText = null;
         spinIdle = false;
