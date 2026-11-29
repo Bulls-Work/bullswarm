@@ -613,6 +613,15 @@ async function dispatchUncapped({
       const closedNote = `${closed.map((candidate) => candidate.name).join(', ')} closed (pool cap 0)`;
       routingPools = routingPools.filter((candidate) => capsNow.pools[candidate.name] !== 0);
       if (!routingPools.length) {
+        // A gate retry pinned to a pool that is now closed falls back to the
+        // untried open pools, exactly as a refused pinned pool does (the
+        // gateBlocked path below); only a step with no open pool left stops
+        // here (Opus review t9mx6a, cf probe wgu3zi).
+        if (gatePick && remaining.some((candidate) => capsNow.pools[candidate.name] !== 0)) {
+          if (!fallbackWhy?.includes(closedNote)) fallbackWhy = fallbackWhy ? `${fallbackWhy} · ${closedNote}` : closedNote;
+          gateBlocked = true;
+          continue;
+        }
         const why = `no pool can take this step: ${closedNote} (bullswarm caps show)`;
         // The closed pools are why this step stops, so they own the verdict's
         // why and kind even after an earlier attempt failed: that attempt's
