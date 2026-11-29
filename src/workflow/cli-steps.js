@@ -586,7 +586,9 @@ function findingsLine({ known, outOfScope = [], rounds = [], stillOpen, unreview
   // A loop that ended at its last round: what that round found, and its fix.
   const found = lastRound ? lastRound.new + lastRound.reopened : 0;
   const fixText = found ? lastFixText(lastRound.fix) : null;
-  const last = found ? ` · round ${lastRound.round} found ${lastRound.new} new${lastRound.reopened ? `, ${lastRound.reopened} still open` : ''}${fixText ? ` (${fixText})` : ''}` : '';
+  const last = !lastRound ? ''
+    : found ? ` · round ${lastRound.round} found ${lastRound.new} new${lastRound.reopened ? `, ${lastRound.reopened} still open` : ''}${fixText ? ` (${fixText})` : ''}`
+      : ` · round ${lastRound.round} found nothing new`;
   // A known finding reported again as still open keeps the loop going too.
   return `  findings ${known.length} known${outOfScope.length ? `, ${outOfScope.length} out of scope` : ''} · new per round ${rounds.join(', ')}${stillOpen ? ` · still open per round ${stillOpen.join(', ')}` : ''}${unreviewed?.length ? ` · not reviewed since: ${unreviewed.join(', ')}` : ''}${last}`;
 }

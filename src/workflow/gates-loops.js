@@ -345,7 +345,7 @@ function stepLoop(state, loop, record, { at, emit, records, rerun }) {
     // steps behind it run, as after a continue.
     settle(record, 'passed', at, ROUNDS_SPENT);
     const findings = dryOutOfRounds(state, loop, record);
-    emit('loop.passed', { loopId: loop.id, round: record.round, of: record.maxRounds, reason: ROUNDS_SPENT, outOfRounds: 'end', ...(findings ? { findings } : {}) });
+    emit('loop.passed', { loopId: loop.id, round: record.round, of: record.maxRounds, reason: ROUNDS_SPENT, source: 'flag', outOfRounds: 'end', ...(findings ? { findings } : {}) });
     return true;
   }
   if (record.round >= record.maxRounds) {

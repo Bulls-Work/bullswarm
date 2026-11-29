@@ -6,7 +6,7 @@ description: Load before you hand work to another coding agent through the Bulls
 # Bullswarm
 
 You write the task. Bullswarm picks a worker by quota and capability, runs it,
-judges it by facts (never its own report), and records it.
+judges it by facts (never by the worker's own report), and records it.
 
 One model covers everything: a **step** is one agent task. `bullswarm run` is
 a workflow with one step. A **workflow** composes steps with **phases**,
@@ -56,20 +56,20 @@ content before you use it. `ok: false` means inspect and report it;
 who ran it; `shortId` names the run; the last field, `details`, is the command
 for its record and cost. A build or chore run that changes no file (files git
 ignores count) fails `not-produced`, also outside git; files its worker wrote
-outside the cwd count, and the result lists them as changed outside cwd. Run
-`doctor` only when dispatch reports a readiness problem.
+outside the cwd (named in its own tool calls) count, and the result lists them
+as changed outside cwd. Run `doctor` only when dispatch reports a readiness
+problem.
 
 ## 3. A workflow: write, validate, launch, watch
 
 | Block | What it is | Declared as |
 |---|---|---|
 | Step | one agent task | an entry in `steps`: `{id, prompt, dependsOn, …}` |
-| Phase | a label that groups steps; the dashboard groups by it | `phase` on each step |
-| Gate | the run stops there and waits for you, or only when an answer says so | an entry in `gates`: `{id, dependsOn, when?, note?}` |
-| Loop | steps that repeat until one step's answer (or evidence) says stop, or a review finds nothing new, at most `maxRounds` (1-5) | an entry in `loops`: `{id, steps, until, maxRounds}` |
+| Phase | a label that groups steps on the dashboard | `phase` on each step |
+| Gate | the run waits there for you, or only if an answer says so | an entry in `gates`: `{id, dependsOn, when?, note?}` |
+| Loop | steps that repeat until one step's answer (or evidence) says stop or a review finds nothing new, at most `maxRounds` (1-5) | an entry in `loops`: `{id, steps, until, maxRounds}` |
 
-A build, then a strict review that does not read the builder's own account
-(playbook rule 6):
+A build, then a strict review blind to the builder's own account (rule 6):
 
 ```json
 {
@@ -105,7 +105,7 @@ bullswarm workflow goal "$(cat goal.txt)" --cwd=<abs-dir> --program=<abs-dir>/pl
 bullswarm workflow watch <shortId> --until trouble
 ```
 
-Validate exit 2 lists the `issues`: fix them and validate again. Advisories
+Validate exit 2 lists the `issues`: fix and validate again. Advisories
 never block; with `--json` they are in `advisories`. Exit 0 prints
 the launch line; run it. A goal over 120 characters, or with a line break,
 shows as `"<goal>"` in that line (`launch   bullswarm workflow goal "<goal>"
@@ -137,7 +137,7 @@ steps).
 
 ## 4. Driving it well
 
-Lessons from real runs; each holds for this version.
+Lessons from real runs, true for this version.
 
 1. **One worker beats chunks.** Split only when one worker cannot hold the
    input (the triage above): priority and consistency are judgements across
@@ -178,9 +178,9 @@ Lessons from real runs; each holds for this version.
    From 4 areas, 3 reviewers run per round and take turns, so ending dry
    takes more clean rounds (`areasPerRound` sets how many run).
    An area reviewer costs about one review per round, a fix round about five
-   (patterns.md 6). Bullswarm places the review
+   (patterns.md 6). Let Bullswarm place the review
    by quota like any step; add `route.independentOf` only for your own
-   reason (another family's view, the owner asked, compliance),
+   reason (another model family's view, the owner asked, compliance),
    knowing another provider may still serve the same model, so name
    `providers`/`pools` when the model family matters. Keep the brief consistent
    with the repository's own rules: a brief that contradicts a repo test cannot
@@ -198,7 +198,7 @@ Lessons from real runs; each holds for this version.
    work is right; `answer checked` is a well-formed claim.
 10. **Retries are for flakes.** The one automatic retry covers a crash or a
     failed check. A refusal at start (a sign-in failure or a model the plan
-    does not include) is picked again and does not use it.
+    does not include, before any work) is picked again and does not use it.
     A sign-in failure (meter read or worker) keeps the pool and its
     credential group out of picks: a meter one until a read succeeds, a
     worker one for 15, 30, then 60 min.
@@ -221,14 +221,14 @@ never verification). When you report the outcome, quote the run's proof line
 as printed (`proof: …` at the end of watch, `# proof` in `runs result`) not
 paraphrased. Then read the real outputs and answers
 (`bullswarm workflow runs result <shortId> --json` names every step's output)
-and probe the important edge cases yourself. A `partial` run lists what is
+and probe the key edge cases yourself. A `partial` run lists what is
 unfinished and your options: see recovery.md.
 
 ## 6. Read this when
 
 | Situation | Read |
 |---|---|
-| a step needs you (a needs-you block), a rate limit, a usage limit or no free pool | [recovery.md](references/recovery.md) |
+| a step needs you (needs-you block), a rate limit, a usage limit or no free pool | [recovery.md](references/recovery.md) |
 | a step looks stale; pause, restart or cancel; a run ended `partial` | [recovery.md](references/recovery.md) |
 | writing a program: every field, conditions, answers, evidence, deliverables | [program.md](references/program.md) |
 | a review: the strict form, `blindTo`, fixing until dry, areas | [program.md](references/program.md) "Reviews", [patterns.md](references/patterns.md) 3 and 6 |

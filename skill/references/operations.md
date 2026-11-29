@@ -127,9 +127,7 @@ setting is `wait`:
 A dry loop (until `{"step": "review", "dry": 1}`, program.md "Fix until the
 review is dry") adds a findings line after each review round and a line for
 a step it skips; neither wakes `--until trouble`. It ends `dry`, or runs out
-of rounds. By default it ends by itself at its last round, its last line
-naming what that round found and the areas not reviewed since (real output,
-from an echo-provider run):
+of rounds. A loop that ends dry (real output, from an echo-provider run):
 
 ```text
 · loop harden round 1 of 3 · review (grammar and parsing, joins): 1 new, 1 repeated · 1 known · fix runs
@@ -137,7 +135,14 @@ from an echo-provider run):
 · loop harden round 2 of 3 · review (grammar and parsing, joins): 0 new, 2 repeated · 1 known · fix skipped
 · fix skipped · loop harden round 2: nothing new to fix
 ✓ loop harden dry in round 2 of 3 · no new findings, every area reviewed · 1 found in all
-→ loop harden ended at its last round (2 of 2), condition not met (out of rounds) · round 2 found nothing new · not reviewed since: types · new per round 1, 0
+```
+
+A loop that runs out of rounds instead ends by itself at its last round by
+default, its last line naming what that round found and the areas not
+reviewed since (the line's shape, not one run):
+
+```text
+→ loop <loop> ended at its last round (<n> of <n>), condition not met (out of rounds) · round <n> found nothing new · not reviewed since: types · new per round 1, 0
 ```
 
 In a run whose saved setting is `wait`, the last line is instead
