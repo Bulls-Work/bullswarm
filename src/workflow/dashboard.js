@@ -278,7 +278,7 @@ export async function runDashboard(bullswarmDir, {
   spinnerMs = 400, token = null, openSetupTui = null, homeDir = process.env.HOME ?? '',
   clipboard = writeClipboard, autoReprice = true, autoPrune = true,
   // The dashboard's clock, injectable so a test can sit on and cross a
-  // minute boundary: frameSignature's minute member and the model's nowMs
+  // minute boundary: frameSignature's 30 s clock member and the model's nowMs
   // both read it.
   now = () => Date.now(),
   // The usage reader, injectable so a test never reaches the connectors,
@@ -287,7 +287,8 @@ export async function runDashboard(bullswarmDir, {
   loadUsage = loadUsageLive,
   // The Fleet page's reader, injectable for the same reason.
   loadFleetPicks = loadFleetPicksLive,
-  // Called with every frame built (tests count paints with it). It fires
+  // Called with every frame paintUnsafe builds (tests count paints with it;
+  // the display-error fallback frame is not reported). It fires
   // only when a frame is actually built, never when paintIfChanged skipped
   // a tick because nothing changed.
   onFrame = null,
@@ -848,10 +849,13 @@ export async function runDashboard(bullswarmDir, {
     message,
     frameWidth(), frameHeight(),
     // Every clock-derived string on Home and Runs is minute-granular as of
-    // 2026-11 (ages and elapsed counters round to minutes); a second-granular
-    // string added there must move its page to the always-paint list in
-    // paintIfChanged.
-    Math.floor(now() / 60_000),
+    // 2026-11, but not minute-aligned: ages round to the nearest minute
+    // (ageText), so each changes 30 s past its own event's minute. A 30 s
+    // bucket bounds how long a skipped frame can show a stale age to 30 s
+    // (Opus review tin7ma); no fixed bucket can be exact, only per-row flip
+    // times could. A second-granular string added there must move its page
+    // to the always-paint list in paintIfChanged.
+    Math.floor(now() / 30_000),
     // Home's per-step progress bar fills continuously (elapsed / expected
     // over 4-10 cells, home-view.js stepBarText), so while a run is active
     // Home also takes a 5 s clock floor (review i64jji).
@@ -872,7 +876,7 @@ export async function runDashboard(bullswarmDir, {
     // Home's licence 'measured' share also reads the calibration ledger at
     // build time (home-model.js todayLicenceRows). It is not a member: the
     // ledger is appended when an attempt finalizes (watch.js), and the minute
-    // member above repaints within a minute of any write (reviews i64jji,
+    // member above repaints within 30 s of any write (reviews i64jji,
     // gbawma; accepted).
     // Not the single oldest capturedAt: one pool's snapshot moving must flip
     // the member even when the oldest one did not. Enabled, the pacing

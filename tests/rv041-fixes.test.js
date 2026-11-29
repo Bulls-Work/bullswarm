@@ -546,7 +546,7 @@ test('R5 guard: Claude Code partial usage rows for one message id count once (la
     assert.equal(usage.tokens.cacheRead, 3_000);
     assert.equal(usage.tokens.cacheWrite, 200);
     assert.equal(usage.tokens.output, 340);
-    const totals = tokensFor({ tokenSource: 'transcript', tokens: usage.tokens }, 'claude-code:w', 'claude-sonnet-5-5');
+    const totals = tokensFor({ tokenSource: 'transcript-summed', tokens: usage.tokens }, 'claude-code:w', 'claude-sonnet-5-5');
     assert.equal(totals.input, 15 + 3_000 + 200);
     assert.equal(totals.cacheRead, 3_000);
     assert.equal(totals.output, 340);
@@ -587,7 +587,7 @@ test('R5 guard: an OpenCode (cf) message with several step usage parts counts on
       [usage.tokens.standardRead, usage.tokens.cacheRead, usage.tokens.output, usage.tokens.reasoning],
       [400, 6_000, 90, 10],
     );
-    const totals = tokensFor({ tokenSource: 'transcript', tokens: usage.tokens }, 'cf:inkling', 'cf/inkling');
+    const totals = tokensFor({ tokenSource: 'transcript-summed', tokens: usage.tokens }, 'cf:inkling', 'cf/inkling');
     assert.equal(totals.input, 6_400);
     assert.equal(totals.output, 100);
     assert.equal(totals.total, 6_500);
