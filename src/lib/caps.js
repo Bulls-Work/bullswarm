@@ -312,9 +312,11 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
           try { renameSync(moved, lockDir); } catch { rmSync(moved, { recursive: true, force: true }); }
         }
       }
-      // A put-back means someone holds the lock: wait like any contender, so
-      // a classification that never matches can never spin without sleeping.
-      if (putBack) {
+      // A put-back means someone holds the lock, and a failed rename means
+      // another breaker won or the slots dir refuses renames (EPERM, read
+      // only): either way wait like any contender, so no path loops without
+      // sleeping or checking cancel (Opus t9mx6a, review dbn8cs).
+      if (putBack || !movedIt) {
         if (shouldCancel?.()) return 'cancelled';
         await sleep(LOCK_WAIT_MS);
       }
