@@ -75,10 +75,21 @@ function usageStub() {
 
 function emptyHome() {
   const home = mkdtempSync(join(tmpdir(), 'bsw-idle-cuts-d1-'));
+  // home-model reads BULLSWARM_HOME (else ~/.bullswarm) for the calibration
+  // ledger and run dirs; pin it to the temp home so no fixture can reach the
+  // real one (review 8kc2ya).
+  const priorHome = process.env.BULLSWARM_HOME;
+  process.env.BULLSWARM_HOME = home;
   mkdirSync(join(home, 'workflows'), { recursive: true });
   // A configured home: the dashboard opens on Home instead of setup.
   writeFileSync(join(home, 'config.json'), JSON.stringify({ setupComplete: true }));
-  return { home, cleanup: () => rmSync(home, { recursive: true, force: true }) };
+  return {
+    home,
+    cleanup: () => {
+      if (priorHome === undefined) delete process.env.BULLSWARM_HOME; else process.env.BULLSWARM_HOME = priorHome;
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
 }
 
 // One dashboard under test: temp home, TTY fakes, no reprice/prune children,

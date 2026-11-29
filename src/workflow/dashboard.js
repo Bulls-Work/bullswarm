@@ -566,12 +566,15 @@ export async function runDashboard(bullswarmDir, {
       // loadUsage now measures that rate itself — once per meter snapshot,
       // not once per one-second refresh.
       usage = loaded;
+      // A good arrival clears an earlier usage error (review 8kc2ya); any
+      // other message stays.
+      if (typeof message === 'string' && message.startsWith('usage unavailable:')) message = null;
       meterHistory = readLicencePerDay(bullswarmDir, loaded.pools, {
         period: ui.period, now: now(), rollups,
       });
       // C1(a): an arrival repaints only when the frame signature moved. A
-      // no-op reload (every pool's captured_at, every assignment and the
-      // licence history unchanged) skips the frame; a real arrival still
+      // no-op reload (every pool's digest and every assignment unchanged)
+      // skips the frame; a real arrival still
       // paints, and the error path below repaints through the message
       // member. Home and Runs are gated; every other page paints anyway
       // (paintIfChanged passes those straight to paint).
@@ -838,9 +841,11 @@ export async function runDashboard(bullswarmDir, {
   // with one (the rungs are Fleet's alone, so they need none): the budget
   // block and pool rows come from the per-pool digest below; the plan
   // progress (ETAs, the measured/unmeasured text, the step@pool labels)
-  // from the assignment digest; the licence tile from the meterHistory
-  // content digest; and every meter reading, pacing field or licence minute
-  // a pool carries is re-stamped only with its captured_at (attachPacing).
+  // from the assignment digest. A pool's meter readings move with its
+  // captured_at. Its pacing fields are re-stamped by attachPacing only when
+  // the OLDEST pool's captured_at moves (usage-view.js), so one pool's pacing
+  // numbers can lag while another pool's snapshot fails; that lag is
+  // attachPacing's, not this signature's (review 8kc2ya, pre-existing).
   const frameSignature = () => JSON.stringify([
     ui.page, ui.statsTab, ui.fleetBy, ui.budgetPool, ui.period, ui.metric,
     dashboardFilter, query, filterEditing ? 1 : 0, ui.focus,
@@ -848,17 +853,25 @@ export async function runDashboard(bullswarmDir, {
     [...ui.foldOpen].sort(), ui.detailScroll, ui.timelineSelection,
     message,
     frameWidth(), frameHeight(),
-    // Every clock-derived string on Home and Runs is minute-granular as of
-    // 2026-11, but not minute-aligned: ages round to the nearest minute
-    // (ageText), so each changes 30 s past its own event's minute. A 30 s
-    // bucket bounds how long a skipped frame can show a stale age to 30 s
-    // (Opus review tin7ma); no fixed bucket can be exact, only per-row flip
-    // times could. A second-granular string added there must move its page
-    // to the always-paint list in paintIfChanged.
+    // Clock-derived text on Home and Runs, and what keeps each fresh on a
+    // skipped frame:
+    // - ages and elapsed counters round to minutes but change 30 s past
+    //   their own event's minute (ageText): this 30 s bucket bounds them to
+    //   30 s stale (Opus review tin7ma); no fixed bucket can be exact.
+    // - active-run card clocks (runClockText, '38m17s') are second-granular:
+    //   they exist only while a run is active, and the 5 s Home floor below
+    //   bounds them to 5 s. Removing that floor strands them (review 8kc2ya).
+    // - the Budget pace text (+-Npp, the elapsed mark) comes from the
+    //   aggregate cache, rebuilt at most once per AGGREGATE_EVERY_MS (60 s),
+    //   so it can be ~90 s old on a skipped frame; it moves well under 1 pp
+    //   a minute, so the integer shown rarely differs (accepted, 8kc2ya).
+    // A new second-granular string must move its page to the always-paint
+    // list in paintIfChanged or join the 5 s floor.
     Math.floor(now() / 30_000),
     // Home's per-step progress bar fills continuously (elapsed / expected
-    // over 4-10 cells, home-view.js stepBarText), so while a run is active
-    // Home also takes a 5 s clock floor (review i64jji).
+    // over 4-10 cells, home-view.js stepBarText) and its card clocks tick
+    // each second (runClockText), so while a run is active Home also takes
+    // a 5 s clock floor (reviews i64jji, 8kc2ya).
     ui.page === 'home' && activeRuns.length ? Math.floor(now() / 5_000) : 0,
     activeRuns.map((row) => {
       let stateFp = '-';
@@ -893,9 +906,10 @@ export async function runDashboard(bullswarmDir, {
         entry.expectedMinutes, entry.pool].join(':'))
       .sort()
       .join('|'),
-    // Home's licence share reads the meter history (stats.pools.licencePerDay).
-    // Content, not identity: readLicencePerDay returns a new object per call.
-    meterHistory ? JSON.stringify(meterHistory) : null,
+    // No meterHistory member: no page renders stats.pools.licencePerDay
+    // (Home's licence table reads the calibration ledger and the pools), so
+    // a member would only force repaints and cost a stringify per tick
+    // (review 8kc2ya). The aggregate cache key still holds it.
     // Content, not identity: readIntegration rebuilds the object every
     // second, so an identity member would never skip.
     JSON.stringify(integration),
