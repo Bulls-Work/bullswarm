@@ -15,6 +15,13 @@ import { renderStepPage } from '../src/workflow/step-view.js';
 import { stepPageModel } from '../src/workflow/step-model.js';
 import { runDashboard } from '../src/workflow/dashboard.js';
 import { shapeStep } from '../mods/bullswarm/hooks/step.ts';
+import { loadFleetPicks, loadUsage } from '../src/workflow/usage-view.js';
+// The live dashboard in these tests builds pools from the temp home's config
+// but reads no live meter, credential or shared snapshot (review gbawma).
+const meterFree = {
+  loadUsage: (dir) => loadUsage(dir, Date.now(), { getReadings: async () => ({}) }),
+  loadFleetPicks: (dir) => loadFleetPicks(dir, Date.now(), { getReadings: async () => ({}) }),
+};
 
 const REAL_HOME = fileURLToPath(new URL('./fixtures/home-351/', import.meta.url));
 const REAL_RUNS = join(REAL_HOME, 'runs');
@@ -211,6 +218,7 @@ test('dashboard task route uses the Step toggle and Esc leaves the task page', a
   const output = new FakeOutput();
   const dashboard = runDashboard(home, {
     input, output, refreshMs: 100000, spinnerMs: 100000, autoReprice: false, autoPrune: false,
+    ...meterFree,
   });
   try {
     await settle();

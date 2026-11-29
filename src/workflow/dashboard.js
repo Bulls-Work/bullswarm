@@ -11,7 +11,7 @@ import { listRuns, resolveRunId, isLegacyRunDir, legacyRunLine, runStartingFacts
 import { readEvents } from './events.js';
 import { glyphs } from '../lib/glyphs.js';
 import { integrationStatus, installIntegration } from '../integrate.js';
-import { loadFleetPicks, loadUsage as loadUsageLive, parseMouse } from './usage-view.js';
+import { loadFleetPicks as loadFleetPicksLive, loadUsage as loadUsageLive, parseMouse } from './usage-view.js';
 // The 0.33.0 pages: the render kit, the two aggregation models, and the four
 // view modules each territory owns. The shell composes them and owns no
 // arithmetic of its own beyond laying the lines out.
@@ -232,6 +232,8 @@ export async function runDashboard(bullswarmDir, {
   // credentials or meter snapshots (a temp home still has the built-in
   // connectors).
   loadUsage = loadUsageLive,
+  // The Fleet page's reader, injectable for the same reason.
+  loadFleetPicks = loadFleetPicksLive,
   // Called with every frame built (tests count paints with it). It fires
   // only when a frame is actually built, never when paintIfChanged skipped
   // a tick because nothing changed.

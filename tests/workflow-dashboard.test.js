@@ -16,6 +16,13 @@ import { appendEvent, readEvents } from '../src/workflow/events.js';
 import { cmdWorkflow } from '../src/workflow/cli.js';
 import { createV2GoalDocument, createV2DurableState, createV2State } from '../src/workflow/v2-state.js';
 import { applyV2PlannerResponse } from '../src/workflow/v2-planner.js';
+import { loadFleetPicks, loadUsage } from '../src/workflow/usage-view.js';
+// The live dashboard in these tests builds pools from the temp home's config
+// but reads no live meter, credential or shared snapshot (review gbawma).
+const meterFree = {
+  loadUsage: (dir) => loadUsage(dir, Date.now(), { getReadings: async () => ({}) }),
+  loadFleetPicks: (dir) => loadFleetPicks(dir, Date.now(), { getReadings: async () => ({}) }),
+};
 
 // The fixture's clocks were recorded in Hong Kong and the expectations quote
 // them as HKT, so this file reads them there on any machine (CI runs in UTC).
@@ -853,7 +860,7 @@ test('interactive TUI repaints spinner frames in place without clearing the scre
     const running = runDashboard(home, {
       token: 'abc234', input, output, refreshMs: 60_000, spinnerMs: 50,
       // No detached reprice/prune child against this temporary home.
-      autoReprice: false, autoPrune: false,
+      autoReprice: false, autoPrune: false, ...meterFree,
     });
     await new Promise((resolve) => setTimeout(resolve, 130));
     input.emit('data', Buffer.from('q'));
@@ -1595,7 +1602,7 @@ function shellSession(home, {
   const running = runDashboard(home, {
     input, output, refreshMs, token, homeDir, openSetupTui,
     // No detached reprice/prune child against this temporary home.
-    autoReprice: false, autoPrune: false,
+    autoReprice: false, autoPrune: false, ...meterFree,
   });
   // A key press answers with the screen the reader now sees. The painter
   // writes only the rows that changed, so the raw slice after a press is a

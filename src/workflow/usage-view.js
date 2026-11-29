@@ -274,10 +274,12 @@ function attachPacing(pools, bullswarmDir, { nowMs, capturedAt }) {
   return list;
 }
 
-export async function loadUsage(bullswarmDir, nowMs = Date.now()) {
+// getReadings is injectable so a test builds pools from a temp home's config
+// without reading a live meter, a credential or the shared snapshot dir.
+export async function loadUsage(bullswarmDir, nowMs = Date.now(), { getReadings = getAllMeterReadings } = {}) {
   let built;
   try {
-    built = await buildPoolsLive(bullswarmDir, nowMs, { getReadings: getAllMeterReadings });
+    built = await buildPoolsLive(bullswarmDir, nowMs, { getReadings });
   } catch {
     built = buildPools(bullswarmDir, nowMs);
   }
@@ -314,10 +316,10 @@ export async function loadUsage(bullswarmDir, nowMs = Date.now()) {
  */
 export const FLEET_PICK_LANES = Object.freeze({ high: 'build', medium: 'build', low: 'chore' });
 
-export async function loadFleetPicks(bullswarmDir, nowMs = Date.now()) {
+export async function loadFleetPicks(bullswarmDir, nowMs = Date.now(), { getReadings = getAllMeterReadings } = {}) {
   let built;
   try {
-    built = await buildPoolsLive(bullswarmDir, nowMs, { getReadings: getAllMeterReadings });
+    built = await buildPoolsLive(bullswarmDir, nowMs, { getReadings });
   } catch {
     built = buildPools(bullswarmDir, nowMs);
   }
