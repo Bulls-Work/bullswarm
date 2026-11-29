@@ -323,3 +323,22 @@ test('the dashboard reads usage through the injected loader', async () => {
     assert.equal(await dash.quit(), 0);
   } finally { cleanup(); }
 });
+
+// Opus review tin7ma: ages round to the nearest minute (ageText), so they
+// change 30 s past an event's minute, not at the wall-clock minute. The
+// clock member is a 30 s bucket, so a skipped Home/Runs frame is never more
+// than 30 s behind an age change.
+test('the clock member moves every 30 s, inside one wall-clock minute', async () => {
+  const { home, cleanup } = emptyHome();
+  try {
+    let fakeNow = Math.floor(FIXED_NOW / 60_000) * 60_000 + 1_000;
+    const dash = openDashboard(home, { now: () => fakeNow });
+    const settled = await openRunsPage(dash);
+    await wait(200);
+    assert.equal(dash.count(), settled, 'a still clock builds no frame');
+    fakeNow += 31_000;
+    await wait(80 + 60);
+    assert.ok(dash.count() > settled, `31 s inside the same minute built a frame (${dash.count() - settled})`);
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
