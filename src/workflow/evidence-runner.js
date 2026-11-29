@@ -243,7 +243,7 @@ function writeLog(logFile, { header, body, footer }) {
 
 /**
  * Run one evidence item. Resolves to
- * `{ status, exit, timedOut?, signal?, stopped?, durationMs, tail, log, why,
+ * `{ status, exit, timedOut?, deadlineSec?, signal?, stopped?, durationMs, tail, log, why,
  *    errorCount?, errors?, notes?, fault? }` (§2.4, §2.6). `status` is
  * `passed`, `failed`, or `not-run` with `stopped: true` (E16).
  */
@@ -266,7 +266,7 @@ export function runEvidenceItem(item, {
   const childEnv = schemaItem ? checkerEnv(env) : env;
   const shown = schemaItem ? `${command} ${args.join(' ')}` : item.cmd;
   const deadlineSec = timeoutSec + slotWaitSec;
-  const header = [`$ ${clipUtf8(shown, 8192)}`, `cwd: ${realCwd}`, `timeout: ${timeoutSec}s${slotWaitSec ? ` + slot wait ${slotWaitSec}s` : ''}`];
+  const header = [`$ ${clipUtf8(shown, 8192)}`, `cwd: ${realCwd}`, `timeout: ${slotWaitSec ? `${deadlineSec}s (check ${timeoutSec}s + slot wait ${slotWaitSec}s)` : `${timeoutSec}s`}`];
   const capture = new BoundedCapture(EVIDENCE_LOG_BYTES);
   const startedAt = now();
 

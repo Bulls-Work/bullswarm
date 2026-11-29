@@ -118,7 +118,8 @@ export async function tryCommandChecks(actions, { cwd, env = process.env } = {})
 function logOutputLines(result) {
   let text;
   try { text = readFileSync(result.log, 'utf8'); } catch { return null; }
-  const marker = text.search(/\ncwd: .*\ntimeout: \d+s\n/);
+  // A wrapped check's line reads `timeout: <n>s (check <t>s + slot wait <w>s)`.
+  const marker = text.search(/\ncwd: .*\ntimeout: \d+s(?: \(check \d+s \+ slot wait \d+s\))?\n/);
   if (marker < 0) return null;
   let body = text.slice(text.indexOf('\n', text.indexOf('\ntimeout: ', marker) + 1) + 1);
   const end = body.lastIndexOf('\n', body.length - 2);
