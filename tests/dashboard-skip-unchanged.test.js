@@ -399,3 +399,68 @@ test('a Home page whose build keeps throwing is not rebuilt on every idle tick; 
     cleanup();
   }
 });
+
+// cf review faydpi (pre-existing): paintIfChanged called frameSignature()
+// with no guard, so a signature that throws (here JSON.stringify of a BigInt
+// in a pool's subscription) escaped the refresh timer and the usage arrival.
+test('a frame signature that throws never escapes the timer or the usage arrival; the dashboard keeps running', async () => {
+  const { home, cleanup } = emptyHome();
+  const poisonedUsage = async () => ({
+    pools: [{ name: 'acme-pool', enabled: true, subscription: { price: 10n } }],
+    assignments: [], rungs: [], capturedAt: null,
+  });
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  const running = runDashboard(home, {
+    input, output, refreshMs: 80, spinnerMs: 200,
+    autoReprice: false, autoPrune: false, homeDir: home, loadUsage: poisonedUsage,
+    now: () => FIXED_NOW,
+  });
+  try {
+    await wait(700); // the usage arrival and several refresh ticks
+  } finally {
+    input.emit('data', Buffer.from('q'));
+    await running;
+    cleanup();
+  }
+});
+
+// cf review faydpi (pre-existing): a good frame after an error frame kept
+// the stale `display error:` line.
+test('the first good frame after a display error does not show the stale error line', async () => {
+  const { home, cleanup } = emptyHome();
+  let failing = true;
+  const flakyUsage = async () => ({
+    get pools() {
+      if (failing && new Error().stack.includes('paintUnsafe')) throw new Error('home build exploded');
+      return [];
+    },
+    assignments: [], rungs: [], capturedAt: null,
+  });
+  const input = new FakeInput();
+  const output = new FakeOutput();
+  let written = '';
+  output.write = (chunk) => { written += String(chunk); return true; };
+  let lastGood = '';
+  const running = runDashboard(home, {
+    input, output, refreshMs: 80, spinnerMs: 200,
+    autoReprice: false, autoPrune: false, homeDir: home, loadUsage: flakyUsage,
+    now: () => FIXED_NOW,
+    onFrame: (frame) => { lastGood = plain(frame.lines.join('\n')); },
+  });
+  try {
+    await wait(300);
+    output.columns = 110; // the timer path builds the page, which throws
+    await wait(300);
+    assert.match(plain(written), /display error: home build exploded/);
+    failing = false;
+    output.columns = 100; // a real change: the next build succeeds
+    await wait(300);
+    assert.ok(lastGood, 'a good frame was built');
+    assert.doesNotMatch(lastGood, /display error:/);
+  } finally {
+    input.emit('data', Buffer.from('q'));
+    await running;
+    cleanup();
+  }
+});
