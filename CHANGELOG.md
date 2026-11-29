@@ -10,6 +10,7 @@
 - New tests: a step keeps its caller slot through a mechanical retry and releases it once; a killed holder's slot is pruned so a waiter starts.
 - A pool capped at 0 is closed: it leaves the pick, and a step no other pool can take comes back at once (`unavailable`, naming the closed pool); a closed pool never opens, so nothing waits on it. Seen live: a step only one personal pool could take sat queued two hours at its cap of 0.
 - The pool cap is read at every pick, so two picks in the same instant can pass it by one.
+- When a gate retry's pool and every other pool the step could use are closed (pool cap 0), the `no pool can take this step` reason names each closed pool once, the retried pool first, instead of only the retried one.
 
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 

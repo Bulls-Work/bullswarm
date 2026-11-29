@@ -622,7 +622,13 @@ async function dispatchUncapped({
           gateBlocked = true;
           continue;
         }
-        const why = `no pool can take this step: ${closedNote} (bullswarm caps show)`;
+        // Name every closed pool the step could still have used: a gate
+        // retry's pick holds only the pinned pool, so the untried closed
+        // pools are added after it, each once (cf review thkeks check 6).
+        const closedNames = [...new Set([...closed, ...remaining]
+          .filter((candidate) => capsNow.pools[candidate.name] === 0)
+          .map((candidate) => candidate.name))];
+        const why = `no pool can take this step: ${closedNames.join(', ')} closed (pool cap 0) (bullswarm caps show)`;
         // The closed pools are why this step stops, so they own the verdict's
         // why and kind even after an earlier attempt failed: that attempt's
         // other facts stay for the readers of the result's verdict.
