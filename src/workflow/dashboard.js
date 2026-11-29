@@ -114,6 +114,22 @@ function tileSparklines(rollups, nowMs) {
 }
 
 /**
+ * One pool as one comparable string, for the frame signature and the
+ * aggregate cache key alike: content, never identity. captured_at moves
+ * when a meter snapshot is re-read (and with it every pacing field
+ * attachPacing re-stamps); enabled, pacingWindow and the declared
+ * subscription move with no meter file at all (a pool toggle, a window
+ * re-declaration, a plan price change), so they must be members of both.
+ */
+const poolFrameDigest = (pool) => [
+  pool?.name ?? '',
+  pool?.meterSnapshot?.captured_at ?? '',
+  pool?.enabled === false ? 0 : 1,
+  pool?.pacingWindow ?? '',
+  JSON.stringify(pool?.subscription ?? null),
+].join(':');
+
+/**
  * The dashboard's data, gathered once per paint. Rendering stays a pure
  * function of this model and the options, so every page is testable without
  * a terminal, a clock or the operator's home directory.
@@ -123,6 +139,16 @@ export function dashboardModel(row, {
   rollups = null, days = null, prices = null, period = '7d', budgetPeriod = 'week',
   metric = 'runs', meterHistory = null, tasks = null, task = null, taskRoot = null, taskRunsDir = null,
   fleetPicks = null, aggregateCache = null,
+  // Which page the model is built for. Undefined (every caller outside
+  // runDashboard) keeps today's behaviour: both aggregates. The live
+  // dashboard passes the open page, so only the pages that render an
+  // aggregate build it: Home and Stats want stats, Home and Budget want
+  // budget; Runs, Fleet, Help and the per-run pages build neither, because
+  // their renderers never read model.stats or model.budget.
+  page = undefined,
+  // Called whenever this call built at least one aggregate (a witness for
+  // tests; never a behavioural input). Receives what was built.
+  onAggregateBuild = null,
 } = {}) {
   const pools = usage?.pools ?? [];
   const records = rollups ?? [];
@@ -130,11 +156,25 @@ export function dashboardModel(row, {
   // prices, the period and the minute. The live dashboard paints several
   // times a second (the spinner too), so it hands in a cache and the
   // aggregates are rebuilt only when one of those inputs is a new value.
-  const aggregateKey = [records, pools, prices, period, budgetPeriod, metric, meterHistory,
+  //
+  // C2: the cache key is content, never identity. The pools array and the
+  // meterHistory object are brand-new on every usage reload, so an identity
+  // member rebuilt the aggregates ~6x/min on an idle page. The rollups
+  // array keeps its identity because readIndex replaces it only when the
+  // index file changed, and prices because it is read once at startup.
+  const aggregateKey = [records, pools.map(poolFrameDigest).join('|'), prices, period,
+    budgetPeriod, metric,
+    meterHistory ? JSON.stringify(meterHistory) : null,
     Math.floor(Number(nowMs) / AGGREGATE_EVERY_MS)];
-  const cached = aggregateCache?.key
+  const cacheHit = Boolean(aggregateCache?.key)
     && aggregateCache.key.length === aggregateKey.length
     && aggregateCache.key.every((part, index) => part === aggregateKey[index]);
+  const wantStats = page == null || page === 'home' || page === 'stats';
+  const wantBudget = page == null || page === 'home' || page === 'budget';
+  // A key can carry one aggregate without the other (a Stats-only build
+  // stores stats alone), so each slot carries its own built flag.
+  let haveStats = cacheHit && aggregateCache.built?.stats === true;
+  let haveBudget = cacheHit && aggregateCache.built?.budget === true;
   const model = {
     row: row ?? null,
     task: task ?? null,
@@ -159,51 +199,64 @@ export function dashboardModel(row, {
       finished: Array.isArray(tasks?.finished) ? tasks.finished : [],
     },
   };
-  if (cached) {
-    model.stats = aggregateCache.stats;
-    model.budget = aggregateCache.budget;
-    return model;
-  }
+  // Other pages get null, which their renderers already guard: a cache hit
+  // never attaches an aggregate the open page does not render.
+  if (haveStats && wantStats) model.stats = aggregateCache.stats;
+  if (haveBudget && wantBudget) model.budget = aggregateCache.budget;
   // The aggregations are the models' arithmetic, run over the rollup index —
-  // never over the run directories.
-  try {
-    const overview = overviewModel(records, pools, { period, now: nowMs });
-    model.stats = {
-      overview,
-      breakdown: overview.breakdown,
-      // The Trends tab charts the metric the reader chose, so the tile they
-      // clicked and the chart it opened are the same series.
-      trend: trendModel(records, { metric: TREND_METRICS.includes(metric) ? metric : 'runs', period, now: nowMs }),
-      // Home's breakdown band always charts spend per day, whatever metric
-      // the reader last opened in Trends; Trends keeps `trend` above.
-      spendPerDay: trendModel(records, { metric: 'spend', period, now: nowMs }),
-      pools: {
-        ...poolsModel(records, pools, { period, now: nowMs }),
-        licencePerDay: meterHistory?.rows ?? null,
-        meterHistoryReason: meterHistory?.reason ?? null,
-      },
-      models: modelsModel(records, { period, now: nowMs }),
-      projects: projectsModel(records, { period, now: nowMs }),
-      // The Tokens tab: input vs output per day, by pool, model and project.
-      tokens: tokensModel(records, { period, now: nowMs }),
-      sparklines: tileSparklines(records, nowMs),
-    };
-  } catch { model.stats = null; }
-  try {
-    const budget = budgetModel(pools, {
-      rollups: records, prices, period: budgetPeriod, now: nowMs,
-      sampledAt: usage?.capturedAt ?? null,
-    });
-    budget.biggestRuns = Object.fromEntries(budget.rows.map((entry) => [
-      entry.name,
-      biggestRuns(records, { pool: entry.name, period: budgetPeriod, now: nowMs, limit: 3 }).byMinutes,
-    ]));
-    model.budget = budget;
-  } catch { model.budget = null; }
+  // never over the run directories. Built only when this page renders them.
+  let statsBuilt = false;
+  let budgetBuilt = false;
+  if (!haveStats && wantStats) {
+    try {
+      const overview = overviewModel(records, pools, { period, now: nowMs });
+      model.stats = {
+        overview,
+        breakdown: overview.breakdown,
+        // The Trends tab charts the metric the reader chose, so the tile they
+        // clicked and the chart it opened are the same series.
+        trend: trendModel(records, { metric: TREND_METRICS.includes(metric) ? metric : 'runs', period, now: nowMs }),
+        // Home's breakdown band always charts spend per day, whatever metric
+        // the reader last opened in Trends; Trends keeps `trend` above.
+        spendPerDay: trendModel(records, { metric: 'spend', period, now: nowMs }),
+        pools: {
+          ...poolsModel(records, pools, { period, now: nowMs }),
+          licencePerDay: meterHistory?.rows ?? null,
+          meterHistoryReason: meterHistory?.reason ?? null,
+        },
+        models: modelsModel(records, { period, now: nowMs }),
+        projects: projectsModel(records, { period, now: nowMs }),
+        // The Tokens tab: input vs output per day, by pool, model and project.
+        tokens: tokensModel(records, { period, now: nowMs }),
+        sparklines: tileSparklines(records, nowMs),
+      };
+    } catch { model.stats = null; }
+    statsBuilt = true;
+  }
+  if (!haveBudget && wantBudget) {
+    try {
+      const budget = budgetModel(pools, {
+        rollups: records, prices, period: budgetPeriod, now: nowMs,
+        sampledAt: usage?.capturedAt ?? null,
+      });
+      budget.biggestRuns = Object.fromEntries(budget.rows.map((entry) => [
+        entry.name,
+        biggestRuns(records, { pool: entry.name, period: budgetPeriod, now: nowMs, limit: 3 }).byMinutes,
+      ]));
+      model.budget = budget;
+    } catch { model.budget = null; }
+    budgetBuilt = true;
+  }
   if (aggregateCache) {
-    aggregateCache.key = aggregateKey;
-    aggregateCache.stats = model.stats;
-    aggregateCache.budget = model.budget;
+    if (!cacheHit) {
+      aggregateCache.key = aggregateKey;
+      aggregateCache.built = {};
+    }
+    if (statsBuilt) { aggregateCache.stats = model.stats; aggregateCache.built.stats = true; }
+    if (budgetBuilt) { aggregateCache.budget = model.budget; aggregateCache.built.budget = true; }
+  }
+  if (statsBuilt || budgetBuilt) {
+    try { onAggregateBuild?.({ stats: statsBuilt, budget: budgetBuilt, page: page ?? null }); } catch { /* witness only */ }
   }
   return model;
 }
@@ -238,6 +291,9 @@ export async function runDashboard(bullswarmDir, {
   // only when a frame is actually built, never when paintIfChanged skipped
   // a tick because nothing changed.
   onFrame = null,
+  // Called whenever a paint built the Stats and/or Budget aggregates
+  // (tests witness C2's page scoping with it; never a behavioural input).
+  onAggregateBuild = null,
 } = {}) {
   if ((!input.isTTY || !output.isTTY) && !token) throw new Error('workflow dashboard requires a TTY, or pass a run ID for a static text tree');
   if ((!input.isTTY || !output.isTTY) && token) {
@@ -512,11 +568,17 @@ export async function runDashboard(bullswarmDir, {
       meterHistory = readLicencePerDay(bullswarmDir, loaded.pools, {
         period: ui.period, now: now(), rollups,
       });
-      return paint();
+      // C1(a): an arrival repaints only when the frame signature moved. A
+      // no-op reload (every pool's captured_at, every assignment and the
+      // licence history unchanged) skips the frame; a real arrival still
+      // paints, and the error path below repaints through the message
+      // member. Home and Runs are gated; every other page paints anyway
+      // (paintIfChanged passes those straight to paint).
+      return paintIfChanged();
     }, (err) => {
       if (ticket !== usageTicket) return undefined;
       message = `usage unavailable: ${err.message}`;
-      return paint();
+      return paintIfChanged();
     });
   };
   // Fleet's `next pick` lines: asked only while Fleet is open, once a minute.
@@ -663,7 +725,7 @@ export async function runDashboard(bullswarmDir, {
   // refreshes it on every frame it builds, so a timer tick that finds it
   // unchanged knows the screen already shows that frame.
   let lastFrameSignature = null;
-  const paintUnsafe = () => {
+  const paintUnsafe = (passedSignature = null) => {
     if (selected >= rows.length) selected = Math.max(0, rows.length - 1);
     // Every page but Run and Step is paintable without a run; those two fall
     // back to Home without one.
@@ -671,7 +733,10 @@ export async function runDashboard(bullswarmDir, {
     // Taken before the build, not after: an input that moves during the
     // build (the minute turning over) then costs one extra paint on the next
     // tick instead of a frame that shows stale text until the next change.
-    const signatureAtBuild = frameSignature();
+    // C5: paintIfChanged hands in the signature it already compared, so a
+    // paint tick builds it once; a direct call (keys, mouse, resize) still
+    // computes it here, before the build.
+    const signatureAtBuild = passedSignature ?? frameSignature();
     const row = ui.page === 'run' || ui.page === 'step' ? currentRow() : null;
     const task = ui.page === 'task'
       ? [...(tasks.inflight ?? []), ...(tasks.finished ?? [])].find((entry) => taskKey(entry) === selectedTaskId) ?? null
@@ -699,6 +764,9 @@ export async function runDashboard(bullswarmDir, {
       usage, integration, installResult, rollups, days, prices,
       period: ui.period, metric: ui.metric, meterHistory, fleetPicks, aggregateCache,
       nowMs: now(),
+      // C2: only the open page's aggregates are built (see dashboardModel).
+      page: ui.page,
+      onAggregateBuild,
     });
     // The overview's latest-turns window slides while the reader follows the
     // step; once they stop, it stays where the last frame left it.
@@ -734,8 +802,8 @@ export async function runDashboard(bullswarmDir, {
     }
     return v3ByRun.get(selectedRunId);
   };
-  const paint = () => {
-    try { return paintUnsafe(); } catch (err) {
+  const paint = (passedSignature = null) => {
+    try { return paintUnsafe(passedSignature); } catch (err) {
       message = `display error: ${err.message}`;
       try {
         const frame = renderDashboardPage(dashboardModel(null, {
@@ -762,9 +830,16 @@ export async function runDashboard(bullswarmDir, {
   // derived status, step counts, every action's status, and its state.json
   // and events.jsonl size+mtime — the state fingerprint catches attempt cost,
   // stages and usage that no count folds in), the task and rollup
-  // fingerprints, the catalogue version, a per-pool digest of usage snapshot
-  // times, and the integration status as content (JSON), never its object
-  // identity.
+  // fingerprints, the catalogue version, and the integration status as
+  // content (JSON), never its object identity.
+  //
+  // Everything Home and Runs render from `usage` is a member or moves only
+  // with one (the rungs are Fleet's alone, so they need none): the budget
+  // block and pool rows come from the per-pool digest below; the plan
+  // progress (ETAs, the measured/unmeasured text, the step@pool labels)
+  // from the assignment digest; the licence tile from the meterHistory
+  // content digest; and every meter reading, pacing field or licence minute
+  // a pool carries is re-stamped only with its captured_at (attachPacing).
   const frameSignature = () => JSON.stringify([
     ui.page, ui.statsTab, ui.fleetBy, ui.budgetPool, ui.period, ui.metric,
     dashboardFilter, query, filterEditing ? 1 : 0, ui.focus,
@@ -800,8 +875,23 @@ export async function runDashboard(bullswarmDir, {
     // member above repaints within a minute of any write (reviews i64jji,
     // gbawma; accepted).
     // Not the single oldest capturedAt: one pool's snapshot moving must flip
-    // the member even when the oldest one did not.
-    (usage?.pools ?? []).map((pool) => `${pool.name}:${pool.meterSnapshot?.captured_at ?? ''}`).join('|'),
+    // the member even when the oldest one did not. Enabled, the pacing
+    // window and the declared subscription ride along (poolFrameDigest): a
+    // pool toggle or a plan price change moves Home's budget block without
+    // moving any captured_at.
+    (usage?.pools ?? []).map(poolFrameDigest).join('|'),
+    // Home's plan progress renders each assignment's ETA and its step@pool
+    // label (home-view planProgress). An assignment appearing, being
+    // released or pruned, or changing its expected minutes moves this digest
+    // even when no meter captured_at did (assignments carry no status).
+    (usage?.assignments ?? [])
+      .map((entry) => [entry.id, entry.runId, entry.actionId, entry.startedAt,
+        entry.expectedMinutes, entry.pool].join(':'))
+      .sort()
+      .join('|'),
+    // Home's licence share reads the meter history (stats.pools.licencePerDay).
+    // Content, not identity: readLicencePerDay returns a new object per call.
+    meterHistory ? JSON.stringify(meterHistory) : null,
     // Content, not identity: readIntegration rebuilds the object every
     // second, so an identity member would never skip.
     JSON.stringify(integration),
@@ -813,16 +903,22 @@ export async function runDashboard(bullswarmDir, {
   // second-granular and its spinner animates.
   //
   // Invariant: every interactive path — keys, mouse, resize, page open,
-  // install, copy, edit, usage arrival — calls paint() directly and is never
-  // skipped. The key paths that route through refresh() (filter editing, the
-  // Runs `a` toggle, requestSelectedCancel) must change a signature member
-  // first (query, filterEditing, dashboardFilter, message); a new key path
-  // that cannot must call paint() itself.
+  // install, copy, edit — calls paint() directly and is never skipped. The
+  // usage arrival is the one timer path that consults the signature too
+  // (C1a): it can only skip when the frame it would paint is identical, and
+  // its error path repaints through the message member. The key paths that
+  // route through refresh() (filter editing, the Runs `a` toggle,
+  // requestSelectedCancel) must change a signature member first (query,
+  // filterEditing, dashboardFilter, message); a new key path that cannot
+  // must call paint() itself.
   const paintIfChanged = () => {
     if (ui.page !== 'home' && ui.page !== 'runs') return paint();
+    // C5: computed once and handed to paintUnsafe, which would otherwise
+    // rebuild the identical string (and re-stat the active rows) for its
+    // signature-at-build snapshot.
     const signature = frameSignature();
     if (signature === lastFrameSignature) return lastFrameResult;
-    return paint();
+    return paint(signature);
   };
   // The full catalogue reads every run directory (120–760 ms on a home with
   // 300 runs), far too much for a one-second tick. Rebuild it only when an
