@@ -107,7 +107,15 @@ function taskText(record, home, promptMemo = null) {
       // an arbitrary large file.
       const text = readFileSync(candidate, 'utf8').slice(0, 256 * 1024);
       const value = text.trim() || null;
-      if (promptMemo) memoSet(promptMemo, key, value);
+      // Memoize only when the file did not move during the read: a rewrite
+      // in flight would leave torn text under the old key (review sy927i).
+      if (promptMemo) {
+        let after = null;
+        try { after = statSync(candidate); } catch { /* gone: do not memoize */ }
+        if (after && after.size === stat.size && after.mtimeMs === stat.mtimeMs && after.ctimeMs === stat.ctimeMs) {
+          memoSet(promptMemo, key, value);
+        }
+      }
       return value;
     } catch { /* a legacy or disappearing task file remains displayable */ }
   }
