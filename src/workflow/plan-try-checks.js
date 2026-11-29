@@ -99,7 +99,7 @@ export async function tryCommandChecks(actions, { cwd, env = process.env } = {})
           ...base,
           exit: run.exit,
           timedOut: Boolean(run.timedOut),
-          ...(run.timedOut ? { timeoutSec: evidenceItemTimeoutSec(item) } : {}),
+          ...(run.timedOut ? { timeoutSec: evidenceItemTimeoutSec(item), ...(run.deadlineSec > evidenceItemTimeoutSec(item) ? { timeoutWhy: run.why } : {}) } : {}),
           ...(run.exit == null && !run.timedOut && run.why ? { why: run.why } : {}),
           tail: run.tail,
           ...(run.log ? { log: run.log } : {}),
@@ -142,7 +142,7 @@ export function tryLine(result) {
   const label = evidenceItemLabel({ type: 'command', cmd: result.cmd });
   let outcome;
   if (result.notTried) outcome = `not tried: ${result.notTried}`;
-  else if (result.timedOut) outcome = `timed out after ${result.timeoutSec}s`;
+  else if (result.timedOut) outcome = result.timeoutWhy ?? `timed out after ${result.timeoutSec}s`;
   else if (result.exit == null) outcome = result.why ?? 'did not run';
   else if (result.exit === 0) {
     const line = lastLine(result.tail);

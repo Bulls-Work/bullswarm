@@ -181,7 +181,9 @@ export function evidenceEnv(parentEnv = process.env, { cwd, stepId, outFile, run
 /**
  * BULLSWARM_EVIDENCE_WRAP: an absolute path to an executable that runs a
  * command check as `<wrap> /bin/sh -c <cmd>` (a machine's test-slot queue).
- * Unset, relative or not a file: the plain `/bin/sh -c <cmd>`.
+ * Unset, relative or not a file: the plain `/bin/sh -c <cmd>`. A file that
+ * is not executable is kept, so every command check fails to start (EACCES)
+ * instead of silently running outside the machine's slot queue.
  */
 function evidenceWrapBin(env) {
   const bin = String(env?.BULLSWARM_EVIDENCE_WRAP ?? '').trim();
@@ -189,10 +191,14 @@ function evidenceWrapBin(env) {
   try { return statSync(bin).isFile() ? bin : ''; } catch { return ''; }
 }
 
-/** BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: the longest a wrapped check may queue, added to its timeout (0-3600). */
-function evidenceSlotWaitSec(env) {
-  const n = Number.parseInt(String(env?.BULLSWARM_EVIDENCE_SLOT_WAIT_SEC ?? '0'), 10);
-  return Number.isFinite(n) ? Math.min(3600, Math.max(0, n)) : 0;
+/**
+ * BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: the longest a wrapped check may queue,
+ * added to its timeout. A whole number of seconds, at most 3600; anything
+ * else ('30s', '1e3', '2.9', '-5') is 0.
+ */
+export function evidenceSlotWaitSec(env) {
+  const raw = String(env?.BULLSWARM_EVIDENCE_SLOT_WAIT_SEC ?? '').trim();
+  return /^\d+$/.test(raw) ? Math.min(3600, Number(raw)) : 0;
 }
 
 /** In an isolated run, replace the caller's cwd inside each `cmd` with the copy (the prompt's rule). */
@@ -259,7 +265,8 @@ export function runEvidenceItem(item, {
     : (wrapBin ? ['/bin/sh', '-c', item.cmd] : ['-c', item.cmd]);
   const childEnv = schemaItem ? checkerEnv(env) : env;
   const shown = schemaItem ? `${command} ${args.join(' ')}` : item.cmd;
-  const header = [`$ ${clipUtf8(shown, 8192)}`, `cwd: ${realCwd}`, `timeout: ${timeoutSec}s`];
+  const deadlineSec = timeoutSec + slotWaitSec;
+  const header = [`$ ${clipUtf8(shown, 8192)}`, `cwd: ${realCwd}`, `timeout: ${timeoutSec}s${slotWaitSec ? ` + slot wait ${slotWaitSec}s` : ''}`];
   const capture = new BoundedCapture(EVIDENCE_LOG_BYTES);
   const startedAt = now();
 
@@ -325,7 +332,7 @@ export function runEvidenceItem(item, {
 
     if (!pid) return; // the 'error' event follows
 
-    later(() => stopGroup('timeout'), (timeoutSec + slotWaitSec) * 1000);
+    later(() => stopGroup('timeout'), deadlineSec * 1000);
     const poll = setInterval(() => {
       let cancel = false;
       try { cancel = Boolean(shouldCancel()); } catch { cancel = false; }
@@ -358,7 +365,10 @@ export function runEvidenceItem(item, {
           return;
         }
         if (killedFor === 'timeout') {
-          finish({ status: 'failed', exit: null, timedOut: true, why: `timed out after ${timeoutSec}s` }, 'timed out');
+          const why = slotWaitSec
+            ? `timed out after ${deadlineSec}s (check ${timeoutSec}s + slot wait ${slotWaitSec}s)`
+            : `timed out after ${timeoutSec}s`;
+          finish({ status: 'failed', exit: null, timedOut: true, deadlineSec, why }, 'timed out');
           return;
         }
         if (signal) {

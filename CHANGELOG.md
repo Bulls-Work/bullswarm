@@ -24,6 +24,7 @@
 - A `Too Many Requests` notice counts as a rate limit only on a line of at most 300 characters (the limit for every notice line).
 - Home's by-pool breakdown now opens Stats > Spending.
 - In Stats Tokens, an attempt recorded before token sources were labelled has no source and counts as reported.
+- Under `BULLSWARM_EVIDENCE_WRAP` with a slot wait, a check that times out now reports its whole deadline, for example `timed out after 2s (check 1s + slot wait 1s)`, in its why, its log header and the `--try-checks` line; before, they named only the check's own timeout. `BULLSWARM_EVIDENCE_SLOT_WAIT_SEC` takes a whole number of seconds only (`30s` or `1e3` now give 0 instead of 30 or 1).
 
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 
