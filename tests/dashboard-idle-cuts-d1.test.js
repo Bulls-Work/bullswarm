@@ -343,3 +343,25 @@ test('a key press still repaints at once', async () => {
     assert.equal(await dash.quit(), 0);
   } finally { cleanup(); }
 });
+
+// Review 8kc2ya: a usage error line must clear once usage loads again; the
+// arrival goes through the signature, so a message nobody clears stayed on
+// screen until some unrelated input moved.
+test('a later successful usage arrival clears the usage-unavailable line', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { home, cleanup } = emptyHome();
+  try {
+    const stub = usageStub();
+    const dash = openDashboard(home, { loadUsage: stub.load });
+    await wait(300);
+    stub.fail(new Error('meters unreachable'));
+    t.mock.timers.tick(10_500);
+    await wait(250);
+    assert.match(dash.lastText(), /usage unavailable: meters unreachable/, 'the error line shows first');
+    stub.fail(null);
+    t.mock.timers.tick(10_500);
+    await wait(250);
+    assert.doesNotMatch(dash.lastText(), /usage unavailable/, 'the next good arrival cleared the line');
+    assert.equal(await dash.quit(), 0);
+  } finally { cleanup(); }
+});
