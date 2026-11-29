@@ -224,7 +224,13 @@ export async function runDashboard(bullswarmDir, {
   input = process.stdin, output = process.stdout, refreshMs = 1000,
   spinnerMs = 400, token = null, openSetupTui = null, homeDir = process.env.HOME ?? '',
   clipboard = writeClipboard, autoReprice = true, autoPrune = true,
-  // Called with every frame built (tests count paints with it).
+  // The dashboard's clock, injectable so a test can sit on and cross a
+  // minute boundary: frameSignature's minute member and the model's nowMs
+  // both read it.
+  now = () => Date.now(),
+  // Called with every frame built (tests count paints with it). It fires
+  // only when a frame is actually built, never when paintIfChanged skipped
+  // a tick because nothing changed.
   onFrame = null,
 } = {}) {
   if ((!input.isTTY || !output.isTTY) && !token) throw new Error('workflow dashboard requires a TTY, or pass a run ID for a static text tree');
@@ -269,6 +275,15 @@ export async function runDashboard(bullswarmDir, {
   const activeRowsCache = new Map();
   let activeRuns = activeDashboardRows(bullswarmDir, activeRowsCache);
   let catalog = null;
+  // Bumped on every catalogue assignment — the refresh staleness branch and
+  // both arms of ensureCatalog — so a catalogue rebuild flips the frame
+  // signature even when its rows came out identical. Runs rows waiting at a
+  // gate come from the catalogue, so this must be a signature member.
+  let catalogVersion = 0;
+  const assignCatalog = (nextCatalog) => {
+    catalog = nextCatalog;
+    catalogVersion += 1;
+  };
   // Each run directory's row, kept between rebuilds until its files change.
   const catalogCache = new Map();
   let allRows = activeRuns;
@@ -572,8 +587,8 @@ export async function runDashboard(bullswarmDir, {
   /** The whole catalogue, parsed once and only for the page that lists it. */
   const ensureCatalog = () => {
     if (catalog) return catalog;
-    try { catalog = catalogRows(bullswarmDir, catalogCache); catalogAt = Date.now(); catalogSignature = `${activeSignature()}#${rollupFingerprint}`; }
-    catch (err) { message = `display error: ${err.message}`; catalog = activeRuns; }
+    try { assignCatalog(catalogRows(bullswarmDir, catalogCache)); catalogAt = Date.now(); catalogSignature = `${activeSignature()}#${rollupFingerprint}`; }
+    catch (err) { message = `display error: ${err.message}`; assignCatalog(activeRuns); }
     allRows = catalog;
     rows = filterDashboardRows(allRows, dashboardFilter, query);
     const preserved = rows.findIndex((row) => row.runId === selectedRunId);
@@ -624,11 +639,19 @@ export async function runDashboard(bullswarmDir, {
   // The last built page's text, and whether spinner ticks found it unchanged (see spin).
   let builtText = null;
   let spinIdle = false;
+  // The signature of the last built frame (see paintIfChanged): paintUnsafe
+  // refreshes it on every frame it builds, so a timer tick that finds it
+  // unchanged knows the screen already shows that frame.
+  let lastFrameSignature = null;
   const paintUnsafe = () => {
     if (selected >= rows.length) selected = Math.max(0, rows.length - 1);
     // Every page but Run and Step is paintable without a run; those two fall
     // back to Home without one.
     if ((ui.page === 'run' || ui.page === 'step') && !selectedRunId) ui.page = 'home';
+    // Taken before the build, not after: an input that moves during the
+    // build (the minute turning over) then costs one extra paint on the next
+    // tick instead of a frame that shows stale text until the next change.
+    const signatureAtBuild = frameSignature();
     const row = ui.page === 'run' || ui.page === 'step' ? currentRow() : null;
     const task = ui.page === 'task'
       ? [...(tasks.inflight ?? []), ...(tasks.finished ?? [])].find((entry) => taskKey(entry) === selectedTaskId) ?? null
@@ -655,6 +678,7 @@ export async function runDashboard(bullswarmDir, {
       taskRunsDir: join(bullswarmDir, 'runs'),
       usage, integration, installResult, rollups, days, prices,
       period: ui.period, metric: ui.metric, meterHistory, fleetPicks, aggregateCache,
+      nowMs: now(),
     });
     // The overview's latest-turns window slides while the reader follows the
     // step; once they stop, it stays where the last frame left it.
@@ -668,6 +692,7 @@ export async function runDashboard(bullswarmDir, {
     regions = frame.regions;
     writeFrame(frame.lines.join('\n'));
     lastFrameResult = frame;
+    lastFrameSignature = signatureAtBuild;
     const text = frame.lines.join('\n');
     if (text !== builtText) spinIdle = false;
     builtText = text;
@@ -709,6 +734,66 @@ export async function runDashboard(bullswarmDir, {
       return lastFrameResult;
     }
   };
+  // Everything a Home or Runs frame is built from, as one comparable string.
+  // The closure is the reviewable list of what those two pages paint: the
+  // page and its sub-tab selectors, the period and metric, the filter, query
+  // and filter-editing flag, selection and scroll, the message verbatim, the
+  // terminal's columns and rows, the minute, every active row (its runId,
+  // derived status, step counts, every action's status, and its state.json
+  // and events.jsonl size+mtime — the state fingerprint catches attempt cost,
+  // stages and usage that no count folds in), the task and rollup
+  // fingerprints, the catalogue version, a per-pool digest of usage snapshot
+  // times, and the integration status as content (JSON), never its object
+  // identity.
+  const frameSignature = () => JSON.stringify([
+    ui.page, ui.statsTab, ui.fleetBy, ui.budgetPool, ui.period, ui.metric,
+    dashboardFilter, query, filterEditing ? 1 : 0, ui.focus,
+    selected, selectedRunId, selectedTaskId, bodyScroll, ui.historyDays,
+    [...ui.foldOpen].sort(), ui.detailScroll, ui.timelineSelection,
+    message,
+    frameWidth(), frameHeight(),
+    // Every clock-derived string on Home and Runs is minute-granular as of
+    // 2026-11 (ages and elapsed counters round to minutes); a second-granular
+    // string added there must move its page to the always-paint list in
+    // paintIfChanged.
+    Math.floor(now() / 60_000),
+    activeRuns.map((row) => {
+      let stateFp = '-';
+      let eventsFp = '-';
+      try { const stat = statSync(join(row.runDir, 'state.json')); stateFp = `${stat.mtimeMs}:${stat.size}`; } catch { /* gone or torn */ }
+      try { const stat = statSync(join(row.runDir, 'events.jsonl')); eventsFp = `${stat.mtimeMs}:${stat.size}`; } catch { /* gone or torn */ }
+      return [row.runId, row.status, row.stepsOk, row.stepsTotal,
+        (row.state?.actions ?? []).map((action) => action.status).join(','),
+        stateFp, eventsFp];
+    }),
+    taskFingerprint,
+    rollupFingerprint,
+    catalogVersion,
+    // Not the single oldest capturedAt: one pool's snapshot moving must flip
+    // the member even when the oldest one did not.
+    (usage?.pools ?? []).map((pool) => `${pool.name}:${pool.meterSnapshot?.captured_at ?? ''}`).join('|'),
+    // Content, not identity: readIntegration rebuilds the object every
+    // second, so an identity member would never skip.
+    JSON.stringify(integration),
+  ]);
+  // The timer paths' painter. refresh() and spin() call it: on Home and Runs
+  // it rebuilds only when frameSignature moved and otherwise returns the last
+  // frame unchanged; every other page (Run, Step, Task, Stats, Budget, Fleet,
+  // Help, history included) paints unconditionally, because its ages are
+  // second-granular and its spinner animates.
+  //
+  // Invariant: every interactive path — keys, mouse, resize, page open,
+  // install, copy, edit, usage arrival — calls paint() directly and is never
+  // skipped. The key paths that route through refresh() (filter editing, the
+  // Runs `a` toggle, requestSelectedCancel) must change a signature member
+  // first (query, filterEditing, dashboardFilter, message); a new key path
+  // that cannot must call paint() itself.
+  const paintIfChanged = () => {
+    if (ui.page !== 'home' && ui.page !== 'runs') return paint();
+    const signature = frameSignature();
+    if (signature === lastFrameSignature) return lastFrameResult;
+    return paint();
+  };
   // The full catalogue reads every run directory (120–760 ms on a home with
   // 300 runs), far too much for a one-second tick. Rebuild it only when an
   // active run changed state, the history index changed, or 15 s passed;
@@ -729,7 +814,7 @@ export async function runDashboard(bullswarmDir, {
         const signature = `${activeSignature()}#${rollupFingerprint}`;
         const stale = Date.now() - catalogAt >= CATALOG_TTL_MS || signature !== catalogSignature || rollupFingerprint !== indexBefore;
         if (stale) {
-          catalog = catalogRows(bullswarmDir, catalogCache);
+          assignCatalog(catalogRows(bullswarmDir, catalogCache));
           catalogAt = Date.now();
           catalogSignature = signature;
         }
@@ -759,7 +844,7 @@ export async function runDashboard(bullswarmDir, {
       && taskStillExists;
     if (ui.page === 'runs' && !taskKeepsCursor && !tableKeepsCursor) selectedTaskId = null;
     selectedRunId = tableKeepsCursor ? previousRunId : (rows[selected]?.runId ?? selectedRunId);
-    paint();
+    paintIfChanged();
   };
   /** Opens one run's page, widening the filter when it hides that run. */
   const openRun = (runId) => {
@@ -1098,13 +1183,15 @@ export async function runDashboard(bullswarmDir, {
   // A spinner tick whose frame came out unchanged means nothing on the page
   // spins; later ticks skip the rebuild until a refresh, a key or a resize
   // paints a different frame. Rebuilding an idle page every 400 ms was most
-  // of the dashboard's idle CPU (28 Nov profile: Runs page 11-22%).
+  // of the dashboard's idle CPU (28 Nov profile: Runs page 11-22%). The tick
+  // goes through paintIfChanged, so Home and Runs also skip on the frame
+  // signature while the never-skip pages keep their spinner animating.
   const spin = () => {
     ui.spinnerFrame = (ui.spinnerFrame + 1) % glyphs().spinner.length;
     if (ui.page === 'home' && !activeRuns.length) return;
     if (spinIdle) return;
     const before = builtText;
-    paint();
+    paintIfChanged();
     spinIdle = builtText === before;
   };
   /**
