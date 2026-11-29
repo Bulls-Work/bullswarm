@@ -968,3 +968,45 @@ test('F1: an owner-less lock older than the stale window is broken, never spun o
     assert.equal(existsSync(join(slotsDir(dir), '.lock')), false, 'no lock left behind');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Review dbn8cs: when the stale-lock rename itself keeps failing (a
+// read-only or EPERM slots dir), lockSlots retried without sleeping or
+// checking cancel, the same spin as the owner-less one. It must sleep and
+// honour shouldCancel. Child process, so a spin fails by timeout.
+test('F1: a stale lock whose rename keeps failing is retried with sleeps and can be cancelled', async () => {
+  const dir = home();
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    plantLock(dir, null, { ageMs: 60_000 });
+    const capsUrl = new URL('../src/lib/caps.js', import.meta.url).href;
+    const code = `
+      const fs = (await import('node:fs')).default;
+      const { syncBuiltinESMExports } = await import('node:module');
+      const real = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (String(from).endsWith('.lock')) { const err = new Error('EPERM: operation not permitted'); err.code = 'EPERM'; throw err; }
+        return real(from, to);
+      };
+      syncBuiltinESMExports();
+      const { acquireCallerSlot } = await import(${JSON.stringify(capsUrl)});
+      let sleeps = 0;
+      const out = await acquireCallerSlot({
+        bullswarmDir: ${JSON.stringify(dir)}, caller: { name: 'lead', cwd: '/w' }, pollMs: 1,
+        sleep: async () => { sleeps += 1; },
+        shouldCancel: () => sleeps >= 3,
+      });
+      process.stdout.write(JSON.stringify({ sleeps, cancelled: out == null || out === 'cancelled' || out?.cancelled === true || out?.status === 'cancelled' }));
+    `;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+    const exit = await new Promise((resolve) => child.on('close', (codeValue, signal) => resolve({ codeValue, signal })));
+    clearTimeout(timer);
+    assert.equal(exit.signal, null, `the acquire returned instead of spinning until killed ${err}`);
+    const result = JSON.parse(out || '{}');
+    assert.ok(result.sleeps >= 3, `it slept between failed breaks (${result.sleeps})`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
