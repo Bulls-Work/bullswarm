@@ -749,7 +749,7 @@ test('a wrapped check that times out reports its whole deadline: the check timeo
   assert.equal(result.timedOut, true);
   assert.equal(result.why, 'timed out after 2s (check 1s + slot wait 1s)');
   assert.equal(result.deadlineSec, 2);
-  assert.match(readFileSync(logFile, 'utf8'), /^timeout: 1s \+ slot wait 1s$/m);
+  assert.match(readFileSync(logFile, 'utf8'), /^timeout: 2s \(check 1s \+ slot wait 1s\)$/m);
 });
 
 test('a schema check is never wrapped and never gets the slot wait', async (t) => {

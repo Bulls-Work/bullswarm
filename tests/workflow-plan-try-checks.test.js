@@ -329,3 +329,24 @@ test('--try-checks under a test-slot wrapper reports the whole deadline of a tim
   assert.equal(out.status, 0, out.stdout + out.stderr);
   assert.match(out.stdout, /^ {2}try {6}sleep 20 → timed out after 2s \(check 1s \+ slot wait 1s\)$/m);
 });
+
+// cf review uvmbxa: the wrapped log header must still be found, or a failed
+// wrapped check loses its head lines and the elision marker.
+test('--try-checks under a wrapper still shows a failed check\'s head lines and the elision marker', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'acme-slot-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const wrap = join(dir, 'slot-wrap');
+  writeFileSync(wrap, '#!/bin/sh\nexec "$@"\n');
+  chmodSync(wrap, 0o755);
+  const { validate } = fixture(t, { env: { BULLSWARM_EVIDENCE_WRAP: wrap, BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: '1' } });
+  const human = validate(oneStepCmd('echo "Error: Cannot find module acme"; for i in $(seq 1 60); do echo "  line $i xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; done; exit 1'), '--try-checks');
+  assert.equal(human.status, 0, human.stdout + human.stderr);
+  const lines = human.stdout.split('\n');
+  const head = lines.findIndex((line) => /^ {2}try {6}.* → exit 1$/.test(line));
+  assert.ok(head >= 0, human.stdout);
+  const logPath = lines.find((line) => line.startsWith(`${INDENT}full output: `)).slice(INDENT.length + 'full output: '.length);
+  t.after(() => rmSync(dirname(logPath), { recursive: true, force: true }));
+  assert.equal(lines[head + 1], `${INDENT}Error: Cannot find module acme`);
+  // 61 long lines: more than the 2 KB tail, so only the log holds the head.
+  assert.ok(lines.some((line) => /^ +… \d+ more lines …$/.test(line)), human.stdout);
+});
