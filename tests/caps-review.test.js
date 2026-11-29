@@ -1010,3 +1010,48 @@ test('F1: a stale lock whose rename keeps failing is retried with sleeps and can
     assert.ok(result.sleeps >= 3, `it slept between failed breaks (${result.sleeps})`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Opus review t9mx6a, reproduced by cf probe wgu3zi: a gate retry is pinned
+// to the pool that failed. When that pool is closed (cap 0) before the retry
+// pick, it must fall back to an open pool, as a refused pinned pool does.
+test('a gate retry whose pinned pool is closed (cap 0) falls back to the open pool', async () => {
+  const root = home('bs-caps-gatepin-');
+  try {
+    let calls = 0;
+    const watchOnce = async () => {
+      calls += 1;
+      if (calls > 1) return good;
+      writeCaps(root, caps({}, { 'luna-1': 0 }));
+      return { ok: false, why: 'failure pattern: ENOENT: no such file or directory', meta: { exitCode: 0, wallSec: 1 } };
+    };
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'gate-cap', { pools: [connector('luna-1'), connector('luna-2')], maxMechanicalRetries: 1 }),
+      dependencies: deps(watchOnce),
+    });
+    assert.equal(result.ok, true, `retry falls back (got ${result.failureKind}: ${result.why ?? ''})`);
+    assert.deepEqual(result.attempts.map((attempt) => attempt.pool), ['luna-1', 'luna-2']);
+    assert.match(result.attempts[1].routeWhy ?? '', /gate retry moved: luna-1 cannot take work now/);
+    assert.match(result.attempts[1].routeWhy ?? '', /closed \(pool cap 0\)/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a gate retry with every pool closed still fails unavailable, naming them', async () => {
+  const root = home('bs-caps-gateall-');
+  try {
+    let calls = 0;
+    const watchOnce = async () => {
+      calls += 1;
+      if (calls > 1) return good;
+      writeCaps(root, caps({}, { 'luna-1': 0, 'luna-2': 0 }));
+      return { ok: false, why: 'failure pattern: ENOENT: no such file or directory', meta: { exitCode: 0, wallSec: 1 } };
+    };
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'gate-all', { pools: [connector('luna-1'), connector('luna-2')], maxMechanicalRetries: 1 }),
+      dependencies: deps(watchOnce),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.failureKind, 'unavailable');
+    assert.equal(calls, 1, 'no second attempt ran');
+    assert.match(result.why ?? '', /closed \(pool cap 0\)/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
