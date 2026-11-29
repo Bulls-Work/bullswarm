@@ -80,7 +80,7 @@ point.
 - Scorecard v2 (first applies to the next eval after 2026-10-31): adds
   "Review loops" (how each v3 loop ended; `continued` = ended by the caller
   after running out of rounds, `rounds-spent` = ended by itself, under
-  `--out-of-rounds end` then and by default from 0.41) and saved stale warnings (`attempt.stale` events,
+  `--out-of-rounds end` then, by default once the out-of-rounds default flip ships) and saved stale warnings (`attempt.stale` events,
   saved from 0.38.19) with the limit that stopped each stalled attempt. All v1
   figures are unchanged; the trend shows the new ones as — against a v1
   scorecard. Re-run on the 2026-10-31 window it gives 16 loops ended by the

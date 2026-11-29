@@ -65,11 +65,11 @@ problem.
 | Block | What it is | Declared as |
 |---|---|---|
 | Step | one agent task | an entry in `steps`: `{id, prompt, dependsOn, …}` |
-| Phase | a label that groups steps on the dashboard | `phase` on each step |
-| Gate | the run waits there for you, or only if an answer says so | an entry in `gates`: `{id, dependsOn, when?, note?}` |
+| Phase | a label grouping steps on the dashboard | `phase` on each step |
+| Gate | the run stops there and waits for you, or only if an answer says so | an entry in `gates`: `{id, dependsOn, when?, note?}` |
 | Loop | steps that repeat until one step's answer (or evidence) says stop or a review finds nothing new, at most `maxRounds` (1-5) | an entry in `loops`: `{id, steps, until, maxRounds}` |
 
-A build, then a strict review blind to the builder's own account (rule 6):
+A build, then a strict review blind to the builder's own account (playbook rule 6):
 
 ```json
 {
@@ -96,7 +96,7 @@ validate:
 ```
 
 Keep the goal in a file and pass it as `"$(cat goal.txt)"` to both commands,
-so validate and launch get identical text. `bullswarm workflow plan contract`
+so both get identical text. `bullswarm workflow plan contract`
 (no goal needed) prints the format with an example that validates.
 
 ```bash
