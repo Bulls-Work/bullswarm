@@ -1055,3 +1055,30 @@ test('a gate retry with every pool closed still fails unavailable, naming them',
     assert.match(result.why ?? '', /closed \(pool cap 0\)/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Follow-up to cf review thkeks (check 6): when the pinned pool and every
+// other pool are closed, the unavailable why named only some of them.
+test('a gate retry with every pool closed names each closed pool once, the pinned pool first', async () => {
+  const root = home('bs-caps-gatenames-');
+  try {
+    let calls = 0;
+    const watchOnce = async () => {
+      calls += 1;
+      if (calls > 1) return good;
+      writeCaps(root, caps({}, { 'luna-1': 0, 'luna-2': 0, 'luna-3': 0 }));
+      return { ok: false, why: 'failure pattern: ENOENT: no such file or directory', meta: { exitCode: 0, wallSec: 1 } };
+    };
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'gate-names', { pools: [connector('luna-1'), connector('luna-2'), connector('luna-3')], maxMechanicalRetries: 1 }),
+      dependencies: deps(watchOnce),
+    });
+    assert.equal(result.failureKind, 'unavailable');
+    assert.equal(calls, 1, 'no second attempt ran');
+    const why = result.why ?? '';
+    for (const name of ['luna-1', 'luna-2', 'luna-3']) {
+      assert.equal(why.split(name).length - 1, 1, `${name} named once in: ${why}`);
+    }
+    assert.ok(why.indexOf('luna-1') < why.indexOf('luna-2'), `pinned pool first: ${why}`);
+    assert.equal(result.verdict?.why, why);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
