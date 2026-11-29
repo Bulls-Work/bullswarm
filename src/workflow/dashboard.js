@@ -11,7 +11,7 @@ import { listRuns, resolveRunId, isLegacyRunDir, legacyRunLine, runStartingFacts
 import { readEvents } from './events.js';
 import { glyphs } from '../lib/glyphs.js';
 import { integrationStatus, installIntegration } from '../integrate.js';
-import { loadFleetPicks, loadUsage, parseMouse } from './usage-view.js';
+import { loadFleetPicks, loadUsage as loadUsageLive, parseMouse } from './usage-view.js';
 // The 0.33.0 pages: the render kit, the two aggregation models, and the four
 // view modules each territory owns. The shell composes them and owns no
 // arithmetic of its own beyond laying the lines out.
@@ -228,6 +228,10 @@ export async function runDashboard(bullswarmDir, {
   // minute boundary: frameSignature's minute member and the model's nowMs
   // both read it.
   now = () => Date.now(),
+  // The usage reader, injectable so a test never reaches the connectors,
+  // credentials or meter snapshots (a temp home still has the built-in
+  // connectors).
+  loadUsage = loadUsageLive,
   // Called with every frame built (tests count paints with it). It fires
   // only when a frame is actually built, never when paintIfChanged skipped
   // a tick because nothing changed.
@@ -373,8 +377,9 @@ export async function runDashboard(bullswarmDir, {
   // Each task's prompt text, compared one by one beside the fingerprint: a
   // prompt file rewritten in place moves no ledger field, so the fingerprint
   // alone kept the old tasks object and the new text never reached the page
-  // (review i64jji). listTasksCached hands back the same string while a
-  // prompt is unchanged, so the comparison is cheap.
+  // (review i64jji). One string compare per task; listTasksCached hands back
+  // the same string object for an unchanged finished prompt (inflight prompts
+  // are re-read each call, equal by value).
   let taskTexts = null;
   let taskTextVersion = 0;
   const taskCache = new Map();
@@ -788,9 +793,10 @@ export async function runDashboard(bullswarmDir, {
     rollupFingerprint,
     catalogVersion,
     // Home's licence 'measured' share also reads the calibration ledger at
-    // build time (home-model.js todayLicenceRows). It is not a member: its
-    // appends ride with meter reads, which move the captured_at below, and
-    // any other write shows by the next minute flip (review i64jji, accepted).
+    // build time (home-model.js todayLicenceRows). It is not a member: the
+    // ledger is appended when an attempt finalizes (watch.js), and the minute
+    // member above repaints within a minute of any write (reviews i64jji,
+    // gbawma; accepted).
     // Not the single oldest capturedAt: one pool's snapshot moving must flip
     // the member even when the oldest one did not.
     (usage?.pools ?? []).map((pool) => `${pool.name}:${pool.meterSnapshot?.captured_at ?? ''}`).join('|'),
