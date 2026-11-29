@@ -689,3 +689,47 @@ test('a schema item whose data file starts with - is checked, not read as an opt
 function pick(object, keys) {
   return Object.fromEntries(keys.map((key) => [key, object?.[key]]));
 }
+
+// fleet wk-test-burst-1128: the machine's test slot wraps command checks.
+function slotWrapper(t) {
+  const dir = tempDir(t, 'acme-slot-');
+  const log = join(dir, 'wrap.log');
+  const bin = write(dir, 'slot-wrap', `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}'\nexec "$@"\n`);
+  execFileSync('chmod', ['755', bin]);
+  return { bin, log };
+}
+
+test('BULLSWARM_EVIDENCE_WRAP runs a command check as `<wrap> /bin/sh -c <cmd>`', async (t) => {
+  const { bin, log } = slotWrapper(t);
+  const cwd = tempDir(t);
+  const env = { ...process.env, BULLSWARM_EVIDENCE_WRAP: bin };
+  const result = await runEvidenceItem(cmd('echo wrapped > out.txt'), { cwd, env, outFile: join(cwd, 'o.md') });
+  assert.equal(result.status, 'passed');
+  assert.equal(readFileSync(join(cwd, 'out.txt'), 'utf8'), 'wrapped\n');
+  assert.equal(readFileSync(log, 'utf8'), '/bin/sh\n-c\necho wrapped > out.txt\n');
+});
+
+test('BULLSWARM_EVIDENCE_WRAP unset, relative or not a file keeps the plain /bin/sh check', async (t) => {
+  const { bin, log } = slotWrapper(t);
+  const cwd = tempDir(t);
+  for (const wrap of [undefined, '', 'slot-wrap', join(bin, '..'), join(bin, '..', 'missing')]) {
+    const env = { ...process.env };
+    delete env.BULLSWARM_EVIDENCE_WRAP;
+    if (wrap !== undefined) env.BULLSWARM_EVIDENCE_WRAP = wrap;
+    const result = await runEvidenceItem(cmd('true'), { cwd, env, outFile: join(cwd, 'o.md') });
+    assert.equal(result.status, 'passed', String(wrap));
+    assert.equal(existsSync(log), false, `wrapper ran for ${wrap}`);
+  }
+});
+
+test('BULLSWARM_EVIDENCE_SLOT_WAIT_SEC adds the slot wait to the timeout only under a wrapper', async (t) => {
+  const { bin } = slotWrapper(t);
+  const cwd = tempDir(t);
+  const item = cmd('sleep 2', { timeoutSec: 1 });
+  const wrapped = await runEvidenceItem(item, { cwd, env: { ...process.env, BULLSWARM_EVIDENCE_WRAP: bin, BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: '3' }, outFile: join(cwd, 'o.md'), killGrace: 300 });
+  assert.equal(wrapped.status, 'passed');
+  const plain = { ...process.env, BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: '3' };
+  delete plain.BULLSWARM_EVIDENCE_WRAP;
+  const unwrapped = await runEvidenceItem(item, { cwd, env: plain, outFile: join(cwd, 'o.md'), killGrace: 300 });
+  assert.equal(unwrapped.timedOut, true);
+});
