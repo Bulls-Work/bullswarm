@@ -399,7 +399,7 @@ Reads `~/.bullswarm/assignments/` only — no meters, no network, no pool build.
 
 ## caps
 
-Concurrency caps: how many steps one caller (a lead) may have running at once, and how many attempts one pool may run at once. Over a caller's cap a step **queues**: it waits in arrival order and starts when one of that caller's steps ends. A pool at its cap sits out picks, and a step that no other pool can take waits for it. A pool capped at 0 is closed: it leaves the pick, and a step only closed pools could take fails `unavailable` at once, naming them. No other cap makes a step fail. With no caps set, every step dispatches as before.
+Concurrency caps: how many steps one caller (a lead) may have running at once, and how many attempts one pool may run at once. Over a caller's cap a step **queues**: it waits in arrival order and starts when one of that caller's steps ends. A pool at its cap sits out picks, and a step that no other pool can take waits for it. A pool capped at 0 is closed: it leaves the pick, and a step only closed pools could take fails `unavailable` at once, naming them. Otherwise a cap only makes a step wait, unless it was launched with `--no-wait` (below). With no caps set, every step dispatches as before.
 
 ```bash
 bullswarm caps                                          # what is capped, running and queued now

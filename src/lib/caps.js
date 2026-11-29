@@ -275,15 +275,19 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
       try { stat = statSync(lockDir); } catch { /* gone */ }
       if (stat) {
         const age = Date.now() - stat.mtimeMs;
+        // Owner-less first: an owner-less lock past the stale window too must
+        // take the owner-less re-check, since the age re-check needs an owner
+        // and would put it back forever (Opus review t9mx6a).
         if (!stat.isDirectory()) staleBy = 'not-dir';
-        else if (age > LOCK_STALE_MS) staleBy = 'age';
         else if (!owner && age > LOCK_OWNER_GRACE_MS) staleBy = 'ownerless';
+        else if (age > LOCK_STALE_MS) staleBy = 'age';
       }
     }
     if (staleBy) {
       const moved = `${lockDir}.stale.${process.pid}.${randomUUID().slice(0, 8)}`;
       let movedIt = false;
       try { renameSync(lockDir, moved); movedIt = true; } catch { /* another breaker won */ }
+      let putBack = false;
       if (movedIt) {
         // Re-validate what was renamed: another breaker may have freed the
         // stale lock and a fresh contender taken it in the window above.
@@ -304,8 +308,15 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
           rmSync(moved, { recursive: true, force: true });
         } else {
           // A fresh holder's lock was renamed by mistake: put it back.
+          putBack = true;
           try { renameSync(moved, lockDir); } catch { rmSync(moved, { recursive: true, force: true }); }
         }
+      }
+      // A put-back means someone holds the lock: wait like any contender, so
+      // a classification that never matches can never spin without sleeping.
+      if (putBack) {
+        if (shouldCancel?.()) return 'cancelled';
+        await sleep(LOCK_WAIT_MS);
       }
       continue;
     }
