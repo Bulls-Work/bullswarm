@@ -9,7 +9,7 @@ import { captureWorkspaceManifest } from '../src/workflow/ownership.js';
 import {
   CHECKER_PATH, EVIDENCE_ENV_KEYS, EVIDENCE_LOG_BYTES, EVIDENCE_TAIL_BYTES,
   checkerEnv, evidenceBriefLines, evidenceEnv, evidenceSchemaBaseline, evidenceFailureWhy, evidenceItemLabel, evidenceScope,
-  removeCreatedOutOfScope, restoreChangedOutOfScope, rewriteEvidenceCwd, runEvidenceItem, runStepEvidence, stripAnsi, tailLines,
+  evidenceSlotWaitSec, removeCreatedOutOfScope, restoreChangedOutOfScope, rewriteEvidenceCwd, runEvidenceItem, runStepEvidence, stripAnsi, tailLines,
 } from '../src/workflow/evidence-runner.js';
 
 // A machine's test-slot wrapper (BULLSWARM_EVIDENCE_WRAP) would change these checks' timing; tests that want it set it.
@@ -736,4 +736,37 @@ test('BULLSWARM_EVIDENCE_SLOT_WAIT_SEC adds the slot wait to the timeout only un
   delete plain.BULLSWARM_EVIDENCE_WRAP;
   const unwrapped = await runEvidenceItem(item, { cwd, env: plain, outFile: join(cwd, 'o.md'), killGrace: 300 });
   assert.equal(unwrapped.timedOut, true);
+});
+
+// cf review uuhip2 of the 0.41.0 wrapper: the deadline is the check's timeout
+// plus the slot wait, and every report of it says so.
+test('a wrapped check that times out reports its whole deadline: the check timeout plus the slot wait', async (t) => {
+  const { bin } = slotWrapper(t);
+  const cwd = tempDir(t);
+  const logFile = join(tempDir(t), 'check.log');
+  const env = { ...process.env, BULLSWARM_EVIDENCE_WRAP: bin, BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: '1' };
+  const result = await runEvidenceItem(cmd('sleep 5', { timeoutSec: 1 }), { cwd, env, outFile: join(cwd, 'o.md'), logFile, killGrace: 300 });
+  assert.equal(result.timedOut, true);
+  assert.equal(result.why, 'timed out after 2s (check 1s + slot wait 1s)');
+  assert.equal(result.deadlineSec, 2);
+  assert.match(readFileSync(logFile, 'utf8'), /^timeout: 1s \+ slot wait 1s$/m);
+});
+
+test('a schema check is never wrapped and never gets the slot wait', async (t) => {
+  const { bin, log } = slotWrapper(t);
+  const cwd = tempDir(t);
+  write(cwd, 'schemas/row.json', JSON.stringify({ type: 'object', required: ['id'] }));
+  write(cwd, 'out/row.json', '{"id":1}');
+  const env = { ...process.env, BULLSWARM_EVIDENCE_WRAP: bin, BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: '3600' };
+  const result = await runEvidenceItem({ type: 'schema', file: 'out/row.json', schema: 'schemas/row.json' }, { cwd, env, outFile: join(cwd, 'o.md') });
+  assert.equal(result.status, 'passed', result.why ?? '');
+  assert.equal(existsSync(log), false, 'the wrapper ran for a schema check');
+});
+
+test('BULLSWARM_EVIDENCE_SLOT_WAIT_SEC takes a whole number of seconds, 0-3600; anything else is 0', () => {
+  const cases = [[undefined, 0], ['', 0], ['5', 5], [' 42 ', 42], ['3600', 3600], ['99999', 3600], ['-5', 0], ['abc', 0], ['30s', 0], ['1e3', 0], ['2.9', 0], ['Infinity', 0]];
+  for (const [value, expected] of cases) {
+    const env = value === undefined ? {} : { BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: value };
+    assert.equal(evidenceSlotWaitSec(env), expected, JSON.stringify(value));
+  }
 });

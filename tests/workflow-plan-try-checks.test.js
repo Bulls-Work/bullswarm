@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { PROGRAM_V3_SCHEMA_VERSION } from '../src/workflow/program-v3.js';
@@ -315,4 +315,17 @@ test('node --test on a folder shows why it failed (MODULE_NOT_FOUND) in the prin
   const logPath = /full output: (.+)$/m.exec(human.stdout)?.[1];
   if (logPath) t.after(() => rmSync(dirname(logPath), { recursive: true, force: true }));
   assert.match(human.stdout, /^ {11}.*MODULE_NOT_FOUND/m);
+});
+
+test('--try-checks under a test-slot wrapper reports the whole deadline of a timed-out check', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'acme-slot-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const wrap = join(dir, 'slot-wrap');
+  writeFileSync(wrap, '#!/bin/sh\nexec "$@"\n');
+  chmodSync(wrap, 0o755);
+  const { validate } = fixture(t, { env: { BULLSWARM_EVIDENCE_WRAP: wrap, BULLSWARM_EVIDENCE_SLOT_WAIT_SEC: '1' } });
+  const program = { schemaVersion: V3, steps: [{ id: 'build', prompt: 'Build acme.', evidence: [{ type: 'command', cmd: 'sleep 20', timeoutSec: 1 }] }] };
+  const out = validate(program, '--try-checks');
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.match(out.stdout, /^ {2}try {6}sleep 20 → timed out after 2s \(check 1s \+ slot wait 1s\)$/m);
 });
