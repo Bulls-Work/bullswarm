@@ -276,3 +276,22 @@ test('C4c: the memo never holds more than 32 keys (oldest dropped, newest still 
     assert.notEqual(readLicencePerDay(home, pool(0), { period: '7d', now }), results[0]);
   } finally { cleanup(); }
 });
+
+test('C1b: the fields the minutes and status cells read move the digest (finishedAt, wallSec, durationMs, row.status)', () => {
+  // Real attempt records carry finishedAt and wallSec (attempt-record.js
+  // normalizeAttempt), which metrics.js attemptInterval/attemptWallSec read
+  // for the minutes cell; history-view statusValue prefers row.status (the
+  // liveness/cancellation status) over lifecycle.status. Review qaav5a.
+  const base = runRow();
+  const baseDigest = digestOf(base);
+  for (const [name, change] of [
+    ['attempt finishedAt', (row, state) => { state.attempts[0].finishedAt = '2026-11-30T02:07:00.000Z'; }],
+    ['attempt wallSec', (row, state) => { state.attempts[0].wallSec = 95; }],
+    ['attempt durationMs', (row, state) => { state.attempts[0].durationMs = 95_000; }],
+    ['row.status', (row) => { row.status = 'interrupted'; }],
+  ]) {
+    assert.notEqual(digestOf(mutate(base, change)), baseDigest, `${name} moved the digest`);
+  }
+  const table = (row) => plain(runTableLines([row], { width: 160, ansi: false }).lines.join('\n'));
+  assert.notEqual(table(mutate(base, (row) => { row.status = 'interrupted'; })), table(base), 'row.status is rendered');
+});
