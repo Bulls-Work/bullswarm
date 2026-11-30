@@ -278,8 +278,9 @@ export function renderWorkflowTui(row, options = {}) {
 // repaint. That render surface is exactly the ongoing and waiting rows
 // (runs-view.js runsPage; finished rows come from the history index), so the
 // digest covers every field tableRowModel reads from one of them: goal,
-// project, shortId, steps, cost (attempt usage), minutes (attempt intervals),
-// waiting commands (lifecycle.waitingFor) and status. state.usage is carried
+// project, shortId, steps, cost (attempt usage), minutes (attempt intervals:
+// finishedAt, wallSec, durationMs), waiting commands (lifecycle.waitingFor)
+// and status (row.status, which statusValue prefers, then lifecycle.status). state.usage is carried
 // whole (JSON) so a field spend-facts reads later cannot be forgotten.
 // A NEW FIELD rendered from a catalogue row must be added here in the same
 // change, or it can stay stale until the next digest-moving rebuild.
@@ -290,7 +291,9 @@ function attemptDigestList(list) {
       attempt?.id ?? null,
       attempt?.status ?? null,
       attempt?.startedAt ?? null,
-      attempt?.endedAt ?? attempt?.completedAt ?? null,
+      attempt?.finishedAt ?? attempt?.endedAt ?? attempt?.completedAt ?? null,
+      attempt?.wallSec ?? null,
+      attempt?.durationMs ?? null,
       Number.isFinite(usd) ? usd : null,
       attempt?.usage?.tokenSource ?? null,
     ];
@@ -306,6 +309,7 @@ function catalogRowDigest(row) {
     row?.shortId ?? null,
     row?.ongoing ? 1 : 0,
     row?.legacy ? 1 : 0,
+    row?.status ?? '',
     lifecycle.status ?? '',
     lifecycle.startedAt ?? '',
     [state.goal, intent.goal, intent.description].map((value) => value ?? '').join('\u0000'),
