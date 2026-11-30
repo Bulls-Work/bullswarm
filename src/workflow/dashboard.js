@@ -6,7 +6,7 @@ import { spawnRetentionSweep } from '../lib/retention.js';
 
 import { statSync } from 'node:fs';
 import { readJsonSafe } from '../lib/fsjson.js';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { listRuns, resolveRunId, isLegacyRunDir, legacyRunLine, runStartingFacts, startingRunLine } from './short-id.js';
 import { readEvents } from './events.js';
 import { glyphs } from '../lib/glyphs.js';
@@ -24,7 +24,7 @@ import { readRollups, rollupIndexPath } from './rollup.js';
 import { tokensModel } from './tokens-model.js';
 import { loadState } from '../lib/state.js';
 import { listTasksCached, taskKey } from '../lib/tasks.js';
-import { filterDashboardRows } from './runs-view.js';
+import { filterDashboardRows, isWaitingWorkflow } from './runs-view.js';
 import { workflowPanelModel } from './run-model.js';
 import {
   renderWorkflowOverviewPanel,
@@ -273,6 +273,73 @@ export function renderWorkflowTui(row, options = {}) {
   return renderDashboardPage(dashboardModel(row, options), options).lines.join('\n');
 }
 
+// C1b: the catalogue rebuild swaps its rows every 15 s so ghost rows leave,
+// but only a change in what the Runs page renders from it may force a
+// repaint. That render surface is exactly the ongoing and waiting rows
+// (runs-view.js runsPage; finished rows come from the history index), so the
+// digest covers every field tableRowModel reads from one of them: goal,
+// project, shortId, steps, cost (attempt usage), minutes (attempt intervals),
+// waiting commands (lifecycle.waitingFor) and status. state.usage is carried
+// whole (JSON) so a field spend-facts reads later cannot be forgotten.
+// A NEW FIELD rendered from a catalogue row must be added here in the same
+// change, or it can stay stale until the next digest-moving rebuild.
+function attemptDigestList(list) {
+  return (Array.isArray(list) ? list : []).map((attempt) => {
+    const usd = Number(attempt?.usage?.api?.usd ?? attempt?.usage?.cost?.estimatedUsd);
+    return [
+      attempt?.id ?? null,
+      attempt?.status ?? null,
+      attempt?.startedAt ?? null,
+      attempt?.endedAt ?? attempt?.completedAt ?? null,
+      Number.isFinite(usd) ? usd : null,
+      attempt?.usage?.tokenSource ?? null,
+    ];
+  });
+}
+
+function catalogRowDigest(row) {
+  const state = row?.state ?? {};
+  const lifecycle = state.lifecycle ?? {};
+  const intent = state.intent ?? {};
+  return [
+    row?.runId ?? null,
+    row?.shortId ?? null,
+    row?.ongoing ? 1 : 0,
+    row?.legacy ? 1 : 0,
+    lifecycle.status ?? '',
+    lifecycle.startedAt ?? '',
+    [state.goal, intent.goal, intent.description].map((value) => value ?? '').join('\u0000'),
+    [state.project, intent.project, intent.cwd ? basename(intent.cwd) : '']
+      .map((value) => value ?? '').join('\u0000'),
+    Array.isArray(lifecycle.waitingFor)
+      ? lifecycle.waitingFor.map((node) => `${node?.type ?? ''}:${node?.id ?? ''}`)
+      : null,
+    (state.actions ?? []).map((action) => action?.status ?? '').join(','),
+    state.program?.actions?.length ?? -1,
+    row?.stepsOk ?? null,
+    row?.stepsTotal ?? null,
+    attemptDigestList([
+      ...(state.preflight?.scout?.attempts ?? []),
+      ...(state.planner?.attempts ?? []),
+      ...(state.attempts ?? row?.attempts ?? []),
+    ]),
+    state.usage ?? null,
+  ];
+}
+
+/** The digest of the catalogue rows a repaint depends on, in catalogue order. */
+export function catalogDigest(rows) {
+  return JSON.stringify((Array.isArray(rows) ? rows : [])
+    .filter((row) => row?.ongoing || isWaitingWorkflow(row?.state))
+    .map(catalogRowDigest));
+}
+
+/** Whether a rebuild should bump catalogVersion, and the digest to keep. */
+export function catalogVersionDecision(previousDigest, rows) {
+  const digest = catalogDigest(rows);
+  return { digest, bump: digest !== previousDigest };
+}
+
 export async function runDashboard(bullswarmDir, {
   input = process.stdin, output = process.stdout, refreshMs = 1000,
   spinnerMs = 400, token = null, openSetupTui = null, homeDir = process.env.HOME ?? '',
@@ -338,14 +405,23 @@ export async function runDashboard(bullswarmDir, {
   const activeRowsCache = new Map();
   let activeRuns = activeDashboardRows(bullswarmDir, activeRowsCache);
   let catalog = null;
-  // Bumped on every catalogue assignment — the refresh staleness branch and
-  // both arms of ensureCatalog — so a catalogue rebuild flips the frame
-  // signature even when its rows came out identical. Runs rows waiting at a
+  // Bumped when a catalogue assignment changes what the Runs page renders
+  // (the digest above) and unconditionally by both arms of ensureCatalog, so
+  // a first open or an error recovery still paints. Runs rows waiting at a
   // gate come from the catalogue, so this must be a signature member.
+  //
+  // A 15 s rebuild always swaps the catalogue object — waiting runs also flow
+  // through activeDashboardRows each second (isOngoing is true for
+  // 'waiting'), so their rows are not stranded by a skipped swap, and a
+  // digest miss is bounded by the minute floor because the object is always
+  // swapped. Do not make this version move on every swap: that is the paint
+  // C1b removes. A future page that needs 'repaint on catalogue swap' must
+  // not rely on catalogVersion.
   let catalogVersion = 0;
-  const assignCatalog = (nextCatalog) => {
+  let lastCatalogDigest = null;
+  const assignCatalog = (nextCatalog, bump = true) => {
     catalog = nextCatalog;
-    catalogVersion += 1;
+    if (bump) catalogVersion += 1;
   };
   // Each run directory's row, kept between rebuilds until its files change.
   const catalogCache = new Map();
@@ -673,8 +749,13 @@ export async function runDashboard(bullswarmDir, {
   /** The whole catalogue, parsed once and only for the page that lists it. */
   const ensureCatalog = () => {
     if (catalog) return catalog;
-    try { assignCatalog(catalogRows(bullswarmDir, catalogCache)); catalogAt = Date.now(); catalogSignature = `${activeSignature()}#${rollupFingerprint}`; }
-    catch (err) { message = `display error: ${err.message}`; assignCatalog(activeRuns); }
+    try {
+      const nextCatalog = catalogRows(bullswarmDir, catalogCache);
+      lastCatalogDigest = catalogDigest(nextCatalog);
+      assignCatalog(nextCatalog);
+      catalogAt = Date.now();
+      catalogSignature = activeSignature();
+    } catch (err) { message = `display error: ${err.message}`; assignCatalog(activeRuns); }
     allRows = catalog;
     rows = filterDashboardRows(allRows, dashboardFilter, query);
     const preserved = rows.findIndex((row) => row.runId === selectedRunId);
@@ -955,8 +1036,10 @@ export async function runDashboard(bullswarmDir, {
   };
   // The full catalogue reads every run directory (120–760 ms on a home with
   // 300 runs), far too much for a one-second tick. Rebuild it only when an
-  // active run changed state, the history index changed, or 15 s passed;
-  // the active rows themselves are cheap and stay fresh every tick.
+  // active run changed state or 15 s passed; the active rows themselves are
+  // cheap and stay fresh every tick. The history index is not a trigger: the
+  // catalogue never reads it (catalogRows touches run dirs only), and
+  // finished rows render from model.days.
   const CATALOG_TTL_MS = 15_000;
   let catalogAt = 0;
   let catalogSignature = null;
@@ -967,13 +1050,15 @@ export async function runDashboard(bullswarmDir, {
     try {
       activeRuns = activeDashboardRows(bullswarmDir, activeRowsCache);
       readTaskLedger();
-      const indexBefore = rollupFingerprint;
       readIndex();
       if (catalog) {
-        const signature = `${activeSignature()}#${rollupFingerprint}`;
-        const stale = Date.now() - catalogAt >= CATALOG_TTL_MS || signature !== catalogSignature || rollupFingerprint !== indexBefore;
+        const signature = activeSignature();
+        const stale = Date.now() - catalogAt >= CATALOG_TTL_MS || signature !== catalogSignature;
         if (stale) {
-          assignCatalog(catalogRows(bullswarmDir, catalogCache));
+          const nextCatalog = catalogRows(bullswarmDir, catalogCache);
+          const decision = catalogVersionDecision(lastCatalogDigest, nextCatalog);
+          lastCatalogDigest = decision.digest;
+          assignCatalog(nextCatalog, decision.bump);
           catalogAt = Date.now();
           catalogSignature = signature;
         }

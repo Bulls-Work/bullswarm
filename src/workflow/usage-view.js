@@ -240,7 +240,7 @@ const forecastCache = new Map();
  * and "what still fits" figure on the Budget page renders blank even on a
  * pool whose rate really was measured.
  */
-function attachPacing(pools, bullswarmDir, { nowMs, capturedAt }) {
+function attachPacing(pools, bullswarmDir, { nowMs, capturedAt, state = null }) {
   const list = Array.isArray(pools) ? pools : [];
   if (!list.length || typeof bullswarmDir !== 'string' || !bullswarmDir) return list;
   const cached = forecastCache.get(bullswarmDir);
@@ -253,7 +253,7 @@ function attachPacing(pools, bullswarmDir, { nowMs, capturedAt }) {
   try {
     attachForecast(list, bullswarmDir, {
       now: nowMs,
-      decisionLog: readDecisionLog(bullswarmDir),
+      decisionLog: readDecisionLog(bullswarmDir, state),
     });
   } catch {
     // A forecast is an optimization, never a precondition: the pools are
@@ -300,7 +300,9 @@ export async function loadUsage(bullswarmDir, nowMs = Date.now(), { getReadings 
     medianMinutes: row.record?.medianMinutes ?? null,
   }));
   const capturedAt = capturedAtOf(pools);
-  attachPacing(pools, bullswarmDir, { nowMs, capturedAt });
+  // The state buildPoolsLive already loaded is the one readDecisionLog would
+  // reload; pass it so one arrival parses state.json once.
+  attachPacing(pools, bullswarmDir, { nowMs, capturedAt, state: built.state });
   return { pools, assignments, rungs, capturedAt };
 }
 

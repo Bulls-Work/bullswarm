@@ -1,5 +1,6 @@
 // The retained meter log read as one row per local day (readLicencePerDay):
 // each pool's paced window, its daily reading and the days its window reset.
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { readMeterHistoryDays } from '../meters/registry.js';
 // N1: a missing measurement never becomes a confident zero. Number(null) is
@@ -64,8 +65,74 @@ function poolDayReadings(pool, days) {
   return readings;
 }
 
-/** Read the retained per-pool meter log into one real row per local day. */
+/**
+ * Read the retained per-pool meter log into one real row per local day.
+ *
+ * Memoized (C4c): every output row is keyed by local calendar day, so the
+ * result is correct until the local day changes, a pool's flags, window or
+ * subscription change, a history file grows (mtime/size), or — for period
+ * 'all' — the rollups array identity moves (readIndex swaps it only when the
+ * index moves). On a hit the identical object is returned, which also keeps
+ * model.stats.pools.licencePerDay identity-stable for the aggregate cache.
+ * The returned object is shared: callers must not mutate it.
+ */
+const LICENCE_MEMO_MAX = 32;
+const licenceMemo = new Map();
+const rollupsIds = new WeakMap();
+let nextRollupsId = 1;
+
+function rollupsIdentity(rollups) {
+  if (!rollups || typeof rollups !== 'object') return 0;
+  let id = rollupsIds.get(rollups);
+  if (id == null) { id = nextRollupsId++; rollupsIds.set(rollups, id); }
+  return id;
+}
+
+function licenceMemoKey(bullswarmDir, pools, { period, now, rollups }) {
+  try {
+    const poolDigest = (Array.isArray(pools) ? pools : []).map((pool) => {
+      const name = pool?.name ?? '';
+      let file = 'absent';
+      try {
+        const stat = statSync(join(bullswarmDir, 'meters', 'history', `${name}.jsonl`));
+        file = `${stat.mtimeMs}:${stat.size}`;
+      } catch { /* absent */ }
+      return [
+        name,
+        pool?.enabled === false ? 0 : 1,
+        pool?.pacingWindow ?? '',
+        JSON.stringify(pool?.subscription ?? null),
+        file,
+      ].join('|');
+    }).join('\n');
+    return JSON.stringify([
+      bullswarmDir,
+      localDayKey(now),
+      period,
+      period === 'all' ? rollupsIdentity(rollups) : 0,
+      poolDigest,
+    ]);
+  } catch {
+    // A pool carrying something JSON cannot encode (a BigInt in a
+    // subscription, a cycle) must not turn the memo into a thrower: fall
+    // back to an uncached read.
+    return null;
+  }
+}
+
 export function readLicencePerDay(bullswarmDir, pools, { period = '7d', now = Date.now(), rollups = [] } = {}) {
+  const key = licenceMemoKey(bullswarmDir, pools, { period, now, rollups });
+  if (key == null) return readLicencePerDayUncached(bullswarmDir, pools, { period, now, rollups });
+  const hit = licenceMemo.get(key);
+  if (hit) return hit;
+  const result = readLicencePerDayUncached(bullswarmDir, pools, { period, now, rollups });
+  licenceMemo.set(key, result);
+  while (licenceMemo.size > LICENCE_MEMO_MAX) licenceMemo.delete(licenceMemo.keys().next().value);
+  return result;
+}
+
+/** The unmemoized read; exported so tests can compare and so the memo wraps one reader. */
+export function readLicencePerDayUncached(bullswarmDir, pools, { period = '7d', now = Date.now(), rollups = [] } = {}) {
   const enabled = (Array.isArray(pools) ? pools : []).filter((pool) => pool?.name && pool.enabled !== false);
   const histories = enabled.map((pool) => {
     const days = readMeterHistoryDays(pool.name, { dir: join(bullswarmDir, 'meters') });

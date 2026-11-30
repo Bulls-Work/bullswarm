@@ -121,8 +121,11 @@ function freeTiersFor(connector, state, poolName) {
  * network); this function stays sync so tests can build pools without I/O.
  */
 export function buildPools(bullswarmDir, now = Date.now(), readings = {}, opts = {}) {
-  const state = loadState(bullswarmDir);
-  const connectors = loadConnectors(bullswarmDir, opts);
+  // opts.state and opts.connectors let a caller that already loaded them hand
+  // them in (buildPoolsLive); the defaults keep every other caller identical.
+  // The state is read-only for this call.
+  const state = opts?.state ?? loadState(bullswarmDir);
+  const connectors = opts?.connectors ?? loadConnectors(bullswarmDir, opts);
   const effortTier = opts?.effortTier ?? null;
   const pools = [];
   for (const [name, conn] of Object.entries(connectors)) {
@@ -399,7 +402,10 @@ export async function buildPoolsLive(bullswarmDir, now = Date.now(), {
   force = false, getReadings, onProviderProgress, packaged = false, effortTier = null, only = null,
 } = {}) {
   const state = loadState(bullswarmDir);
-  const connectors = loadConnectors(bullswarmDir, { packaged });
+  // One provider-registry scan for the whole call: the same object feeds the
+  // meter readers (getAllMeterReadings honours opts.providers) and the pool
+  // build, instead of each loading the registry again.
+  const { providers, connectors } = loadPoolProviders(bullswarmDir, { packaged });
   // Poll only the pools whose readings can be used (D6). The loop above
   // already skips disabled pools when it applies readings, so asking for
   // theirs read a credential and called a provider usage endpoint for a
@@ -419,11 +425,12 @@ export async function buildPoolsLive(bullswarmDir, now = Date.now(), {
       // used-USD figure is read against; see readerFor.
       subscriptions: state.strategy?.subscriptions ?? {},
       bullswarmDir,
+      providers,
     })
     : {};
   // Forward the loader options: the pool list this returns must come from the
   // same tiers the polling decision above was made against, or a caller that
   // asked for the packaged tiers would poll them and then get none back.
-  const built = buildPools(bullswarmDir, now, readings, { packaged, effortTier });
+  const built = buildPools(bullswarmDir, now, readings, { packaged, effortTier, connectors, state });
   return wanted ? { ...built, pools: built.pools.filter((p) => wanted.has(p.name)) } : built;
 }
