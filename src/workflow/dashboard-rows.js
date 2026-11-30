@@ -28,7 +28,11 @@ function cappedKernelStderrTail(runDir) {
     }
     if (!kept.length) {
       const raw = Buffer.from(line, 'utf8');
-      kept.push(raw.subarray(Math.max(0, raw.length - KERNEL_STDERR_TAIL_BYTES)).toString('utf8'));
+      let start = Math.max(0, raw.length - KERNEL_STDERR_TAIL_BYTES);
+      // Start on a character boundary: a UTF-8 continuation byte (10xxxxxx)
+      // left at the front would decode to U+FFFD and overrun the cap.
+      while (start < raw.length && (raw[start] & 0xc0) === 0x80) start += 1;
+      kept.push(raw.subarray(start).toString('utf8'));
     }
     break;
   }
