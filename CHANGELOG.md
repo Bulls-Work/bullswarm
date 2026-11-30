@@ -26,6 +26,7 @@
 - In Stats Tokens, an attempt recorded before token sources were labelled has no source and counts as reported.
 - Under `BULLSWARM_EVIDENCE_WRAP` with a slot wait, a check that times out now reports its whole deadline, for example `timed out after 2s (check 1s + slot wait 1s)`, in its why, its log header (`timeout: 2s (check 1s + slot wait 1s)`) and the `--try-checks` line, and `--try-checks` still shows a failed wrapped check's first lines; before, they named only the check's own timeout. `BULLSWARM_EVIDENCE_SLOT_WAIT_SEC` takes a whole number of seconds only (`30s` or `1e3` now give 0 instead of 30 or 1).
 - The dashboard's run list no longer keeps every run's parsed events in memory for as long as it is open: a listed row carries no events and at most 2 KB of its kernel log, and the Run and Step pages still read both whole.
+- An idle dashboard no longer repaints the Runs page on its 15 s catalogue rebuild unless an ongoing or waiting run changed; a usage reload reads the provider registry and state.json once instead of three times; the Budget licence-per-day table is reused until a day, a pool setting or a meter history file changes.
 
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 
