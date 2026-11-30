@@ -578,6 +578,44 @@ test('Cloudflare wording: JSON keys only in JSON, escaped bodies count, prose af
   }
 });
 
+// CLOUDFLARE_LINE_CHARS (4000, src/lib/quota.js) is not exported, so the
+// literal is restated here: a longer line returns before the Cloudflare
+// matcher runs, and every line this check measures must stay under it.
+const CLOUDFLARE_LINE_CAP = 4000;
+// 4x the line may cost at most 8x the CPU: linear matching costs about 4x plus a constant, a quadratic one about 16x.
+const MATCHER_GROWTH_BOUND = 8;
+
+// The per-call CPU cost of each line, the best (minimum) of `reps` paired
+// measurements, so one busy window cannot inflate one size only and the
+// least noise a loaded machine leaves is what remains.
+function matcherCostPerCall(lines, reps = 5, inner = 40) {
+  const best = lines.map(() => Infinity);
+  for (let rep = 0; rep < reps; rep += 1) {
+    lines.forEach((line, i) => {
+      const started = process.cpuUsage();
+      for (let c = 0; c < inner; c += 1) findQuotaFailure({}, line, { now: NOW });
+      const used = process.cpuUsage(started);
+      best[i] = Math.min(best[i], (used.user + used.system) / inner);
+    });
+  }
+  return best;
+}
+
+// `count` and `4 * count` repeats of `unit` must stay under the cap and cost
+// the matcher at most MATCHER_GROWTH_BOUND times apart: that keeps the power
+// to catch super-linear matching without an absolute budget a loaded machine
+// breaks.
+function assertMatcherScalesLinearly(unit, count, tail, label) {
+  const lines = [count, count * 4].map((k) => unit.repeat(k) + tail);
+  for (const line of lines) {
+    assert.ok(line.length < CLOUDFLARE_LINE_CAP, `${label}: ${line.length} chars is not under the matcher's ${CLOUDFLARE_LINE_CAP}-char cap`);
+  }
+  for (const line of lines) findQuotaFailure({}, line, { now: NOW });
+  const [small, big] = matcherCostPerCall(lines);
+  const growth = big / small;
+  assert.ok(growth < MATCHER_GROWTH_BOUND, `${label}: 4x the line cost ${growth.toFixed(2)}x the CPU (${lines[0].length} to ${lines[1].length} chars), above the ${MATCHER_GROWTH_BOUND}x bound only a super-linear matcher crosses`);
+}
+
 // Fifth strict review (28 Nov): a ':' lead only after a log-prefix shape,
 // a '"' lead only in JSON, an "error" key like "message", a period before the
 // closing quote, and no exponential matching time.
@@ -601,10 +639,8 @@ test('Cloudflare wording: log prefixes, not prose ending in an error token; JSON
   ]) {
     assert.equal(findQuotaFailure({}, line, { now: NOW }), null, line);
   }
-  for (const line of [`${'error'.repeat(40)}x ${P}`, `${'a.error'.repeat(40)}! ${P}`, `${'error.'.repeat(60)}x ${P}`, `${'error:'.repeat(60)}x ${P}`, `${'Error. '.repeat(60)}x ${P}`]) {
-    const started = process.hrtime.bigint();
-    findQuotaFailure({}, line, { now: NOW });
-    assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 200, `slow on ${line.slice(0, 30)}`);
+  for (const [unit, count, sep] of [['error', 180, 'x '], ['a.error', 128, '! '], ['error.', 150, 'x '], ['error:', 150, 'x '], ['Error. ', 128, 'x ']]) {
+    assertMatcherScalesLinearly(unit, count, `${sep}${P}`, `slow on ${unit}`);
   }
 });
 
@@ -651,11 +687,8 @@ test('Cloudflare wording: 429 framings, bracket codes and retry clauses count; p
     assert.equal(findQuotaFailure({}, line, { now: NOW })?.limit, 'throttle', line);
   }
   assert.equal(findQuotaFailure({}, `I handled every promise rejection: AiError: ${P}`, { now: NOW }), null);
-  for (const pre of ['error '.repeat(660), '[x] '.repeat(990), 'fatal error '.repeat(330), '2026-11-28T10:00:00Z '.repeat(180)]) {
-    const line = `${pre}!${P}`;
-    const started = process.hrtime.bigint();
-    for (let i = 0; i < 10; i += 1) findQuotaFailure({}, line, { now: NOW });
-    assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 30, `slow on ${pre.slice(0, 20)}`);
+  for (const [unit, count] of [['error ', 165], ['[x] ', 247], ['fatal error ', 82], ['2026-11-28T10:00:00Z ', 45]]) {
+    assertMatcherScalesLinearly(unit, count, `!${P}`, `slow on ${unit}`);
   }
 });
 
