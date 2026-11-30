@@ -11,14 +11,39 @@ import { stateStartedAt } from './dashboard-run-state.js';
 /** A run directory that wrote one of these has finished; the index has it. */
 const FINISHED_MARKERS = Object.freeze(['rollup.json', 'result.json', 'report.json']);
 
+/** The most bytes of a kernel's stderr tail a catalogue row keeps; detail rows keep it whole. */
+const KERNEL_STDERR_TAIL_BYTES = 2 * 1024;
+
+function cappedKernelStderrTail(runDir) {
+  const lines = readKernelStderrTail(runDir);
+  const kept = [];
+  let bytes = 0;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index];
+    const size = Buffer.byteLength(line, 'utf8') + (kept.length ? 1 : 0);
+    if (bytes + size <= KERNEL_STDERR_TAIL_BYTES) {
+      kept.push(line);
+      bytes += size;
+      continue;
+    }
+    if (!kept.length) {
+      const raw = Buffer.from(line, 'utf8');
+      kept.push(raw.subarray(Math.max(0, raw.length - KERNEL_STDERR_TAIL_BYTES)).toString('utf8'));
+    }
+    break;
+  }
+  return kept.reverse();
+}
+
 /**
- * One listed run, enriched with everything the pages read: its events, its
- * liveness, its step counts and the attempts in flight.
+ * One listed run, enriched with everything the pages read: its events (unless
+ * the caller is the catalogue), its liveness, its step counts and the attempts
+ * in flight.
  */
-function enrichRunRow(r) {
+function enrichRunRow(r, { withEvents = true } = {}) {
   // A run whose kernel has not written state.json yet: starting, or stopped
   // before it started. Never a legacy row.
-  if (r.starting) return startingRow(r, r.starting);
+  if (r.starting) return startingRow(r, r.starting, { capTail: !withEvents });
   const state = r.state ?? {};
   // A legacy row is five read-only fields and a marker; its detail pane is
   // one line and it offers nothing to drive. A torn state.json lands here
@@ -47,9 +72,10 @@ function enrichRunRow(r) {
   const liveness = v2RunnerLiveness(state, { runDir: r.runDir });
   return {
     ...r,
-    events: readEvents(r.runDir),
+    events: withEvents ? readEvents(r.runDir) : [],
     liveness,
-    kernelStderrTail: !liveness.alive ? readKernelStderrTail(r.runDir) : [],
+    kernelStderrTail: liveness.alive ? []
+      : withEvents ? readKernelStderrTail(r.runDir) : cappedKernelStderrTail(r.runDir),
     status: state.cancellation?.requested ? 'stopping'
       : liveness.alive ? state.lifecycle.status : 'interrupted',
     phase: stage?.label ?? (state.preflight?.scout?.status === 'running' ? 'Preflight: Scout' : state.planner?.status === 'running' ? 'Workflow Planner' : 'starting'),
@@ -62,13 +88,14 @@ function enrichRunRow(r) {
   };
 }
 
-function startingRow(r, starting) {
+function startingRow(r, starting, { capTail = false } = {}) {
   return {
     ...r,
     legacy: false,
     starting,
     events: [],
-    kernelStderrTail: starting.alive ? [] : readKernelStderrTail(r.runDir),
+    kernelStderrTail: starting.alive ? []
+      : capTail ? cappedKernelStderrTail(r.runDir) : readKernelStderrTail(r.runDir),
     status: starting.alive ? 'starting' : 'interrupted',
     phase: 'starting',
     stepsOk: 0,
@@ -90,7 +117,7 @@ export function dashboardRows(bullswarmDir, { all = false } = {}) {
   return listRuns(bullswarmDir)
     .filter((r) => all || r.ongoing)
     .sort(byNewestStart)
-    .map(enrichRunRow);
+    .map((r) => enrichRunRow(r));
 }
 
 // The files a listed row is built from. A finished run whose files and
@@ -134,6 +161,11 @@ function finishedMarkerMtime(dir) {
  * a finished marker and is not ongoing) keeps its row until one of its files
  * changes; a run without a marker is read every time, because its liveness can
  * change with no file changing.
+ *
+ * A catalogue row carries an empty `events` array and at most 2 KB of the
+ * kernel stderr tail: no list path reads either, and retaining every run's
+ * parsed events.jsonl held them for the life of the dashboard. A page that
+ * needs them reads a fresh detail row, which keeps both whole.
  */
 export function catalogRows(bullswarmDir, cache = new Map()) {
   const runsRoot = join(bullswarmDir, 'workflows');
@@ -172,7 +204,7 @@ export function catalogRows(bullswarmDir, cache = new Map()) {
     }
     const { fingerprint, dirMtime } = rowFingerprint(dir);
     const listed = runEntry(entry.name, dir);
-    const row = enrichRunRow(listed);
+    const row = enrichRunRow(listed, { withEvents: false });
     const settled = !listed.ongoing && !listed.starting
       && FINISHED_MARKERS.some((marker) => existsSync(join(dir, marker)));
     cache.set(entry.name, {
