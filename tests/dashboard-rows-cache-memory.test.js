@@ -221,3 +221,33 @@ test('a stopped-before-start run keeps its whole kernel log on the Run page; onl
     assert.equal(listed.kernelStderrTail.at(-1), 'the last line survives');
   } finally { cleanup(); }
 });
+
+test('a single oversize kernel log line is cut on a character boundary and stays within 2 KB', () => {
+  const { home, cleanup } = tempHome();
+  try {
+    const { runId } = writeRun(home, 0, { status: 'interrupted' });
+    const goalDir = join(home, 'goals', runId);
+    mkdirSync(goalDir, { recursive: true });
+    // 3-byte characters, offset by one ASCII byte so a cut at the last 2048
+    // bytes lands inside a character.
+    writeFileSync(join(goalDir, 'stderr.log'), `a${'€'.repeat(2000)}\n`);
+    const row = catalogRows(home).find((entry) => entry.runId === runId);
+    const kept = row.kernelStderrTail.join('\n');
+    assert.ok(kept.length > 0, 'the tail is still read');
+    assert.ok(Buffer.byteLength(kept, 'utf8') <= 2048, `${Buffer.byteLength(kept, 'utf8')} bytes`);
+    assert.ok(!kept.includes('�'), 'no character is cut in half');
+  } finally { cleanup(); }
+});
+
+test('fresh list rows (dashboardRows) keep every event and the whole kernel log', () => {
+  const { home, cleanup } = tempHome();
+  try {
+    const { runId } = writeRun(home, 0, { status: 'interrupted' });
+    const goalDir = join(home, 'goals', runId);
+    mkdirSync(goalDir, { recursive: true });
+    writeFileSync(join(goalDir, 'stderr.log'), `${'z'.repeat(5000)}\nthe last line survives\n`);
+    const row = dashboardRows(home, { all: true }).find((entry) => entry.runId === runId);
+    assert.equal(row.events.length, 40, 'dashboardRows reads events');
+    assert.deepEqual(row.kernelStderrTail, ['z'.repeat(5000), 'the last line survives']);
+  } finally { cleanup(); }
+});
