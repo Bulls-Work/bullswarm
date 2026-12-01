@@ -151,3 +151,38 @@ test('ledger append caps to newest 500 samples and writes atomically', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('stored snapshots read usedPct through usedPctOf: garbage is no reading', () => {
+  const dir = home();
+  try {
+    const at = (t, usedPct) => ({ at: `2026-09-19T12:0${t}:00Z`, window: 'weekly', usedPct, resetsAt: '2026-09-20T00:00:00Z' });
+    for (const garbage of ['1e2', '0x10', -30, '', true]) {
+      const cost = subscriptionCost({ pool: 'fixture', home: dir, apiUsd: 0.1, start: at(0, 10), end: at(1, garbage),
+        subscription: { monthlyPriceUsd: 30, quotaWindow: 'weekly' } });
+      assert.equal(cost.snapshots.end, null, `end ${JSON.stringify(garbage)}`);
+      assert.equal(cost.deltaPct, null, `delta for ${JSON.stringify(garbage)}`);
+    }
+    const clean = subscriptionCost({ pool: 'fixture', home: dir, apiUsd: 0.1, start: at(0, 10), end: at(1, 15),
+      subscription: { monthlyPriceUsd: 30, quotaWindow: 'weekly' } });
+    assert.equal(clean.deltaPct, 5);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a 5h-only seat is judged through usedPctOf: a garbage weekly is no weekly reading', () => {
+  const dir = home();
+  try {
+    const seat = (five, seven) => ({ snapshot: { five_hour: { utilization: five }, seven_day: { utilization: seven } } });
+    const windowOf = (snap) => subscriptionCost({ pool: 'fixture', home: dir, apiUsd: 0.1, start: snap, end: snap,
+      subscription: { monthlyPriceUsd: 30, quotaWindow: 'weekly' } }).window;
+    assert.equal(windowOf(seat(40, null)), '5h');
+    for (const garbage of ['0x10', '1e2', -30, '', true]) {
+      assert.equal(windowOf(seat(40, garbage)), '5h', `weekly ${JSON.stringify(garbage)}`);
+      assert.equal(windowOf(seat(garbage, null)), 'weekly', `five_hour ${JSON.stringify(garbage)}`);
+    }
+    assert.equal(windowOf(seat(40, 20)), 'weekly');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
