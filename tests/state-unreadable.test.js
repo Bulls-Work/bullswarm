@@ -54,7 +54,7 @@ test('a truncated state.json is kept in one unreadable file and a fresh state is
   assert.ok(stderr.includes(files[0]));
 });
 
-for (const [label, body] of [['an array', '[1,2]'], ['null', 'null'], ['a number', '42']]) {
+for (const [label, body] of [['an array', '[1,2]'], ['null', 'null'], ['a number', '42'], ['a string', '"ab"']]) {
   test(`state.json holding ${label} is treated as unreadable`, (t) => {
     const dir = home(t);
     writeFileSync(join(dir, 'state.json'), body);
@@ -64,7 +64,11 @@ for (const [label, body] of [['an array', '[1,2]'], ['null', 'null'], ['a number
     const files = kept(dir);
     assert.equal(files.length, 1);
     assert.equal(readFileSync(join(dir, files[0]), 'utf8'), body);
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).decisionLog, [{ id: 'new' }]);
+    const fresh = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+    assert.deepEqual(fresh.decisionLog, [{ id: 'new' }]);
+    // The fresh state carries none of the old value: no index keys from an
+    // array or a string spread into it.
+    assert.deepEqual(Object.keys(fresh).filter((key) => /^\d+$/.test(key)), []);
     assert.match(stderr, /state\.json could not be read/);
   });
 }
