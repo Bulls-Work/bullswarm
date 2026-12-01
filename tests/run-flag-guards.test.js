@@ -84,6 +84,16 @@ test('a real pool or provider name prints no warning', (t) => {
   assert.doesNotMatch(provider.stderr, /warning:/);
 });
 
+// review tjfwbi (1 Dec): --heartbeat took Number() of anything, so 0x10, 1e3,
+// +5, ' 5', '1.' and '.5' passed while --timeout refused them.
+test('--heartbeat takes only plain decimal seconds, like --timeout', () => {
+  const ask = (heartbeat) => runStepRequest({ lane: 'analyze', prompt: 'hi', rest: [], heartbeat }, { cwd: '/tmp' });
+  for (const bad of ['0x10', '1e3', '+5', ' 5', '1.', '.5']) {
+    assert.match(ask(bad).error ?? '', /--heartbeat must be a number of seconds from 1 to 604800/, `--heartbeat ${JSON.stringify(bad)}`);
+  }
+  for (const good of ['1', '30', '2.5', '604800']) assert.equal(ask(good).error, undefined, `--heartbeat ${good}`);
+});
+
 test('--heartbeat above 604800 seconds is refused like --timeout', () => {
   const ask = (heartbeat) => runStepRequest({ lane: 'analyze', prompt: 'hi', rest: [], heartbeat }, { cwd: '/tmp' });
   assert.match(ask('3000000').error ?? '', /--heartbeat must be a number of seconds from 1 to 604800/);
