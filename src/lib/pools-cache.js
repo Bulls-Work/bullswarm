@@ -211,7 +211,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * The doc for a `--max-age` caller: `source` is `cache` (young enough),
  * `built` (this caller rebuilt it), or `stale` (another caller is rebuilding;
- * this is the last good result).
+ * this is the last good result). `waitMs` is how long to wait for another
+ * caller's rebuild; it is capped at WAIT_MS (20 s) so an answer always lands
+ * inside the mod's 30 s budget, and a larger value waits 20 s.
  */
 export async function serveCached({
   home, name, maxAgeMs, build, now = Date.now, waitMs = WAIT_MS, waitStepMs = 250,
