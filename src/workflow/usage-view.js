@@ -12,7 +12,7 @@ import { finiteOrNull } from '../lib/num.js';
 import { getAllMeterReadings } from '../meters/registry.js';
 import { previewStepPick } from './pick-preview.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
-import { guessedRefusalWindow } from '../meters/framework.js';
+import { guessedRefusalWindow, usedPctOf } from '../meters/framework.js';
 import { attachForecast } from '../lib/forecast.js';
 import { readDecisionLog } from '../lib/state.js';
 import { asciiGlyphsPreferred } from '../lib/glyphs.js';
@@ -179,7 +179,7 @@ export function poolWindows(pool, nowMs = Date.now()) {
     for (const [key, field] of WINDOW_FIELDS) {
       const raw = snapshot[field];
       if (guessedRefusalWindow(raw)) continue;
-      const usedPct = finiteOrNull(raw?.utilization);
+      const usedPct = usedPctOf(raw?.utilization);
       if (usedPct == null) continue;
       const resetsAt = typeof raw?.resets_at === 'string' ? raw.resets_at : null;
       let elapsedPct = null;

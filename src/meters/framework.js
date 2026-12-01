@@ -514,7 +514,7 @@ export function declaredResetPacing(snapshot, { pacingWindow = null, resetsAt = 
   if (!snapshot || !Number.isFinite(anchorMs)) return null;
   for (const [key, name] of pacingOrder(pacingWindow)) {
     const w = snapshot[key];
-    const used = numberOrNull(w?.utilization);
+    const used = usedPctOf(w?.utilization);
     if (used == null || w?.resets_at) continue;
     const resetsAtMs = rollResetForward(anchorMs, name, nowMs);
     const windowMs = name === 'monthly' ? monthlyWindowMs(resetsAtMs) : WINDOW_MS.weekly;
