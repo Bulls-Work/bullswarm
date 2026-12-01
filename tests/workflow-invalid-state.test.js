@@ -184,8 +184,9 @@ test('the shared runs cache lists a run with an invalid-state marker the same as
 test('a kernel that cannot read state.json at start writes the marker (by kernel)', { skip: process.getuid?.() === 0 }, (t) => {
   const r = brokenRun(t, 'bogus');
   chmodSync(r.file, 0o000);
-  t.after(() => chmodSync(r.file, 0o600));
-  const out = cli(r.home, ['goal', '--resume', RUN_ID, '--json', '--quiet']);
+  let out;
+  try { out = cli(r.home, ['goal', '--resume', RUN_ID, '--json', '--quiet']); }
+  finally { chmodSync(r.file, 0o600); }
   assert.notEqual(out.status, 0, `${out.stdout}${out.stderr}`);
   const markerFile = join(r.runDir, 'state-invalid.json');
   assert.ok(existsSync(markerFile), `no marker: ${out.stdout}${out.stderr}`);

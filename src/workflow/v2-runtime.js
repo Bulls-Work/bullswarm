@@ -149,7 +149,8 @@ async function runV2Kernel({
     try { state = deserializeV2DurableState(readFileSync(statePath(runDir), 'utf8')); }
     catch (error) {
       // Leave the fact where watch, runs show and runs result read it.
-      if (error instanceof V2StateValidationError) writeInvalidStateMarker(runDir, error.message, 'kernel');
+      // An unreadable file (EACCES, EIO) is marked like an invalid one, as invalidStateOf does.
+      if (error instanceof V2StateValidationError || error?.code) writeInvalidStateMarker(runDir, error.message, 'kernel');
       throw error;
     }
     clearInvalidStateMarker(runDir);

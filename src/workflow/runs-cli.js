@@ -179,8 +179,18 @@ function parseRunsFlags(argv) {
 
 /** What plain `workflow runs --json` prints: the ongoing runs, newest first, no filters. */
 export function ongoingRunsDoc() {
-  const ongoing = listRuns(BULLSWARM_DIR()).filter((r) => r.ongoing);
+  const ongoing = markInvalid(listRuns(BULLSWARM_DIR())).filter((r) => r.ongoing || r.invalid);
   return runsDoc(newestFirst(ongoing), { all: false, historical: false, name: null }, {});
+}
+
+// A run with an invalid-state marker is shown as invalid, not ongoing: the
+// CLI list and the shared cache (ongoingRunsDoc) read it the same way.
+function markInvalid(runs) {
+  for (const r of runs) {
+    const invalid = r.legacy ? null : readInvalidStateMarker(r.runDir);
+    if (invalid) { r.invalid = invalid; r.ongoing = false; }
+  }
+  return runs;
 }
 
 function newestFirst(runs) {
@@ -219,11 +229,7 @@ function runsList(opts, { ensureHome } = {}) {
     return err(error.message, 2);
   }
   ensureHome?.();
-  const all = listRuns(BULLSWARM_DIR());
-  for (const r of all) {
-    const invalid = r.legacy ? null : readInvalidStateMarker(r.runDir);
-    if (invalid) { r.invalid = invalid; r.ongoing = false; }
-  }
+  const all = markInvalid(listRuns(BULLSWARM_DIR()));
   let filtered = all;
   if (opts.name) filtered = filtered.filter((r) => (r.legacy ? legacyRunName(r) : r.state?.intent?.goal) === opts.name);
   // Default scope: ongoing only. `--all` includes historical.
