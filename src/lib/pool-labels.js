@@ -9,6 +9,12 @@ export const POOL_LABELS_FILE = 'pool-labels.json';
 
 const cache = new Map();
 
+// A bad pool or label from the caller: the CLI reports it as a usage error.
+// A file write that fails is not one, so it stays a plain Error.
+function badOperand(message) {
+  return Object.assign(new Error(message), { usageError: true });
+}
+
 function normalized(raw) {
   const source = raw?.labels && typeof raw.labels === 'object' && !Array.isArray(raw.labels)
     ? raw.labels : {};
@@ -43,16 +49,16 @@ export function poolLabelEntries(home) {
 
 export function setPoolLabel(home, pool, label, knownPoolIds) {
   const known = new Set(knownPoolIds ?? []);
-  if (!known.has(pool)) throw new Error(`unknown pool "${pool}" — bullswarm pools lists them`);
+  if (!known.has(pool)) throw badOperand(`unknown pool "${pool}" — bullswarm pools lists them`);
   if (typeof label !== 'string' || !label || /\s/.test(label)) {
-    throw new Error('pool label must be non-empty and contain no spaces');
+    throw badOperand('pool label must be non-empty and contain no spaces');
   }
   if (known.has(label) && label !== pool) {
-    throw new Error(`pool label "${label}" is another pool's id`);
+    throw badOperand(`pool label "${label}" is another pool's id`);
   }
   const labels = { ...loadPoolLabels(home) };
   const collision = Object.entries(labels).find(([id, existing]) => id !== pool && existing === label);
-  if (collision) throw new Error(`pool label "${label}" is already used by ${collision[0]}`);
+  if (collision) throw badOperand(`pool label "${label}" is already used by ${collision[0]}`);
   labels[pool] = label;
   writeJsonAtomic(join(home, POOL_LABELS_FILE), { version: 1, labels });
   cache.set(String(home), labels);
@@ -63,7 +69,7 @@ export function clearPoolLabel(home, pool, knownPoolIds) {
   const labels = { ...loadPoolLabels(home) };
   const known = new Set(knownPoolIds ?? []);
   if (!known.has(pool) && !Object.prototype.hasOwnProperty.call(labels, pool)) {
-    throw new Error(`unknown pool "${pool}" — bullswarm pools lists them`);
+    throw badOperand(`unknown pool "${pool}" — bullswarm pools lists them`);
   }
   const removed = labels[pool] ?? null;
   delete labels[pool];

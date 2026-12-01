@@ -188,10 +188,11 @@ function cmdPoolsLabel(opts, { ensureHome } = {}) {
     return 0;
   } catch (error) {
     console.error(`✗ ${error.message}`);
-    // Every pools label error exits 2 (an unknown pool or label included), so
-    // each one reports the usage object.
+    // Every pools label error exits 2, but only a bad argument (a UsageFault,
+    // or an unknown pool or bad label from pool-labels.js) is a usage error;
+    // a failed write is not, so stdout stays empty for it.
     if (error instanceof UsageFault) reportUsageError({ message: error.reason, usage: error.usage });
-    else reportUsageError({ message: error.message, usage: usageLine(['pools', 'label']) });
+    else if (error.usageError === true) reportUsageError({ message: error.message, usage: usageLine(['pools', 'label']) });
     return 2;
   }
 }
