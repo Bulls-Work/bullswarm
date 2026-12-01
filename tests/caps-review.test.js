@@ -324,7 +324,7 @@ test('F1: an owner-less lock is broken after a short grace, not the full stale w
   const dir = home();
   try {
     writeCaps(dir, caps({ lead: { max: 1 } }));
-    plantLock(dir, null, { ageMs: 200 });
+    plantLock(dir, null, { ageMs: 3_000 });
     let sleeps = 0;
     const slot = await acquireCallerSlot({
       bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1,

@@ -44,8 +44,13 @@ export const SLOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 export const DEFAULT_POLL_MS = 5_000;
 /** A slots lock this old is broken, so a crashed holder never blocks callers. */
 const LOCK_STALE_MS = 5_000;
-/** A lock with no readable owner is broken after this grace (mkdir, then the write). */
-const LOCK_OWNER_GRACE_MS = 100;
+/**
+ * A lock with no readable owner is broken after this grace. This version's
+ * locks are born with their owner, so an owner-less lock is a crash or an
+ * older Bullswarm that still makes the lock first and writes its owner after;
+ * 100 ms was too short for that writer on a loaded machine (1 Dec).
+ */
+const LOCK_OWNER_GRACE_MS = 2_000;
 /** How often a contender retries the slots lock; short, because holding is short. */
 const LOCK_WAIT_MS = 5;
 /** A group or caller name: letters, digits, dot, dash, underscore; `default` is reserved. */
@@ -252,19 +257,37 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
   const lockDir = lockDirOf(bullswarmDir);
   try { mkdirSync(slotsDir(bullswarmDir), { recursive: true }); } catch { return null; }
   for (;;) {
-    try {
-      mkdirSync(lockDir);
-      const owner = { pid: process.pid, at: Date.now() };
+    // The lock is born with its owner inside: build it under a private name,
+    // then rename it into place. A rename onto an existing lock fails, so a
+    // contender never writes into a lock it does not hold. Before (1 Dec), a
+    // contender made the lock empty and wrote its owner after; paused past
+    // the owner-less grace in between, it lost the lock to a breaker and its
+    // owner write then landed in the next holder's fresh lock: two holders.
+    // Only when no lock is there: a rename onto an existing EMPTY directory
+    // replaces it, and an empty lock is an older Bullswarm mid-write or a
+    // crash, which the owner-less grace below handles. The check and the
+    // rename leave a microsecond window for an older writer, against the
+    // whole grace before this change.
+    if (!existsSync(lockDir)) {
+      const mine = { pid: process.pid, at: Date.now() };
+      const fresh = `${lockDir}.new.${process.pid}.${randomUUID().slice(0, 8)}`;
       try {
-        // Atomic owner write: a crash mid-write leaves no truncated owner.json
-        // (the owner-less grace below covers a crash before this rename).
-        const ownerTemp = join(lockDir, `.owner.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
-        writeFileSync(ownerTemp, `${JSON.stringify(owner)}\n`);
-        renameSync(ownerTemp, join(lockDir, 'owner.json'));
-      } catch { /* the age check still breaks it */ }
-      return { dir: lockDir, owner };
-    } catch (err) {
-      if (err?.code !== 'EEXIST') return null;
+        mkdirSync(fresh);
+        writeFileSync(join(fresh, 'owner.json'), `${JSON.stringify(mine)}\n`);
+      } catch {
+        try { rmSync(fresh, { recursive: true, force: true }); } catch { /* best effort */ }
+        return null;
+      }
+      try {
+        renameSync(fresh, lockDir);
+        const landed = readLockOwner(lockDir);
+        if (landed && landed.pid === mine.pid && landed.at === mine.at) return { dir: lockDir, owner: mine };
+      } catch (err) {
+        try { rmSync(fresh, { recursive: true, force: true }); } catch { /* best effort */ }
+        // EEXIST / ENOTEMPTY: someone holds the lock. Anything else: the slots
+        // directory refuses the lock, and the caller decides without it.
+        if (err?.code !== 'EEXIST' && err?.code !== 'ENOTEMPTY') return null;
+      }
     }
     const owner = readLockOwner(lockDir);
     let staleBy = null;
@@ -304,12 +327,16 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
         } else {
           try { same = !statSync(moved).isDirectory(); } catch { same = false; }
         }
+        // A remove can race a straggler's write (ENOTEMPTY): a leftover
+        // renamed directory is harmless, a throw here would end the caller.
         if (same) {
-          rmSync(moved, { recursive: true, force: true });
+          try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
         } else {
           // A fresh holder's lock was renamed by mistake: put it back.
           putBack = true;
-          try { renameSync(moved, lockDir); } catch { rmSync(moved, { recursive: true, force: true }); }
+          try { renameSync(moved, lockDir); } catch {
+            try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
+          }
         }
       }
       // A put-back means someone holds the lock, and a failed rename means
@@ -349,7 +376,9 @@ function unlockSlots(lock) {
     try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
     return;
   }
-  try { renameSync(moved, lock.dir); } catch { rmSync(moved, { recursive: true, force: true }); }
+  try { renameSync(moved, lock.dir); } catch {
+    try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
 }
 
 const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });
