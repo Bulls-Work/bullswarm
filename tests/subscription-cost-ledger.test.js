@@ -242,3 +242,25 @@ test('calibration rejects below-resolution and non-observed samples', () => {
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('raw history rows read utilization through usedPctOf: garbage is no reading', () => {
+  const reset = '2026-09-21T12:00:00Z';
+  const row = (at, utilization) => ({ captured_at: at, weekly: { utilization, resets_at: reset } });
+  const attempt = { id: 'a', startedAt: '2026-09-18T06:59:00Z', finishedAt: '2026-09-18T07:04:00Z', api: { usd: 1 } };
+  for (const garbage of ['1e2', '0x5a', -30]) {
+    const result = meterLedgerAttribution({
+      history: [row('2026-09-18T07:00:00Z', 10), row('2026-09-18T07:01:00Z', garbage), row('2026-09-18T07:02:00Z', 20)],
+      attempts: [attempt],
+      attemptId: 'a', startedAt: attempt.startedAt, finishedAt: attempt.finishedAt, apiUsd: 1,
+      window: 'weekly',
+    });
+    assert.equal(result.ledgerRows.length, 0, `garbage ${JSON.stringify(garbage)} became a reading`);
+  }
+  const clean = meterLedgerAttribution({
+    history: [row('2026-09-18T07:00:00Z', 10), row('2026-09-18T07:01:00Z', 15)],
+    attempts: [attempt],
+    attemptId: 'a', startedAt: attempt.startedAt, finishedAt: attempt.finishedAt, apiUsd: 1,
+    window: 'weekly',
+  });
+  assert.equal(clean.deltaPct, 5);
+});
