@@ -41,6 +41,12 @@
 - A review round no longer gives two reviewers the same area. With more non-functional areas than the one slot for them and fewer other areas than the remaining slots, the rotation repeated an area inside a round (measured: 4 areas at 3 per round took 3 rounds to cover, plain rotation needs 2). The slots now split in two groups, each rotating over its own areas; `coverRounds` follows. One non-functional area rotates exactly as before. The `dry-loop-too-short` advice names an `areasPerRound` only when `coverRounds` for it fits the rounds left (the smallest such value above the current one), and none otherwise; before, it used plain rotation and could name a value that still needed too many rounds.
 - herdr showed a Claude pane running bullswarm as idle (#41). Under herdr (`HERDR_PANE_ID` set) the mod's strip now stays within 5 rows, header included, so Claude's spinner stays in the bottom 12 lines herdr reads; the skill tells the model to run `workflow watch` in the foreground with `--timeout` there. The upstream fix is herdr's own Claude integration.
 - A placeholder after `outside:` is not a blocker. A report line `- outside: none` (or `n/a`, `na`, `nothing`, `no`, `-`, `nil`, `null`, `none found`, `no blockers`, `no blocker`; any case, trailing punctuation or markdown emphasis) was read as a blocker, so a failed check skipped its one automatic retry and the failure said a blocker sat outside the worker's reach. `outsideBlockers` now drops only those whole-value placeholders; a named blocker, including one that starts with a placeholder word such as `N/A: the repo is read-only`, still skips the retry.
+- `workflow continue` no longer crashes the kernel on a bad `rounds`: the 1-5
+  limit is checked where the continue is applied, not only in the CLI parser,
+  so a continue intent with a value outside it is refused with a reason and
+  marked handled. Totals across several continues stay uncapped. A refused
+  continue now also wakes `watch --until trouble`, instead of leaving the
+  caller waiting for a wake that never came.
 
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 
