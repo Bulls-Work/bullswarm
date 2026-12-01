@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveRunId, isLegacyRunDir } from './short-id.js';
-import { V2StateValidationError, deserializeV2DurableState } from './v2-state.js';
+import { V2StateValidationError, assertV2Resume, deserializeV2DurableState } from './v2-state.js';
 
 const markerPath = (runDir) => join(runDir, 'state-invalid.json');
 
@@ -23,11 +23,24 @@ function stateStampOf(runDir) {
   } catch { return null; }
 }
 
-/** null when the run's state.json is valid (or absent), else {message, file}. */
+// goal.json parsed, or null when it is absent or not JSON (the resume verbs
+// refuse a goal.json that cannot be read on their own, with its own message).
+function readGoalOf(runDir) {
+  try { return JSON.parse(readFileSync(join(runDir, 'goal.json'), 'utf8')); } catch { return null; }
+}
+
+/** null when the run's state.json is valid and agrees with goal.json (or is absent), else {message, file}. */
 export function invalidStateOf(runDir) {
   const file = join(runDir, 'state.json');
   if (!existsSync(file) || isLegacyRunDir(runDir)) return null;
-  try { deserializeV2DurableState(readFileSync(file, 'utf8')); return null; }
+  try {
+    const state = deserializeV2DurableState(readFileSync(file, 'utf8'));
+    // A valid state.json that disagrees with goal.json cannot be driven either:
+    // the kernel refuses it in assertV2Resume, so the verbs refuse it first.
+    const goal = readGoalOf(runDir);
+    if (goal) assertV2Resume(goal, state);
+    return null;
+  }
   catch (err) {
     // An unreadable file (EACCES, EIO) can no more be driven than an invalid one.
     if (err instanceof V2StateValidationError || err?.code) return { message: err.message, file };
