@@ -229,6 +229,8 @@ Choose how close to watch:
 | Every step | each finished step with its answer, loop rounds, plus every wake-up | `bullswarm workflow watch <shortId>` (or `--next` for one step at a time) |
 | Named steps | only the steps, gates or loops you name | `bullswarm workflow wait <shortId> <id...>` |
 
+Under herdr (a pane manager that reads the screen to tell working from idle), run the watch in the foreground with `--timeout`, so the pane shows as working.
+
 Use the compact summary in the status loop. Read the full envelope with `--json` alone when the run is failed or partial, or before judging evidence.
 
 Watch without waste. Start one `bullswarm workflow watch <shortId> --until
