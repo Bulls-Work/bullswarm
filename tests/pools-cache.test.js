@@ -477,6 +477,19 @@ test('mod: freshPools takes a cache file only while it is young enough', () => {
   assert.equal(freshPools(text, 900_000, 60_000), null);
 });
 
+test('mod: freshPools allows the same 60 s clock skew as the CLI and refuses a cache without a pools array', () => {
+  const text = JSON.stringify({ schema: POOLS_CACHE_SCHEMA, savedAt: 1_000_000, pools: POOLS });
+  // The CLI's readCache takes a savedAt up to 60 s ahead of the reader; so does the mod.
+  assert.equal(freshPools(text, 950_000, 60_000)?.length, 1);
+  assert.equal(freshPools(text, 939_000, 60_000), null);
+  // Like readCache, a doc whose pools is not an array is no cache at all, so
+  // the mod asks the CLI instead of showing no pools.
+  for (const pools of [null, {}, 'grok']) {
+    const bad = JSON.stringify({ schema: POOLS_CACHE_SCHEMA, savedAt: 1_000_000, pools });
+    assert.equal(freshPools(bad, 1_000_000, 60_000), null, JSON.stringify(pools));
+  }
+});
+
 const DAY = 86_400_000;
 
 test('a savedAt 10 days ahead of now is no cache: it is rebuilt', async () => {
