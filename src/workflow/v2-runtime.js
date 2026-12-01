@@ -153,7 +153,12 @@ async function runV2Kernel({
     } catch (error) {
       // Leave the fact where watch, runs show and runs result read it.
       // An unreadable file (EACCES, EIO) is marked like an invalid one, as invalidStateOf does.
-      if (error instanceof V2StateValidationError || error?.code) writeInvalidStateMarker(runDir, error.message, 'kernel');
+      if (error instanceof V2StateValidationError || error?.code) {
+        writeInvalidStateMarker(runDir, error.message, 'kernel');
+        // The kernel never drove this run: leave state.json as it is, so the
+        // marker (stamped with it) stays current for watch, show and result.
+        error.invalidStateMarked = true;
+      }
       throw error;
     }
     clearInvalidStateMarker(runDir);
@@ -1358,6 +1363,7 @@ export async function runV2AutonomousWorkflow(options = {}) {
 function markKernelStopped(runDir, lease, error) {
   try {
     lease.assertOwner();
+    if (error?.invalidStateMarked === true) return;
     if (!existsSync(statePath(runDir))) return;
     const state = deserializeV2DurableState(readFileSync(statePath(runDir), 'utf8'));
     if (V2_TERMINAL_STATUSES.has(state.lifecycle.status) || ['interrupted', 'paused'].includes(state.lifecycle.status)) return;
