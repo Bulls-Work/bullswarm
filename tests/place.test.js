@@ -554,3 +554,10 @@ test('no eligible pick still explains the move numbers for a current login past 
   assert.match(doc.current.moveReason, /nothing better is free/);
   assert.match(doc.current.moveReason, /90% used/);
 });
+
+// cf review bxkd4i (1 Dec): with no pick and nothing excluded (an empty pools
+// cache, or only non-Claude pools) the plain output said nothing before exit 3.
+test('formatPlace names the reason when no Claude login qualifies and none was skipped', () => {
+  const text = formatPlace({ role: 'lead', pick: null, candidates: [], excluded: [] });
+  assert.match(text, /no Claude login qualifies/);
+});
