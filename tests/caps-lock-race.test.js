@@ -204,3 +204,51 @@ test('a lock that vanishes right after this contender made it is retried, not gi
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// cf review bqsuz2 (round 3): a breaker paused between deciding a lock is
+// stale and renaming it can rename a fresh holder's lock aside; when a third
+// contender takes the path before the put-back, the put-back fails and two
+// processes are inside. No rename can be made conditional on which lock it
+// hits, so the holder checks, after marking its slot and before reporting it
+// admitted, that the lock is still the one it took; if not, it takes the mark
+// back and waits like any contender.
+test('a holder whose lock was moved away before its mark committed takes the mark back', async () => {
+  const dir = home();
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const lockDir = join(slotsDir(dir), '.lock');
+    const other = { pid: 424242, at: Date.now() };
+    let lists = 0;
+    const { listSlots } = await import('../src/lib/caps.js');
+    const listSlotsFn = (bullswarmDir, opts) => {
+      lists += 1;
+      const seen = listSlots(bullswarmDir, opts);
+      if (lists === 1) {
+        // The paused breaker renames this holder's live lock aside, and
+        // another contender (alive, pid 424242) takes the path.
+        renameSync(lockDir, `${lockDir}.stale.999.abcdef12`);
+        mkdirSync(lockDir);
+        writeFileSync(join(lockDir, 'owner.json'), `${JSON.stringify(other)}\n`);
+      }
+      return seen;
+    };
+    let sleeps = 0;
+    const result = await acquireCallerSlot({
+      bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1, listSlotsFn,
+      alive: () => true,
+      shouldCancel: () => sleeps > 3,
+      sleep: async () => { sleeps += 1; await tick(); },
+    });
+    assert.equal(result.cancelled, true, 'not admitted while another process holds the lock');
+    const left = existsSync(slotsDir(dir))
+      ? (await import('node:fs')).readdirSync(slotsDir(dir)).filter((n) => n.endsWith('.json'))
+      : [];
+    for (const name of left) {
+      if (name === 'caps.json') continue;
+      const slot = JSON.parse(readFileSync(join(slotsDir(dir), name), 'utf8'));
+      assert.notEqual(slot.admitted, true, `slot ${name} was left admitted`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
