@@ -8,6 +8,12 @@
 // and keep printing nothing on stdout.
 
 let recorded = null;
+let jsonMode = false;
+
+/** Whether this process runs under withJsonUsageErrors with JSON requested. */
+export function jsonModeActive() {
+  return jsonMode;
+}
 
 /**
  * Record a usage error once per process (the first one wins). `message` is the
@@ -44,6 +50,7 @@ export function wantsJson(argv) {
 
 export async function withJsonUsageErrors(argv, run) {
   if (!wantsJson(argv)) return run();
+  jsonMode = true;
   let wrote = false;
   const origWrite = process.stdout.write;
   process.stdout.write = function write(...args) {

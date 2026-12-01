@@ -90,7 +90,7 @@ export async function wfGoal(opts, { ensureHome } = {}) {
   // or the detached child keeps the caller its launch recorded.
   if (!opts.resume && !opts.request) {
     const callerError = applyCallerFlag(opts.caller);
-    if (callerError) { console.error(callerError); return 2; }
+    if (callerError) { console.error(callerError); reportUsageError({ message: String(callerError).replace(/^✗ /, ''), usage: usageLine(['workflow', 'goal']) }); return 2; }
     if (opts['no-wait']) {
       const refusal = noWaitRefusal(BULLSWARM_DIR(), callerIdentity());
       if (refusal) { console.error(refusal); return 1; }

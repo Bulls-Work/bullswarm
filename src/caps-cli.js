@@ -13,6 +13,7 @@ import { realpathSync } from 'node:fs';
 import { parseArgs } from './cli.js';
 import { unknownFlagExit } from './lib/cli-flags.js';
 import { usageLine } from './help.js';
+import { reportUsageError } from './lib/json-usage-error.js';
 import { listAssignments } from './lib/assignments.js';
 import {
   NAME_RE, emptyCaps, readCaps, slotSummary, writeCaps,
@@ -69,13 +70,20 @@ function printView(view) {
   if (view.updatedAt) console.log(`updated ${view.updatedAt}`);
 }
 
+// A caps usage error: the human text on stderr and, under --json, the one
+// usage object on stdout (reportUsageError).
+function capsUsage(text, path) {
+  console.error(text);
+  reportUsageError({ message: text.split('\n')[0].replace(/^✗ /, ''), usage: usageLine(path) });
+  return 2;
+}
+
 export async function cmdCaps(argv, { bullswarmDir, now = Date.now() } = {}) {
   const first = argv[0];
   const sub = first && !first.startsWith('--') ? first : 'show';
   const rest = first && !first.startsWith('--') ? argv.slice(1) : argv;
   if (!SUBS.has(sub)) {
-    console.error(`✗ unknown caps command "${sub}": use show, set, set-pool, set-default or clear`);
-    return 2;
+    return capsUsage(`✗ unknown caps command "${sub}": use show, set, set-pool, set-default or clear`, ['caps']);
   }
   const opts = parseArgs(rest, { lists: ['cwd', 'pane'] });
   const path = sub === 'show' && first !== 'show' ? ['caps'] : ['caps', sub];
@@ -95,15 +103,14 @@ export async function cmdCaps(argv, { bullswarmDir, now = Date.now() } = {}) {
   if (sub === 'set') {
     const max = capValue(b);
     if (!a || !NAME_RE.test(a) || a === 'default' || max == null) {
-      console.error(`✗ a group is letters, digits, . _ - (not default) and n is 0-1000\nusage: ${usageLine(['caps', 'set'])}`);
-      return 2;
+      return capsUsage(`✗ a group is letters, digits, . _ - (not default) and n is 0-1000\nusage: ${usageLine(['caps', 'set'])}`, ['caps', 'set']);
     }
     const cwds = list(opts.cwd);
     const panes = list(opts.pane);
     const badCwd = cwds.find((dir) => typeof dir !== 'string' || !dir.startsWith('/'));
-    if (badCwd !== undefined) { console.error(`✗ --cwd takes an absolute directory (got "${badCwd}")`); return 2; }
+    if (badCwd !== undefined) return capsUsage(`✗ --cwd takes an absolute directory (got "${badCwd}")`, ['caps', 'set']);
     const badPane = panes.find((pane) => typeof pane !== 'string' || !PANE_RE.test(pane));
-    if (badPane !== undefined) { console.error(`✗ --pane takes a herdr pane id like w6:p1 (got "${badPane}")`); return 2; }
+    if (badPane !== undefined) return capsUsage(`✗ --pane takes a herdr pane id like w6:p1 (got "${badPane}")`, ['caps', 'set']);
     // Launch directories are recorded resolved (/tmp is /private/tmp on macOS).
     const resolved = cwds.map((dir) => { try { return realpathSync(dir); } catch { return dir; } });
     const before = caps.callers[a];
@@ -116,13 +123,13 @@ export async function cmdCaps(argv, { bullswarmDir, now = Date.now() } = {}) {
     said = `caller ${a}: max ${max}${before ? ` (was ${before.max})` : ''}`;
   } else if (sub === 'set-pool') {
     const max = capValue(b);
-    if (!a || max == null) { console.error(`✗ n is 0-1000\nusage: ${usageLine(['caps', 'set-pool'])}`); return 2; }
+    if (!a || max == null) return capsUsage(`✗ n is 0-1000\nusage: ${usageLine(['caps', 'set-pool'])}`, ['caps', 'set-pool']);
     const before = caps.pools[a];
     caps.pools[a] = max;
     said = `pool ${a}: max ${max}${before != null ? ` (was ${before})` : ''}`;
   } else if (sub === 'set-default') {
     const max = a === 'off' ? null : capValue(a);
-    if (a !== 'off' && max == null) { console.error(`✗ give a number 0-1000 or off\nusage: ${usageLine(['caps', 'set-default'])}`); return 2; }
+    if (a !== 'off' && max == null) return capsUsage(`✗ give a number 0-1000 or off\nusage: ${usageLine(['caps', 'set-default'])}`, ['caps', 'set-default']);
     caps.default = max;
     said = max == null ? 'default cap off: callers no group matches are uncapped' : `default: max ${max} per caller no group matches`;
   } else {
@@ -132,7 +139,10 @@ export async function cmdCaps(argv, { bullswarmDir, now = Date.now() } = {}) {
       delete caps.pools[poolName];
       said = `pool ${poolName}: cap removed`;
     } else {
-      if (!a || !caps.callers[a]) { console.error(a ? `✗ caller group ${a} has no cap` : `✗ name a group or --pool\nusage: ${usageLine(['caps', 'clear'])}`); return a ? 1 : 2; }
+      if (!a || !caps.callers[a]) {
+        if (a) { console.error(`✗ caller group ${a} has no cap`); return 1; }
+        return capsUsage(`✗ name a group or --pool\nusage: ${usageLine(['caps', 'clear'])}`, ['caps', 'clear']);
+      }
       delete caps.callers[a];
       said = `caller ${a}: cap removed`;
     }

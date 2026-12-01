@@ -482,7 +482,7 @@ export async function cmdRun(opts, dependencies = {}) {
     return 2;
   }
   const callerError = applyCallerFlag(opts.caller);
-  if (callerError) { console.error(callerError); return 2; }
+  if (callerError) { console.error(callerError); reportUsageError({ message: String(callerError).replace(/^✗ /, ''), usage: usageLine(['run']) }); return 2; }
   dependencies.ensureHome?.();
   if (request.noCaller) console.error(NO_CALLER_NOTICE);
   const home = getBullswarmDir();

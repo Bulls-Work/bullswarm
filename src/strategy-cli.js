@@ -1623,6 +1623,13 @@ export async function cmdStrategy(args, {
     console.error(`✗ ${err.message}`);
     if (err instanceof UsageFault) reportUsageError({ message: err.reason, usage: err.usage });
     const usage = /^(usage:|missing |assignment needs |--apply changes|(?:strategy )?(?:apply|auto off|configure|set-provider|set-model|reset-tier|set-reasoning|reset-reasoning|set-free|hold|unhold|set-reserve|set-lanes) changes|--until must be|--window must be|free models must be|--tiers? must be|--level must be|--reasoning must be|--quota-window must be|--resets-at must be|reasoning(?:\.|\s)|refresh-hours must be|.* must be a non-negative number|.* needs --pool|unknown phase|unknown command|unknown pool|unknown lane|unknown tier|unknown model)/i.test(err.message);
+    // Main decides exit 2 from the message (the pattern above); a usage error
+    // thrown without UsageFault reports under that same rule (first report wins).
+    if (usage && !(err instanceof UsageFault)) {
+      let line = null;
+      try { line = usageLine(['strategy', sub]); } catch { line = usageLine(['strategy']); }
+      reportUsageError({ message: err.message.replace(/^usage: /, ''), usage: line });
+    }
     return usage ? 2 : 1;
   }
 }
