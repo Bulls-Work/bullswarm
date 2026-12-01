@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -165,4 +165,31 @@ test('an unreadable state.json is refused like an invalid one, never thrown', { 
     assert.doesNotThrow(() => { result = invalidStateOf(runDir); });
     assert.match(result?.message ?? '', /EACCES|permission/i);
   } finally { chmodSync(file, 0o600); rmSync(runDir, { recursive: true, force: true }); }
+});
+
+test('the shared runs cache lists a run with an invalid-state marker the same as the CLI list', (t) => {
+  const r = brokenRun(t, 'bogus');
+  assert.equal(cli(r.home, ['steer', r.token, '--message', 'hi']).status, 1);
+  assert.ok(existsSync(join(r.runDir, 'state-invalid.json')), 'marker written');
+  // No cache yet: --max-age rebuilds it from ongoingRunsDoc (what the mods read).
+  const cached = cli(r.home, ['runs', '--json', '--max-age', '60']);
+  assert.equal(cached.status, 0, cached.stderr);
+  const run = JSON.parse(cached.stdout).runs.find((x) => x.runId === RUN_ID);
+  assert.ok(run, `run missing from the cached list: ${cached.stdout}`);
+  assert.equal(run.status, 'invalid state');
+  const plain = JSON.parse(cli(r.home, ['runs', '--json']).stdout).runs.find((x) => x.runId === RUN_ID);
+  assert.deepEqual(run, plain);
+});
+
+test('a kernel that cannot read state.json at start writes the marker (by kernel)', { skip: process.getuid?.() === 0 }, (t) => {
+  const r = brokenRun(t, 'bogus');
+  chmodSync(r.file, 0o000);
+  t.after(() => chmodSync(r.file, 0o600));
+  const out = cli(r.home, ['goal', '--resume', RUN_ID, '--json', '--quiet']);
+  assert.notEqual(out.status, 0, `${out.stdout}${out.stderr}`);
+  const markerFile = join(r.runDir, 'state-invalid.json');
+  assert.ok(existsSync(markerFile), `no marker: ${out.stdout}${out.stderr}`);
+  const marker = JSON.parse(readFileSync(markerFile, 'utf8'));
+  assert.equal(marker.by, 'kernel');
+  assert.match(marker.message, /EACCES|permission/i);
 });
