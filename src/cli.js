@@ -188,7 +188,10 @@ function cmdPoolsLabel(opts, { ensureHome } = {}) {
     return 0;
   } catch (error) {
     console.error(`✗ ${error.message}`);
+    // Every pools label error exits 2 (an unknown pool or label included), so
+    // each one reports the usage object.
     if (error instanceof UsageFault) reportUsageError({ message: error.reason, usage: error.usage });
+    else reportUsageError({ message: error.message, usage: usageLine(['pools', 'label']) });
     return 2;
   }
 }

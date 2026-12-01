@@ -65,6 +65,13 @@ function fail(message, exitCode = 2) {
   return Object.assign(new Error(message), { exitCode });
 }
 
+// A usage error found below the parser (an unknown pool, provider or
+// template, or a bad name; a missing path is an input error and stays fail()): the same exit 2 and text as fail(), and the catch
+// reports it under --json. Refusals stay fail().
+function badOperand(message) {
+  return Object.assign(new Error(message), { exitCode: 2, usageError: true });
+}
+
 function usage(sub, what) {
   const synopsis = usageLine(['provider', sub]);
   return Object.assign(new UsageFault(what, synopsis, `${what}: ${synopsis}`), { exitCode: 2 });
@@ -139,7 +146,7 @@ function enableProvider(bullswarmDir, name, loaderOpts) {
     const known = isDir(dirs.contrib)
       ? readdirSync(dirs.contrib).filter((n) => !n.startsWith('_') && !n.startsWith('.') && isProviderDir(join(dirs.contrib, n)))
       : [];
-    throw fail(`no contrib provider named "${name}" (known: ${known.length ? known.join(', ') : 'none'})`);
+    throw badOperand(`no contrib provider named "${name}" (known: ${known.length ? known.join(', ') : 'none'})`);
   }
   // Load every contrib module so the contrib provider's exported name is known
   // too: a local provider claiming either spelling would shadow its pools.
@@ -708,7 +715,7 @@ function providerSkeleton(name, from) {
 
 function scaffoldProvider(bullswarmDir, name, { from = null, dir = null } = {}, loaderOpts = {}) {
   if (!SCAFFOLD_NAME.test(name)) {
-    throw fail(`provider name "${name}" must be lowercase letters, digits, and dashes`);
+    throw badOperand(`provider name "${name}" must be lowercase letters, digits, and dashes`);
   }
   const target = dir ? resolve(dir) : join(bullswarmDir, 'providers', name);
   if (existsSync(target) && (!isDir(target) || readdirSync(target).length > 0)) {
@@ -719,7 +726,7 @@ function scaffoldProvider(bullswarmDir, name, { from = null, dir = null } = {}, 
   if (from) {
     const templates = loadTemplates(providerDirs(bullswarmDir, loaderOpts));
     if (!templates[from]) {
-      throw fail(`no shipped template "${from}" (known: ${Object.keys(templates).join(', ') || 'none'})`);
+      throw badOperand(`no shipped template "${from}" (known: ${Object.keys(templates).join(', ') || 'none'})`);
     }
     connector = { ...structuredClone(templates[from]), name };
     if (connector.meter?.type === 'reader') {
@@ -763,7 +770,7 @@ export async function probePool(bullswarmDir, poolName, { loaderOpts = {}, timeo
       : owner?.skipped?.find((s) => s.pool === poolName)?.message
         ? ` (skipped: ${owner.skipped.find((s) => s.pool === poolName).message})`
         : '';
-    throw fail(`unknown pool "${poolName}"${why}; known pools: ${Object.keys(connectors).join(', ') || 'none'}`);
+    throw badOperand(`unknown pool "${poolName}"${why}; known pools: ${Object.keys(connectors).join(', ') || 'none'}`);
   }
   const entry = providerFor(providers, poolName);
   const redact = redactor(connector);
@@ -919,6 +926,7 @@ export async function cmdProvider(args, {
   } catch (err) {
     error(`✗ ${err.message}`);
     if (err instanceof UsageFault) reportUsageError({ message: err.reason, usage: err.usage });
+    else if (err?.usageError === true) reportUsageError({ message: err.message, usage: usageLine(['provider', sub]) });
     return err.exitCode ?? 1;
   }
 }

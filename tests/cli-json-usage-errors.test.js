@@ -191,7 +191,6 @@ const GUARD = [
   ['pools', 'label', 'no-such-pool', 'x', '--json'],
   ['pools', 'label', 'no-such-pool', '--clear', '--json'],
   ['provider', 'probe', 'no-such-pool', '--json'],
-  ['provider', 'validate', 'no-such-provider-dir', '--json'],
   ['place', '--json'],
   ['place', '--role', 'bogus', '--json'],
   ['place', '--role', 'lead', 'extra', '--json'],
