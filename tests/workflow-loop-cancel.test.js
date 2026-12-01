@@ -67,6 +67,7 @@ function fakeDispatch(script = () => ({}), { seen = [] } = {}) {
           turns.set(options.action.id, turn);
           const plan = script(options.action.id, turn, task) ?? {};
           if (plan.sleepMs) await new Promise((done) => setTimeout(done, plan.sleepMs));
+          if (plan.holdUntil) await plan.holdUntil;
           for (const [path, body] of Object.entries(plan.write ?? {})) writeFileSync(join(targetDir, path), body);
           writeFileSync(files.taskFile, task);
           const named = /to this file: (\S+)/.exec(task)?.[1] ?? null;
@@ -116,8 +117,12 @@ test('a run cancelled in round 2 saves its loop as before, shows it cancelled, a
   const f = fixture(t);
   const seen = [];
   let checks = 0;
-  const running = launch(f, loopProgram(), fakeDispatch((id) => {
-    if (id !== 'check') return { sleepMs: 50 };
+  // Round 2's fix is held until the cancellation is written, so the trigger
+  // below cannot miss its running window however loaded the machine is.
+  let release;
+  const held = new Promise((done) => { release = done; });
+  const running = launch(f, loopProgram(), fakeDispatch((id, turn) => {
+    if (id !== 'check') return turn >= 2 ? { holdUntil: held } : {};
     checks += 1;
     return { answer: { passed: false }, sleepMs: 150 };
   }, { seen }));
@@ -133,6 +138,7 @@ test('a run cancelled in round 2 saves its loop as before, shows it cancelled, a
     } catch { /* not written yet */ }
   }
   writeFileSync(join(runDir, 'cancellation.json'), JSON.stringify({ requested: true, requestedAt: new Date().toISOString(), reason: 'acme stop' }));
+  release();
   const run = await running;
   const state = readState(run);
   assert.equal(state.lifecycle.status, 'cancelled');
