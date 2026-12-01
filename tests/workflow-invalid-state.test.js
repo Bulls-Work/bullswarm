@@ -223,3 +223,31 @@ test('a kernel resumed on a run whose goal.json describes another goal writes th
   assert.match(`${result.stdout}${result.stderr}`, /has invalid saved state: .*does not match goal document/);
   assert.equal(JSON.parse(readFileSync(r.file, 'utf8')).lifecycle.status, 'running', 'state.json is not rewritten');
 });
+
+// A verb that would start or signal a kernel checks goal.json agreement too:
+// it refuses a mismatched run (exit 1, naming it) and keeps the marker, so
+// the run never looks alive again while the two files disagree.
+test('resume, steer, cancel, continue and add refuse a run whose goal.json describes another goal, and keep the marker', (t) => {
+  const r = brokenRun(t, 'bogus');
+  const good = JSON.parse(readFileSync(r.file, 'utf8'));
+  good.lifecycle.status = 'running';
+  writeFileSync(r.file, JSON.stringify(good));
+  const other = createV2GoalDocument({
+    goal: 'Another goal', cwd: join(r.home, 'repo'), requirements: [{ id: 'requirement-1', text: 'It is loud' }], settings: { scout: false },
+  });
+  writeFileSync(join(r.runDir, 'goal.json'), JSON.stringify(other));
+  writeFileSync(join(r.home, 'part.json'), JSON.stringify({ steps: [{ id: 'more', prompt: 'More.' }] }));
+  const verbs = [
+    ['resume', SHORT], ['steer', SHORT, '--message', 'hi'], ['cancel', SHORT], ['continue', SHORT, 'review'],
+    ['add', SHORT, '--steps', join(r.home, 'part.json'), '--wait', '0'],
+  ];
+  for (const args of verbs) {
+    const out = cli(r.home, args);
+    assert.equal(out.status, 1, `${args.join(' ')}: ${out.stdout}${out.stderr}`);
+    assert.match(out.stderr, /has invalid saved state: .*does not match goal document/, `${args.join(' ')}: ${out.stderr}`);
+  }
+  untouched(r);
+  const shown = cli(r.home, ['runs', 'show', SHORT]);
+  assert.match(shown.stdout, /invalid state/, shown.stdout);
+});
+
