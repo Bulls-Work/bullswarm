@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -124,6 +124,21 @@ for (const c of INPUT_ERRORS) {
     assert.match(r.err, c.text);
   });
 }
+
+test('json: a pools label I/O failure is not a usage error (stdout stays empty)', () => {
+  const home = mkdtempSync(join(tmpdir(), 'bs-json-usage-ro-'));
+  chmodSync(home, 0o555);
+  try {
+    const env = { ...process.env, BULLSWARM_HOME: home };
+    const r = spawnSync(process.execPath, [BIN, 'pools', 'label', 'claude-code', 'x', '--json'], { env, encoding: 'utf8', timeout: 30000 });
+    assert.equal(r.status, 2, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /EACCES|EPERM/);
+  } finally {
+    chmodSync(home, 0o755);
+    rmSync(home, { recursive: true, force: true });
+  }
+});
 
 // The guard: one representative usage error per command family and per
 // producer, each with --json. Every one must leave exactly one
