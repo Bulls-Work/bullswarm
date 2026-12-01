@@ -119,7 +119,7 @@ function spyFs() {
 const home = () => realpathSync(mkdtempSync(join(tmpdir(), 'bs-dact-')));
 const ids = (rows) => rows.map((row) => row.runId);
 
-test('a finished run costs exactly one statSync per later call while its directory is unchanged', () => {
+test('an unchanged finished run costs no fs call per later call under the scan gate', () => {
   const dir = home();
   try {
     const finished = seedRun(dir, 'wf-cach10-000001');
@@ -128,32 +128,44 @@ test('a finished run costs exactly one statSync per later call while its directo
     const first = activeDashboardRows(dir, cache);
     assert.deepEqual(ids(first), [live.name], 'only the running run is active');
 
+    // F1 (design C3): while the workflows/ mtime and the reopen marker are
+    // unchanged, the idle call does not even readdir the workflows directory,
+    // so the finished run's directory is not statted at all — not one stat as
+    // under C2. A reopen the marker misses, and any change that moves no
+    // parent mtime, is bounded by the 60 s backstop.
     const spy = spyFs();
     let second;
     try { second = activeDashboardRows(dir, cache); } finally { spy.restore(); }
     assert.deepEqual(ids(second), [live.name], 'the finished run stays out and the live one stays in');
     const calls = spy.on(finished.dir);
-    assert.equal(calls.length, 1, `the finished run's directory must cost exactly one fs call, saw ${calls.length}: ${calls.map((call) => `${call.name} ${call.path.slice(finished.dir.length) || '.'}`).join(', ')}`);
-    assert.equal(calls[0].name, 'statSync', 'the one call is the directory stat');
-    assert.equal(calls[0].path, finished.dir, 'it stats the run directory itself');
+    assert.equal(calls.length, 0, `the finished run's directory must cost no fs call, saw ${calls.length}: ${calls.map((call) => `${call.name} ${call.path.slice(finished.dir.length) || '.'}`).join(', ')}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a finished run reopened by the run-control renames reappears on the next call', () => {
+test('a finished run reopened by the run-control renames reappears once the 60 s backstop elapses', () => {
   const dir = home();
   try {
     const run = seedRun(dir, 'wf-cach20-000001');
     const cache = new Map();
-    assert.deepEqual(activeDashboardRows(dir, cache), [], 'a finished run is not in the running block');
+    let clock = Date.parse('2026-11-30T00:00:00.000Z');
+    const now = () => clock;
+    assert.deepEqual(activeDashboardRows(dir, cache, { now }), [], 'a finished run is not in the running block');
     assert.ok(cache.get(run.name)?.finished, 'its directory is memoised as finished');
 
+    // The reopen below moves only the run directory (the marker is not
+    // written because reopenRollup is bypassed): the workflows/ parent mtime
+    // and the marker are unchanged, so the gate serves the last pass until
+    // the backstop. That is the documented bound for a missed marker.
     reopenRun(run);
 
-    const rows = activeDashboardRows(dir, cache);
-    assert.deepEqual(ids(rows), [run.name], 'the reopened run is back on the next call');
+    clock += 59_999;
+    assert.deepEqual(ids(activeDashboardRows(dir, cache, { now })), [], 'still gated one millisecond before the backstop');
+    clock += 1;
+    const rows = activeDashboardRows(dir, cache, { now });
+    assert.deepEqual(ids(rows), [run.name], 'the backstop full pass re-admits the reopened run');
     assert.equal(rows[0].status, 'running');
     assert.equal(cache.get(run.name), undefined, 'the finished memo is gone once the marker is');
-    assert.deepEqual(ids(activeDashboardRows(dir, cache)), [run.name], 'and it stays in on later calls');
+    assert.deepEqual(ids(activeDashboardRows(dir, cache, { now })), [run.name], 'and it stays in on later calls');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -163,16 +175,22 @@ test('the same reopen without result.json or rollup.json reappears on the next c
     // No markers at all: nothing is renamed aside, so the state.json
     // temp+rename inside the run directory is the only thing that moves its
     // mtime — the safety net a future in-place state writer would lose.
+    // A directory without a finished marker is never memoised, so the scan
+    // gate must keep probing it every call: that live probe is what sees the
+    // reopen without waiting for the backstop.
     const run = seedRun(dir, 'wf-cach30-000001', { markers: [] });
     const cache = new Map();
+    let clock = Date.parse('2026-11-30T00:00:00.000Z');
+    const now = () => clock;
     const before = fs.statSync(run.dir).mtimeMs;
-    assert.deepEqual(activeDashboardRows(dir, cache), [], 'a terminal run without markers is not ongoing');
+    assert.deepEqual(activeDashboardRows(dir, cache, { now }), [], 'a terminal run without markers is not ongoing');
 
     reopenRun(run);
     assert.notEqual(fs.statSync(run.dir).mtimeMs, before, 'the state write moved the directory mtime');
 
-    const rows = activeDashboardRows(dir, cache);
-    assert.deepEqual(ids(rows), [run.name], 'the reopened run reappears on the next call');
+    clock += 1;
+    const rows = activeDashboardRows(dir, cache, { now });
+    assert.deepEqual(ids(rows), [run.name], 'the per-call live probe re-admits the reopened run');
     assert.equal(rows[0].status, 'running');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
