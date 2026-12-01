@@ -150,3 +150,12 @@ test('two unreadable files moved aside in the same millisecond are both kept', (
   assert.deepEqual(contents, ['AAA', 'BBB']);
   assert.equal(kept(dir).filter((name) => stderr.includes(`kept it as ${name} and`)).length, 1);
 });
+
+test('a mutator that writes nothing leaves an unreadable state.json where it is, and says nothing', (t) => {
+  const dir = home(t);
+  writeFileSync(join(dir, 'state.json'), '{"bad');
+  const err = captureStderr(() => updateState(dir, () => false));
+  assert.equal(readFileSync(join(dir, 'state.json'), 'utf8'), '{"bad');
+  assert.deepEqual(kept(dir), []);
+  assert.doesNotMatch(err, /started a fresh state/);
+});
