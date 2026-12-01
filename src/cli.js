@@ -830,7 +830,7 @@ export async function main(argv) {
     return cmdHome(tail, { bullswarmDir: getBullswarmDir() });
   }
   const KNOWN_VERBS = new Set([
-    undefined, 'setup', 'run', 'health', 'pools', 'assignments',
+    undefined, 'setup', 'run', 'health', 'pools', 'place', 'assignments',
     'doctor', 'workflow', 'runs', 'strategy', 'integrate', 'provider',
   ]);
   if (!KNOWN_VERBS.has(verb)) {
