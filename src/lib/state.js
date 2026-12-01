@@ -740,7 +740,10 @@ function readState(bullswarmDir, { skipMigration = false } = {}) {
   if (!skipMigration && homeMigrationNeeded(bullswarmDir)) migratePoolNameHome(bullswarmDir);
   if (!existsSync(p)) return { state: tagLiveDecisionLog(structuredClone(DEFAULT_STATE), bullswarmDir), badLog: undefined };
   try {
-    const raw = JSON.parse(readFileSync(p, 'utf8'));
+    const parsed = JSON.parse(readFileSync(p, 'utf8'));
+    // Only an object's fields carry over: an array or a string would spread
+    // index keys into the state (the file itself is set aside before a write).
+    const raw = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
     const state = {
       ...structuredClone(DEFAULT_STATE),
       ...raw,
