@@ -194,3 +194,24 @@ test('a kernel that cannot read state.json at start writes the marker (by kernel
   assert.equal(marker.by, 'kernel');
   assert.match(marker.message, /EACCES|permission/i);
 });
+
+// state.json and goal.json are each valid, but goal.json now describes
+// another goal: the CLI accepts it, the kernel refuses to resume, and must
+// leave the same marker so watch, show and result say why.
+test('a kernel resumed on a run whose goal.json describes another goal writes the marker (by kernel)', (t) => {
+  const r = brokenRun(t, 'bogus');
+  const good = JSON.parse(readFileSync(r.file, 'utf8'));
+  good.lifecycle.status = 'running';
+  writeFileSync(r.file, JSON.stringify(good));
+  const other = createV2GoalDocument({
+    goal: 'Another goal', cwd: join(r.home, 'repo'), requirements: [{ id: 'requirement-1', text: 'It is loud' }], settings: { scout: false },
+  });
+  writeFileSync(join(r.runDir, 'goal.json'), JSON.stringify(other));
+  const out = cli(r.home, ['goal', '--resume', RUN_ID, '--json', '--quiet']);
+  assert.notEqual(out.status, 0, `${out.stdout}${out.stderr}`);
+  const markerFile = join(r.runDir, 'state-invalid.json');
+  assert.ok(existsSync(markerFile), `no marker: ${out.stdout}${out.stderr}`);
+  const marker = JSON.parse(readFileSync(markerFile, 'utf8'));
+  assert.equal(marker.by, 'kernel');
+  assert.match(marker.message, /does not match goal document/);
+});
