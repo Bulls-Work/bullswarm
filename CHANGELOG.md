@@ -62,6 +62,14 @@
 - A cancelled run no longer shows its loop or gate as still going. The Run timeline row and the `workflow wait` line read `loop <id> · cancelled with the run in round N of M` with the stopped mark, and no continue command, for a gate or loop the run left pending or waiting. This is display only: `state.json` and `result.json` of a cancelled run are written exactly as before (the node stays pending or waiting, the result's loop outcome stays `pending` or `out-of-rounds`), so an older Bullswarm sharing the same home reads them unchanged, and resume and add behave as before. JSON views keep their values; `docs/reference/result.md` is unchanged.
 - `BULLSWARM_CLAUDE_CACHE_5M=analyze|all` (default `off`) makes Claude Code workers write their prompt cache at the 5-minute price by setting the undocumented `FORCE_PROMPT_CACHING_5M=1`; the attempt's start event records it as `claudeCache5m`. See docs/guide/cost.md for the trade-off.
 - A run's live pool refresh stays inside the run's own pool set. A refreshed list keeps only the pools the run started with, with their fresh readings; a pool that appears mid-run is not added. Before, the refresh rebuilt the machine-wide list, so a run given a fake pool and a temp home still dispatched to a real login. An empty starting list still gets the live set.
+- A dry loop's reviewers are told, from round 2 on, which files the fix before
+  their review changed: `Round N-1's fix changed these files: a, b, c.` (the
+  union of the fixers' latest attempts' `changedFiles`, at most 30 sorted
+  paths, then `(and N more)`), or `Round N-1's fix recorded no changed file.`
+  when a fixer succeeded and recorded none. No line when the fix was skipped
+  or failed. A reviewer blind to the fixer gets it too: it is a fact about the
+  tree, not the fixer's account. Reviewers no longer rediscover the changed
+  files themselves.
 
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 
