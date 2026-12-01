@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DAYS_PER_MONTH, planPriceFor, priceFor } from './prices.js';
 import { meterHistoryIntervals } from '../meters/registry.js';
+import { usedPctOf } from '../meters/framework.js';
 
 export const CALIBRATION_SCHEMA = 'bullswarm.calibration.v1';
 export const MIN_CALIBRATION_SAMPLES = 3;
@@ -373,7 +374,7 @@ function intervalRowsFromHistory(history, window) {
     const value = entry?.[window === '5h' ? 'five_hour' : window === 'weekly' ? 'weekly' : 'monthly']
       ?? entry?.[window === 'weekly' ? 'seven_day' : window];
     if (!value || typeof value !== 'object') return null;
-    const usedPct = finite(value.usedPct ?? value.used_pct ?? value.utilization);
+    const usedPct = usedPctOf(value.usedPct ?? value.used_pct ?? value.utilization);
     return usedPct == null ? null : {
       usedPct,
       resetsAt: value.resetsAt ?? value.resets_at ?? null,

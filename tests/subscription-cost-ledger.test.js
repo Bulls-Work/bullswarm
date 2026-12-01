@@ -254,7 +254,7 @@ test('raw history rows read utilization through usedPctOf: garbage is no reading
       attemptId: 'a', startedAt: attempt.startedAt, finishedAt: attempt.finishedAt, apiUsd: 1,
       window: 'weekly',
     });
-    assert.equal(result.ledgerRows.length, 0, `garbage ${JSON.stringify(garbage)} became a reading`);
+    assert.equal(result?.ledgerRows.length ?? 0, 0, `garbage ${JSON.stringify(garbage)} became a reading`);
   }
   const clean = meterLedgerAttribution({
     history: [row('2026-09-18T07:00:00Z', 10), row('2026-09-18T07:01:00Z', 15)],
