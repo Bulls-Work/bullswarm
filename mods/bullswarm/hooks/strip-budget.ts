@@ -1,4 +1,10 @@
-/** Rows herdr's screen reader sees under the spinner: it looks at the bottom 12 non-empty lines. */
+/**
+ * Most rows the strip may take under herdr. herdr reads the bottom 12
+ * non-empty lines to tell working from idle; the strip's 5 leaves room in
+ * those 12 for the spinner, the prompt box and the footer. The 5 is a
+ * margin, not derived from 12: those other rows were not measured in a
+ * real herdr pane.
+ */
 export const HERDR_STRIP_ROWS = 5
 
 /**
