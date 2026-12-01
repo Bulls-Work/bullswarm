@@ -34,7 +34,7 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
+  existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { isProcessAlive } from './assignments.js';
@@ -45,10 +45,11 @@ export const DEFAULT_POLL_MS = 5_000;
 /** A slots lock this old is broken, so a crashed holder never blocks callers. */
 const LOCK_STALE_MS = 5_000;
 /**
- * A lock with no readable owner is broken after this grace. This version's
- * locks are born with their owner, so an owner-less lock is a crash or an
- * older Bullswarm that still makes the lock first and writes its owner after;
- * 100 ms was too short for that writer on a loaded machine (1 Dec).
+ * A lock with no readable owner is broken after this grace. A lock is
+ * owner-less between its mkdir and the owner link, normally microseconds, but
+ * a paused process (a loaded machine) or an older Bullswarm can sit there
+ * longer; 100 ms was too short for that on 1 Dec. A crash there leaves it
+ * owner-less for good, which this grace then breaks.
  */
 const LOCK_OWNER_GRACE_MS = 2_000;
 /** How often a contender retries the slots lock; short, because holding is short. */
@@ -243,6 +244,31 @@ function readLockOwner(lockDir) {
   try { return JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf8')); } catch { return null; }
 }
 
+/** A lock leftover (a crash mid-break, mid-unlock or mid-claim) this old is swept. */
+const LOCK_LEFTOVER_MS = 60_000;
+
+/**
+ * Remove what a crash can leave beside the lock: renamed lock directories
+ * (`.lock.stale.*`, `.lock.unlock.*`) and owner temp files (`.owner.*.tmp`).
+ * Only ones older than LOCK_LEFTOVER_MS, so a break or claim in progress is
+ * never touched. Best effort: a sweep never fails the caller.
+ */
+function sweepLockLeftovers(bullswarmDir) {
+  const dir = slotsDir(bullswarmDir);
+  let names = [];
+  try { names = readdirSync(dir); } catch { return; }
+  const now = Date.now();
+  for (const name of names) {
+    const leftover = (name.startsWith('.lock.') && name !== '.lock')
+      || (name.startsWith('.owner.') && name.endsWith('.tmp'));
+    if (!leftover) continue;
+    const path = join(dir, name);
+    try {
+      if (now - statSync(path).mtimeMs > LOCK_LEFTOVER_MS) rmSync(path, { recursive: true, force: true });
+    } catch { /* gone, or busy: the next sweep tries again */ }
+  }
+}
+
 /**
  * Take the slots lock. One mkdir wins, so exactly one process enters. A lock
  * whose holder pid is dead, whose directory is older than LOCK_STALE_MS, or
@@ -256,37 +282,42 @@ function readLockOwner(lockDir) {
 async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
   const lockDir = lockDirOf(bullswarmDir);
   try { mkdirSync(slotsDir(bullswarmDir), { recursive: true }); } catch { return null; }
+  sweepLockLeftovers(bullswarmDir);
   for (;;) {
-    // The lock is born with its owner inside: build it under a private name,
-    // then rename it into place. A rename onto an existing lock fails, so a
-    // contender never writes into a lock it does not hold. Before (1 Dec), a
-    // contender made the lock empty and wrote its owner after; paused past
-    // the owner-less grace in between, it lost the lock to a breaker and its
-    // owner write then landed in the next holder's fresh lock: two holders.
-    // Only when no lock is there: a rename onto an existing EMPTY directory
-    // replaces it, and an empty lock is an older Bullswarm mid-write or a
-    // crash, which the owner-less grace below handles. The check and the
-    // rename leave a microsecond window for an older writer, against the
-    // whole grace before this change.
-    if (!existsSync(lockDir)) {
+    // Claim by mkdir (what every Bullswarm version does, so versions exclude
+    // each other), then put the owner in with linkSync from a private temp
+    // file. A link never replaces an existing owner.json, and the inode check
+    // after it proves the lock is still the directory this mkdir made. Before
+    // (1 Dec) the owner was written into whatever sat at the lock path, so a
+    // contender paused past the owner-less grace could put its owner into the
+    // next holder's fresh lock: two holders at a cap of 1.
+    let made = null;
+    try {
+      mkdirSync(lockDir);
+      made = statSync(lockDir).ino;
+    } catch (err) {
+      if (err?.code !== 'EEXIST') return null;
+    }
+    if (made != null) {
       const mine = { pid: process.pid, at: Date.now() };
-      const fresh = `${lockDir}.new.${process.pid}.${randomUUID().slice(0, 8)}`;
+      const temp = join(slotsDir(bullswarmDir), `.owner.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
+      let linked = false;
       try {
-        mkdirSync(fresh);
-        writeFileSync(join(fresh, 'owner.json'), `${JSON.stringify(mine)}\n`);
-      } catch {
-        try { rmSync(fresh, { recursive: true, force: true }); } catch { /* best effort */ }
-        return null;
-      }
-      try {
-        renameSync(fresh, lockDir);
-        const landed = readLockOwner(lockDir);
-        if (landed && landed.pid === mine.pid && landed.at === mine.at) return { dir: lockDir, owner: mine };
-      } catch (err) {
-        try { rmSync(fresh, { recursive: true, force: true }); } catch { /* best effort */ }
-        // EEXIST / ENOTEMPTY: someone holds the lock. Anything else: the slots
-        // directory refuses the lock, and the caller decides without it.
-        if (err?.code !== 'EEXIST' && err?.code !== 'ENOTEMPTY') return null;
+        writeFileSync(temp, `${JSON.stringify(mine)}\n`);
+        linkSync(temp, join(lockDir, 'owner.json'));
+        linked = true;
+      } catch { /* moved away, or someone else's owner is there: not ours */ }
+      try { unlinkSync(temp); } catch { /* best effort */ }
+      let same = false;
+      try { same = statSync(lockDir).ino === made; } catch { same = false; }
+      const landed = readLockOwner(lockDir);
+      const isMine = Boolean(landed && landed.pid === mine.pid && landed.at === mine.at);
+      if (linked && same && isMine) return { dir: lockDir, owner: mine };
+      // Our owner landed in a lock this mkdir did not make: take it back out
+      // so that lock is not held in our name (it becomes owner-less, and the
+      // grace breaks it if its maker is gone).
+      if (linked && isMine && !same) {
+        try { unlinkSync(join(lockDir, 'owner.json')); } catch { /* best effort */ }
       }
     }
     const owner = readLockOwner(lockDir);
@@ -334,9 +365,9 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
         } else {
           // A fresh holder's lock was renamed by mistake: put it back.
           putBack = true;
-          try { renameSync(moved, lockDir); } catch {
-            try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
-          }
+          // If the path was taken meanwhile, leave the moved copy for the
+          // sweep: deleting it could remove a live holder's lock (6sjzu2).
+          try { renameSync(moved, lockDir); } catch { /* swept later */ }
         }
       }
       // A put-back means someone holds the lock, and a failed rename means
@@ -376,9 +407,8 @@ function unlockSlots(lock) {
     try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
     return;
   }
-  try { renameSync(moved, lock.dir); } catch {
-    try { rmSync(moved, { recursive: true, force: true }); } catch { /* best effort */ }
-  }
+  // Path taken meanwhile: leave the moved copy for the sweep (see above).
+  try { renameSync(moved, lock.dir); } catch { /* swept later */ }
 }
 
 const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });
