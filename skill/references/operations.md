@@ -234,8 +234,9 @@ Under herdr (a pane manager that reads the screen to tell working from idle), ru
 Use the compact summary in the status loop. Read the full envelope with `--json` alone when the run is failed or partial, or before judging evidence.
 
 Watch without waste. Start one `bullswarm workflow watch <shortId> --until
-trouble` per run in the background and do nothing about the run until it
-exits. It prints no attach line and no routine lines. It prints only trouble:
+trouble` per run in the background (under herdr, in the foreground with
+`--timeout`, as above) and do nothing about the run until it exits. It
+prints no attach line and no routine lines. It prints only trouble:
 failed or blocked steps, rejected plan revisions, pause requests and pause
 stops, stalled workers, stale steps, steering received, a gate waiting and, in
 a run whose saved setting is `wait`, a loop out of rounds, plus one line per v3 loop that finished (its
