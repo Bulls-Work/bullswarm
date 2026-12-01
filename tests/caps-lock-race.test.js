@@ -163,3 +163,44 @@ test('lock leftovers older than a minute are swept on the next acquire; fresh on
     assert.equal(existsSync(freshStale), true, 'a fresh leftover (a break in progress) was kept');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// cf review 69g372: a stat that fails right after this contender's mkdir (the
+// lock broken away under it) returned null, and the caller went on uncapped.
+test('a lock that vanishes right after this contender made it is retried, not given up', async () => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const dir = home();
+  const realStat = fs.statSync;
+  const realMkdir = fs.mkdirSync;
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const lockDir = join(slotsDir(dir), '.lock');
+    let mkdirs = 0;
+    let failed = false;
+    fs.mkdirSync = function patched(path, ...rest) {
+      if (String(path) === lockDir) mkdirs += 1;
+      return realMkdir.call(this, path, ...rest);
+    };
+    fs.statSync = function patched(path, ...rest) {
+      if (!failed && String(path) === lockDir && mkdirs === 1) {
+        failed = true;
+        rmSync(lockDir, { recursive: true, force: true });
+        const err = new Error(`ENOENT: no such file or directory, stat '${path}'`);
+        err.code = 'ENOENT';
+        throw err;
+      }
+      return realStat.call(this, path, ...rest);
+    };
+    syncBuiltinESMExports();
+    const slot = await acquireCallerSlot({ bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1, sleep: tick });
+    fs.statSync = realStat; fs.mkdirSync = realMkdir;
+    syncBuiltinESMExports();
+    assert.equal(failed, true, 'the lock vanished after the first mkdir');
+    assert.ok(mkdirs >= 2, `the contender tried the lock again (${mkdirs} mkdirs)`);
+    slot.release();
+  } finally {
+    fs.statSync = realStat; fs.mkdirSync = realMkdir;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
