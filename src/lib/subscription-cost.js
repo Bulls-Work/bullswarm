@@ -284,7 +284,7 @@ export function appendCalibrationFromResult(pool, result, {
 function snapshotValue(value) {
   if (!value || typeof value !== 'object') return null;
   const at = timestamp(value.at, '');
-  const usedPct = nonNegative(value.usedPct);
+  const usedPct = usedPctOf(value.usedPct);
   if (!at || usedPct == null) return null;
   return {
     at,
@@ -623,9 +623,9 @@ function resolvePlanPrice({ pool = null, subscription = null, monthlyPriceUsd = 
 
 function fiveHourOnlySnapshot(snapshot) {
   const s = snapshot?.snapshot && typeof snapshot.snapshot === 'object' ? snapshot.snapshot : snapshot;
-  return Boolean(s && typeof s === 'object' && s.five_hour?.utilization != null
-    && Object.hasOwn(s, 'seven_day') && s.seven_day?.utilization == null
-    && s.monthly?.utilization == null);
+  return Boolean(s && typeof s === 'object' && usedPctOf(s.five_hour?.utilization) != null
+    && Object.hasOwn(s, 'seven_day') && usedPctOf(s.seven_day?.utilization) == null
+    && usedPctOf(s.monthly?.utilization) == null);
 }
 
 function resolveWindow({ subscription = null, pool = null, startSnapshot = null, endSnapshot = null } = {}) {
