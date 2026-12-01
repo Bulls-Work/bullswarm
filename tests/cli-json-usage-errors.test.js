@@ -177,6 +177,17 @@ const GUARD = [
   ['provider', 'bogus', '--json'],
   ['home', 'bogus', '--json'],
   ['home', 'snapshot', '--json'],
+  ['caps', 'nope', '--json'],
+  ['caps', 'set', '--json'],
+  ['caps', 'set', 'grp', '5', '--cwd', 'relative', '--json'],
+  ['caps', 'set', 'grp', '5', '--pane', 'bad', '--json'],
+  ['caps', 'set-pool', 'p', 'x', '--json'],
+  ['caps', 'set-default', 'x', '--json'],
+  ['caps', 'clear', '--json'],
+  ['strategy', 'set-lanes', '--json'],
+  ['strategy', 'rungs', '--pool', 'nosuch', '--json'],
+  ['run', '--json', '--lane', 'build', '--prompt', 'x', '--add-dir', '/tmp', '--caller', 'bad!name'],
+  ['workflow', 'goal', 'g', '--json', '--caller', 'bad!name', '--program', 'p.json'],
   ['place', '--json'],
   ['place', '--role', 'bogus', '--json'],
   ['place', '--role', 'lead', 'extra', '--json'],
@@ -207,4 +218,12 @@ test('json: on a command without --json, another unknown flag is the reported er
   assert.equal(both.message, 'unknown flag --bogus');
   const only = JSON.parse(bullswarm(['strategy', 'hold', '--json']).out);
   assert.equal(only.message, 'unknown flag --json');
+});
+
+test('without JSON mode, two unknown flags are both named on stderr, as on main', () => {
+  const r = bullswarm(['strategy', 'hold', '--bogus', '--json=false']);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /unknown flag --bogus/);
+  assert.match(r.err, /unknown flag --json/);
+  assert.equal(r.out, '');
 });
