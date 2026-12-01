@@ -26,7 +26,9 @@ test('E1: a stored check with timeoutSec 0 or -5 runs with the default instead o
     const logFile = join(cwd, `log-${String(bad)}.txt`);
     const result = await runEvidenceItem({ type: 'command', cmd: 'sleep 0.3', timeoutSec: bad }, { cwd, outFile: join(cwd, 'out.md'), logFile });
     assert.equal(result.status, 'passed', `timeoutSec ${bad}: ${result.why}`);
-    assert.match(readFileSync(logFile, 'utf8'), /timeout: 120s/);
+    // Main's log names the check's own timeout beside any slot wait:
+    // 'timeout: 1020s (check 120s + slot wait 900s)'.
+    assert.match(readFileSync(logFile, 'utf8'), /^timeout: (120s$|\d+s \(check 120s )/m);
   }
 });
 
