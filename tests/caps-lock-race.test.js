@@ -97,3 +97,69 @@ test('a contender whose new lock was broken before its owner landed never writes
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// cf review 6sjzu2: a contender that checks for the lock and later renames its
+// own into place replaces an older Bullswarm's lock made in between (a rename
+// onto an empty directory succeeds). Whatever the contender's first step that
+// creates the lock, an older writer that took the path just before it keeps it.
+test('an older Bullswarm that takes the lock just before a contender keeps it (no rename over its empty lock)', async () => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const dir = home();
+  const realMkdir = fs.mkdirSync;
+  const realRename = fs.renameSync;
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const lockDir = join(slotsDir(dir), '.lock');
+    let planted = null;
+    const plantFirst = () => {
+      if (planted) return;
+      realMkdir.call(fs, lockDir);
+      planted = fs.statSync(lockDir).ino;
+    };
+    fs.mkdirSync = function patched(path, ...rest) {
+      if (String(path) === lockDir) plantFirst();
+      return realMkdir.call(this, path, ...rest);
+    };
+    fs.renameSync = function patched(from, to) {
+      if (String(to) === lockDir && !String(from).includes('.lock.stale')) plantFirst();
+      return realRename.call(this, from, to);
+    };
+    syncBuiltinESMExports();
+    let sleeps = 0;
+    const slot = await acquireCallerSlot({
+      bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1,
+      shouldCancel: () => sleeps >= 3,
+      sleep: async () => { sleeps += 1; await tick(); },
+    });
+    fs.mkdirSync = realMkdir; fs.renameSync = realRename;
+    syncBuiltinESMExports();
+    assert.ok(planted, 'the older writer took the lock first');
+    assert.equal(fs.statSync(lockDir).ino, planted, 'the older writer\'s lock was not replaced');
+    assert.equal(slot.cancelled, true, 'the contender waited instead of entering');
+  } finally {
+    fs.mkdirSync = realMkdir; fs.renameSync = realRename;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lock leftovers older than a minute are swept on the next acquire; fresh ones are kept', async () => {
+  const dir = home();
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const sd = slotsDir(dir);
+    mkdirSync(sd, { recursive: true });
+    const old = new Date(Date.now() - 5 * 60_000);
+    const oldStale = join(sd, '.lock.stale.111.aaaa'); mkdirSync(oldStale); utimesSync(oldStale, old, old);
+    const oldUnlock = join(sd, '.lock.unlock.111.bbbb'); mkdirSync(oldUnlock); utimesSync(oldUnlock, old, old);
+    const oldTmp = join(sd, '.owner.111.cccc.tmp'); writeFileSync(oldTmp, '{}'); utimesSync(oldTmp, old, old);
+    const freshStale = join(sd, '.lock.stale.222.dddd'); mkdirSync(freshStale);
+    const slot = await acquireCallerSlot({ bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1, sleep: tick });
+    slot.release();
+    assert.equal(existsSync(oldStale), false, 'an old .lock.stale leftover was swept');
+    assert.equal(existsSync(oldUnlock), false, 'an old .lock.unlock leftover was swept');
+    assert.equal(existsSync(oldTmp), false, 'an old owner temp file was swept');
+    assert.equal(existsSync(freshStale), true, 'a fresh leftover (a break in progress) was kept');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
