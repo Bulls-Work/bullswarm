@@ -518,6 +518,12 @@ test('the dashboard starts one detached pass, throttles the next and shows a qui
     assert.equal(ledger.lastPass.matched, 2, JSON.stringify(ledger.lastPass));
     assert.equal(fixture.state().usage.total, CODEX_TOTAL * 2);
     assert.equal(reconcileActivity(fixture.home), null);
+    // The child records lastPass before it releases the pricing lock and
+    // exits; under load the next check can land in between and see 'a
+    // pricing pass is running' (seen 1 Dec with 3 suites in parallel).
+    while (existsSync(pricingLockPath(fixture.home)) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const throttled = scheduleReconcile({ bullswarmDir: fixture.home, spawnImpl: () => assert.fail('spawned') });
     assert.deepEqual(throttled, { started: false, reason: 'throttled' });
 
