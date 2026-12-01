@@ -22,7 +22,7 @@ import {
   parsePools,
   parseRungs,
   poolLine,
-  refreshErrorText,
+  nextRefreshNote,
   rungErrorText,
 } from './pools'
 import { argvOf, decide, type AgentArgs } from './route'
@@ -315,8 +315,7 @@ export function register(on: On, options: PluginOptions = {}) {
     const failed = [p, r, a].find((x): x is PromiseRejectedResult => x.status === 'rejected')
     if (failed) {
       const loaded = pools.length > 0 || runs.length > 0 || assignments.length > 0
-      const note = refreshErrorText(messageOf(failed.reason), loaded)
-      if (note !== null) lastError = note
+      lastError = nextRefreshNote(lastError, messageOf(failed.reason), loaded)
     } else {
       lastError = null
     }
@@ -377,8 +376,7 @@ export function register(on: On, options: PluginOptions = {}) {
           parseStep(text, Date.now()),
         )
       } catch (error) {
-        const note = refreshErrorText(messageOf(error), detail != null || step != null)
-        if (note !== null) detailError = note
+        detailError = nextRefreshNote(detailError, messageOf(error), detail != null || step != null)
       }
       syncStepTick(h)
       schedule(h)
@@ -408,8 +406,7 @@ export function register(on: On, options: PluginOptions = {}) {
     if (shown.status === 'fulfilled') detail = shown.value
     const failed = [frame, shown].find((x): x is PromiseRejectedResult => x.status === 'rejected')
     if (failed) {
-      const note = refreshErrorText(messageOf(failed.reason), detail != null || overview != null)
-      if (note !== null) detailError = note
+      detailError = nextRefreshNote(detailError, messageOf(failed.reason), detail != null || overview != null)
     } else {
       detailError = null
     }
@@ -425,8 +422,7 @@ export function register(on: On, options: PluginOptions = {}) {
           parseStep(text, Date.now()),
         )
       } catch (error) {
-        const note = refreshErrorText(messageOf(error), detail != null || step != null)
-        if (note !== null) detailError = note
+        detailError = nextRefreshNote(detailError, messageOf(error), detail != null || step != null)
       }
       const taskFile = step?.attempt?.taskFile ?? null
       if (taskFile) {

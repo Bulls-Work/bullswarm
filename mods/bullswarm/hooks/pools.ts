@@ -276,7 +276,21 @@ export function refreshErrorText(message: string, loaded: boolean): string | nul
   const text = message.trim()
   const quiet = PROCESS_ABORT.test(text) || text === 'cache not ready'
   if (!quiet) return text
-  return loaded ? null : 'meters not ready yet'
+  return loaded ? null : NOT_READY
+}
+
+const NOT_READY = 'meters not ready yet'
+
+/**
+ * The note to show after a refresh in which a read failed, given the note
+ * shown before. A quiet failure keeps a real earlier error, but once
+ * something has loaded it clears `meters not ready yet`, which is no longer
+ * true.
+ */
+export function nextRefreshNote(previous: string | null, message: string, loaded: boolean): string | null {
+  const note = refreshErrorText(message, loaded)
+  if (note !== null) return note
+  return previous === NOT_READY ? null : previous
 }
 
 /** A failed `bullswarm run` rung, as the notice says it: the abort sentence becomes `took too long`. */
