@@ -48,8 +48,12 @@ export function parsePools(stdout: string): BullswarmPool[] {
     })
 }
 
-/** How far the reader's clock may run behind the writer's and still count the file as fresh. */
-const CLOCK_SLACK_MS = 10_000
+/**
+ * How far the reader's clock may run behind the writer's and still count the
+ * file as fresh: the CLI's CLOCK_SKEW_MS (src/lib/pools-cache.js), so the mod
+ * and the CLI trust the same files.
+ */
+const CLOCK_SLACK_MS = 60_000
 
 /** The shared caches the CLI writes under `<home>/cache/<name>.json`. */
 export type CacheName = 'pools' | 'runs' | 'assignments'
@@ -73,6 +77,8 @@ export function freshDoc(text: string, name: CacheName, nowMs: number, maxAgeMs:
   }
   const savedAt = num(doc?.savedAt)
   if (doc?.schema !== `bullswarm.${name}-cache.v1` || savedAt === null) return null
+  // The cache's own array (pools, runs or assignments), as readCache requires.
+  if (!Array.isArray(doc[name])) return null
   const age = nowMs - savedAt
   if (age > maxAgeMs || age < -CLOCK_SLACK_MS) return null
   return doc
