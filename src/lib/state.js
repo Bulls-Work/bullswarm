@@ -773,13 +773,15 @@ export function saveState(bullswarmDir, state) {
 /**
  * A state.json that exists but is not a JSON object (truncated, one bad byte,
  * an array, null) reads as defaults, so saving over it would erase every pool
- * record, log row and setting. Called under the lock before a write: move the
- * file aside as state.json.unreadable-<time> and say so. If the file cannot
- * be opened, or the move fails, throw, so nothing is written over it. Readers never call this.
+ * record, log row and setting. updateState asks unreadableStateReason under
+ * the lock before the mutator (a file that cannot be opened throws there, so
+ * nothing runs), and only when a write follows does keepUnreadableState move
+ * the file aside as state.json.unreadable-<time> and say so. If the move
+ * fails, it throws, so nothing is written over it. Readers never call these.
  */
-function keepUnreadableState(bullswarmDir) {
+function unreadableStateReason(bullswarmDir) {
   const path = join(bullswarmDir, 'state.json');
-  if (!existsSync(path)) return;
+  if (!existsSync(path)) return null;
   let text;
   try {
     text = readFileSync(path, 'utf8');
@@ -797,7 +799,11 @@ function keepUnreadableState(bullswarmDir) {
   } catch (err) {
     reason = err.message;
   }
-  if (reason === null) return;
+  return reason;
+}
+
+function keepUnreadableState(bullswarmDir, reason) {
+  const path = join(bullswarmDir, 'state.json');
   const stamp = new Date().toISOString().replaceAll(':', '-');
   // link + unlink rather than rename: link fails on a name already taken, so
   // an earlier unreadable copy with the same timestamp is never replaced.
@@ -920,12 +926,15 @@ export function compactDecisionLog(bullswarmDir, { limit = DECISION_LOG_LIVE_LIM
 export function updateState(bullswarmDir, mutator, opts = {}) {
   const lock = acquireStateLock(bullswarmDir, opts);
   try {
-    keepUnreadableState(bullswarmDir);
+    // Refuse before the mutator runs when state.json cannot be opened; a
+    // damaged one is moved aside only if a write follows.
+    const damaged = unreadableStateReason(bullswarmDir);
     // The caller already owns the S5 lock. State migration must therefore run
     // inline instead of trying to acquire the same lock a second time.
     if (homeMigrationNeeded(bullswarmDir)) migrateHomeLocked(bullswarmDir);
     const state = loadState(bullswarmDir, { skipMigration: true });
     if (mutator(state) !== false) {
+      if (damaged !== null) keepUnreadableState(bullswarmDir, damaged);
       archiveDecisionLogOverflowLocked(bullswarmDir, state);
       saveState(bullswarmDir, state);
     }
