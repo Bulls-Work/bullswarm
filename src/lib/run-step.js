@@ -80,11 +80,15 @@ function readSchemaFile(path) {
 export function unknownAvoidWarnings(request, pools) {
   const names = new Set((pools ?? []).map((pool) => pool?.name));
   const providers = new Set((pools ?? []).map((pool) => modelFamilyOf(pool)));
-  const warn = (flag, list, known, what) => (list ?? []).filter((name) => !known.has(name))
-    .map((name) => `warning: --${flag} ${name} matches no ${what} (bullswarm pools lists them)`);
+  const warn = (flag, list, known, what, hint) => (list ?? []).filter((name) => !known.has(name))
+    .map((name) => `warning: --${flag} ${name} matches no ${what} (${hint})`);
+  // Pool names are what `bullswarm pools` prints; provider families are not
+  // printed anywhere, so the warning names the ones this check knows.
+  const knownProviders = [...providers].filter(Boolean).sort();
   return [
-    ...warn('avoid-pool', request.route?.pools?.avoid, names, 'pool'),
-    ...warn('avoid-provider', request.route?.providers?.avoid, providers, 'provider'),
+    ...warn('avoid-pool', request.route?.pools?.avoid, names, 'pool', 'bullswarm pools lists them'),
+    ...warn('avoid-provider', request.route?.providers?.avoid, providers, 'provider',
+      knownProviders.length ? `known: ${knownProviders.join(', ')}` : 'no provider is known'),
   ];
 }
 
