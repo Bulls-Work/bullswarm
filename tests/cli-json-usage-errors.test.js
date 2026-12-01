@@ -177,6 +177,10 @@ const GUARD = [
   ['provider', 'bogus', '--json'],
   ['home', 'bogus', '--json'],
   ['home', 'snapshot', '--json'],
+  ['place', '--json'],
+  ['place', '--role', 'bogus', '--json'],
+  ['place', '--role', 'lead', 'extra', '--json'],
+  ['workflow', 'tui', '--overview', '--json'],
   ['nope-verb', '--json'],
 ];
 
