@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `run --avoid-provider` with a name that matches no provider now names the known ones in its warning (`known: agy, claude-code, ...`) instead of pointing at `bullswarm pools`, which lists pool names.
 - On the Run timeline, a cancelled gate or loop row's glyph is red, as a cancelled step or run is everywhere else on the dashboard (it was dim).
 - The Claude Code mod trusts the same shared cache files as the CLI: a `savedAt` up to 60 s ahead of the reader (was 10 s), and only a file whose pools, runs or assignments field is an array. A bad file now makes the mod ask the CLI instead of showing an empty list.
 - Stopped and stalled dispatches no longer count as duration samples. One 10-minute run plus two cancels at 20 s showed a median of 0.33 minutes in `bullswarm strategy` and `workflow usage`; it now shows 10. A cancelled dispatch (or one with the fixed cancellation message) and a stalled one add no minutes to `medianMinutes` or to the expected minutes behind the remaining-time and silence clocks, and no longer count toward the 3-sample threshold. Dispatch counts and ok shares are unchanged, and a false failure keeps its minutes (`isDurationSample` in `src/lib/spend.js`).
