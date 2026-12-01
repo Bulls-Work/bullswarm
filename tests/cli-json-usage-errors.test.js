@@ -140,6 +140,18 @@ test('json: a pools label I/O failure is not a usage error (stdout stays empty)'
   }
 });
 
+test('json: a strategy usage throw reports the reason, not the synopsis, as the message', () => {
+  for (const args of [['strategy', 'set-lanes', '--json'], ['strategy', 'set-lanes', 'claude-code', ',', '--yes', '--json']]) {
+    const r = bullswarm(args);
+    assert.equal(r.code, 2, r.err);
+    const body = JSON.parse(r.out);
+    assert.equal(body.error, 'usage');
+    assert.ok(!body.message.includes('bullswarm strategy'), body.message);
+    assert.match(body.usage, /^bullswarm strategy set-lanes /);
+    assert.match(r.err, /usage: bullswarm strategy set-lanes /, 'human text unchanged');
+  }
+});
+
 // The guard: one representative usage error per command family and per
 // producer, each with --json. Every one must leave exactly one
 // { error: 'usage' } object on stdout, a non-empty message, and exit 2. A new
