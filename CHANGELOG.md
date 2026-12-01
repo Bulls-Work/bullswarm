@@ -70,6 +70,7 @@
   or failed. A reviewer blind to the fixer gets it too: it is a fact about the
   tree, not the fixer's account. Reviewers no longer rediscover the changed
   files themselves.
+- fix: a usage error (exit 2: unknown flag, bad value, missing argument) with `--json` on the command line now prints one JSON object on stdout, `{ "error": "usage", "message": ..., "usage": ... }`, instead of leaving stdout empty. The places that produce a usage error mark it at the source (`reportUsageError` in `src/lib/json-usage-error.js`); nothing reads stderr or guesses from text, so refusals, validation issues and I/O failures that also exit 2 still print nothing on stdout. `message` is the reason alone and `usage` the synopsis or `null`. A `--json` after `--` is ignored; a `--json` that is another flag's value still counts (the flag table lists names only). The human text still goes to stderr; without `--json` nothing changes. Every usage exit now reports, including bad values (`--wait`, `--rounds`, `--timeout`, `--max-age`, `--pool`, `--since`), conflicting or removed flags, and unknown `workflow plan`, `workflow runs` and `integrate` subcommands; a file that cannot be read (`--task-file`, `--answer-schema`, a program file) or a missing `--add-dir` stays an input error with empty stdout. On a command whose synopsis has no `--json`, another unknown flag is reported ahead of `unknown flag --json`. tests/cli-json-usage-errors.test.js spawns one usage error per command family as a guard.
 
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 
