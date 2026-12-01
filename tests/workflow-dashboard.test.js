@@ -1582,7 +1582,7 @@ function usageFixture(nowMs = Date.now()) {
 }
 
 function shellSession(home, {
-  columns = 120, rows = 30, token = null, homeDir = home, openSetupTui = null, refreshMs = 60_000,
+  columns = 120, rows = 30, token = null, homeDir = home, openSetupTui = null, refreshMs = 60_000, now,
 } = {}) {
   class FakeInput extends EventEmitter {
     isTTY = true;
@@ -1600,7 +1600,7 @@ function shellSession(home, {
   const input = new FakeInput();
   const output = new FakeOutput(columns, rows);
   const running = runDashboard(home, {
-    input, output, refreshMs, token, homeDir, openSetupTui,
+    input, output, refreshMs, token, homeDir, openSetupTui, ...(now ? { now } : {}),
     // No detached reprice/prune child against this temporary home.
     autoReprice: false, autoPrune: false, ...meterFree,
   });
@@ -4393,9 +4393,15 @@ test('Runs and Home show single-task ledger rows, and Enter opens task detail', 
   const home = mkdtempSync(join(tmpdir(), 'bs-dashboard-tasks-'));
   try {
     mkdirSync(join(home, 'assignments'), { recursive: true });
-    // Relative to now, not a pinned date: "today" is what the band filters on,
-    // so a hard-coded day made this test pass only on the day it was written.
-    const taskEnded = new Date(Date.now() - 5 * 60_000);
+    // Relative to the dashboard's clock, not a pinned date: "today" is what
+    // the band filters on, so a hard-coded day made this test pass only on the
+    // day it was written. The clock sits 3 minutes after local midnight, the
+    // hardest case: a task placed minutes before it falls on yesterday.
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const clockMs = midnight.getTime() + 3 * 60_000;
+    const now = () => clockMs;
+    const taskEnded = new Date(clockMs - 5 * 60_000);
     const taskStarted = new Date(taskEnded.getTime() - 125_000);
     writeFileSync(join(home, 'state.json'), JSON.stringify({ decisionLog: [{
       kind: 'run', source: 'run', id: 'finished-task', lane: 'analyze', pool: 'echo', model: 'echo-local',
@@ -4404,10 +4410,10 @@ test('Runs and Home show single-task ledger rows, and Enter opens task detail', 
     }] }));
     writeFileSync(join(home, 'assignments', 'live-task.json'), JSON.stringify({
       id: 'live-task', source: 'run', lane: 'build', pool: 'echo', model: 'echo-local', project: 'bullswarm',
-      taskFile: '/tmp/task-live.md', outFile: '/tmp/out-live.md', startedAt: new Date(Date.now() - 60_000).toISOString(),
+      taskFile: '/tmp/task-live.md', outFile: '/tmp/out-live.md', startedAt: new Date(clockMs - 60_000).toISOString(),
       kernelPid: process.pid, workerPid: null,
     }));
-    const session = shellSession(home, { columns: 80, rows: 30 });
+    const session = shellSession(home, { columns: 80, rows: 30, now });
     const homeText = plain(lastFrame(session.output));
     // Home leads with the finished task's own card and keeps the live task in
     // its running band.
