@@ -228,16 +228,18 @@ function writeText(filePath, text) {
 // `integrate status` reads the file the way apply does. Present means a
 // complete block; a file that cannot be read or has a stray marker is a
 // problem named as such, not "missing".
-export function awarenessBlockPresent(filePath) {
+// One read and one parse of an instruction file: whether it holds the
+// awareness block, and why not when it cannot be read or is malformed.
+function awarenessOf(filePath) {
   const read = readExisting(filePath);
-  return !read.problem && !parseBlocks(read.text).stray && parseBlocks(read.text).blocks.length > 0;
+  if (read.problem) return { present: false, problem: { reason: read.problem.reason, detail: read.problem.detail } };
+  const { stray, blocks } = parseBlocks(read.text);
+  if (stray) return { present: false, problem: { reason: 'malformed', detail: stray } };
+  return { present: blocks.length > 0, problem: null };
 }
 
-function awarenessProblem(filePath) {
-  const read = readExisting(filePath);
-  if (read.problem) return { reason: read.problem.reason, detail: read.problem.detail };
-  const { stray } = parseBlocks(read.text);
-  return stray ? { reason: 'malformed', detail: stray } : null;
+export function awarenessBlockPresent(filePath) {
+  return awarenessOf(filePath).present;
 }
 
 function binOnPath(bin, pathEnv = process.env.PATH) {
@@ -289,8 +291,7 @@ export function integrationStatus({
   const selected = parseIntegrationAgents(agents, { defaultAgents: defaultIntegrationAgents({ homeDir, env }) });
   const entries = selected.map((agent) => {
     const paths = pathsFor(homeDir, agent);
-    const awareness = awarenessBlockPresent(paths.instructionsPath);
-    const problem = awareness ? null : awarenessProblem(paths.instructionsPath);
+    const { present: awareness, problem } = awarenessOf(paths.instructionsPath);
     const entry = {
       agent,
       skillPath: paths.skillPath,
