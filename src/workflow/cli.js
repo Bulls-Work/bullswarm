@@ -93,6 +93,7 @@ export async function cmdWorkflow(args, {
         if (flagExit !== null) return flagExit;
         if (opts.overview && !(opts.rest[0] ?? opts.show)) {
           console.error(`usage: ${usageLine(['workflow', 'tui'])}\n--overview needs a run: pass <runId> or --show <runId>`);
+          reportUsageError({ message: '--overview needs a run: pass <runId> or --show <runId>', usage: usageLine(['workflow', 'tui']) });
           return 2;
         }
         ensureHome?.();

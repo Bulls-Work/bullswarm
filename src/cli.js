@@ -380,53 +380,50 @@ function placeFlag(opts, name) {
   return opts[name].trim();
 }
 
+// A place usage error: the reason and the synopsis on stderr, and under --json
+// the one JSON object on stdout (reportUsageError).
+function placeUsage(text) {
+  console.error(text);
+  console.error(`usage: ${usageLine(['place'])}`);
+  reportUsageError({ message: String(text).replace(/^✗ /, ''), usage: usageLine(['place']) });
+  return 2;
+}
+
 async function cmdPlace(opts) {
   if (opts.rest.length) {
-    console.error(`✗ unknown place argument "${opts.rest[0]}"`);
-    console.error(`usage: ${usageLine(['place'])}`);
-    return 2;
+    return placeUsage(`✗ unknown place argument "${opts.rest[0]}"`);
   }
   const role = placeFlag(opts, 'role');
-  if (role?.error) { console.error(role.error); console.error(`usage: ${usageLine(['place'])}`); return 2; }
-  if (!role) { console.error('✗ --role is required (lead, stage, or watcher)'); console.error(`usage: ${usageLine(['place'])}`); return 2; }
+  if (role?.error) return placeUsage(role.error);
+  if (!role) return placeUsage('✗ --role is required (lead, stage, or watcher)');
   if (!['lead', 'stage', 'watcher'].includes(role)) {
-    console.error(`✗ unknown role "${role}" (lead, stage, or watcher)`);
-    console.error(`usage: ${usageLine(['place'])}`);
-    return 2;
+    return placeUsage(`✗ unknown role "${role}" (lead, stage, or watcher)`);
   }
   const current = placeFlag(opts, 'current');
-  if (current?.error) { console.error(current.error); console.error(`usage: ${usageLine(['place'])}`); return 2; }
+  if (current?.error) return placeUsage(current.error);
   const pin = placeFlag(opts, 'pin');
-  if (pin?.error) { console.error(pin.error); console.error(`usage: ${usageLine(['place'])}`); return 2; }
+  if (pin?.error) return placeUsage(pin.error);
   let avoid = [];
   if (opts.avoid !== undefined) {
     if (typeof opts.avoid !== 'string' || !opts.avoid.trim()) {
-      console.error('✗ --avoid needs a comma-separated login list');
-      console.error(`usage: ${usageLine(['place'])}`);
-      return 2;
+      return placeUsage('✗ --avoid needs a comma-separated login list');
     }
     avoid = opts.avoid.split(',').map((token) => token.trim()).filter(Boolean);
     if (!avoid.length) {
-      console.error('✗ --avoid needs a comma-separated login list');
-      console.error(`usage: ${usageLine(['place'])}`);
-      return 2;
+      return placeUsage('✗ --avoid needs a comma-separated login list');
     }
   }
   let fiveHourCap = 70;
   if (opts['five-hour-cap'] !== undefined) {
     if (typeof opts['five-hour-cap'] !== 'string' || !/^\d+(\.\d+)?$/.test(opts['five-hour-cap'].trim())) {
-      console.error('✗ --five-hour-cap needs a percentage from 0 to 100');
-      console.error(`usage: ${usageLine(['place'])}`);
-      return 2;
+      return placeUsage('✗ --five-hour-cap needs a percentage from 0 to 100');
     }
     fiveHourCap = Number(opts['five-hour-cap']);
   }
   let maxAge = 300;
   if (opts['max-age'] !== undefined) {
     if (typeof opts['max-age'] !== 'string' || !/^\d+$/.test(opts['max-age'].trim())) {
-      console.error('✗ --max-age needs whole seconds (0 reads the meters again)');
-      console.error(`usage: ${usageLine(['place'])}`);
-      return 2;
+      return placeUsage('✗ --max-age needs whole seconds (0 reads the meters again)');
     }
     maxAge = Number(opts['max-age']);
   }
@@ -455,9 +452,7 @@ async function cmdPlace(opts) {
     return doc.pick ? 0 : 3;
   } catch (error) {
     if (error?.code !== 'PLACE_USAGE') throw error;
-    console.error(`✗ ${error.message}`);
-    console.error(`usage: ${usageLine(['place'])}`);
-    return 2;
+    return placeUsage(`✗ ${error.message}`);
   }
 }
 
@@ -857,6 +852,7 @@ export async function main(argv) {
   ]);
   if (!KNOWN_VERBS.has(verb)) {
     console.error(`unknown verb "${verb}". Run "bullswarm --help" for the list of commands.`);
+    reportUsageError({ message: `unknown verb "${verb}"`, usage: usageLine([]) });
     return 2;
   }
 

@@ -1120,7 +1120,7 @@ export async function cmdStrategy(args, {
       return 0;
     }
     const helpPath = strategyHelpPath(sub, opts);
-    if (!helpPath) throw new Error(strategyUsage());
+    if (!helpPath) throw new UsageFault(`unknown command "strategy ${sub}"`, usageLine(['strategy']), strategyUsage());
     const flagExit = unknownFlagExit(opts._flags, helpPath);
     if (flagExit !== null) return flagExit;
     if (sub === 'tui') {
