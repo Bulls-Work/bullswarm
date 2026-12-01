@@ -10,7 +10,7 @@ import { dimText, tint, visibleLength } from './dashboard-ansi.js';
 import { attemptAnswerFact, attemptRounds, controlRowsByStage } from './v3-display.js';
 import { isOneStepRun, isV3State } from './v3-phases.js';
 
-const ROLE_COLOUR = { waiting: 'amber', passed: 'green', skipped: 'green', blocked: 'red' };
+const ROLE_COLOUR = { waiting: 'amber', passed: 'green', skipped: 'green', blocked: 'red', cancelled: 'red' };
 
 const dim = (text) => (text ? dimText(text, Math.max(1, visibleLength(text))) : '');
 
