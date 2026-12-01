@@ -132,3 +132,24 @@ test('with no pool known, an --avoid-provider warning says no provider is known'
   ]);
 });
 
+
+// #115 review 7hdnj2 nit: help and the docs state the --timeout and
+// --heartbeat range as a literal. Tie each statement to MAX_TIMEOUT_SEC, so a
+// change to the limit cannot leave the text behind.
+test('help and docs state the --timeout and --heartbeat range from MAX_TIMEOUT_SEC', async () => {
+  const { MAX_TIMEOUT_SEC } = await import('../src/lib/run-delegate.js');
+  const { helpText } = await import('../src/help.js');
+  const range = `from 1 to ${MAX_TIMEOUT_SEC}`;
+  const sources = {
+    help: helpText(['run']),
+    'docs/reference/cli.md': readFileSync(join(REPO, 'docs', 'reference', 'cli.md'), 'utf8'),
+    'docs/guide/run.md': readFileSync(join(REPO, 'docs', 'guide', 'run.md'), 'utf8'),
+  };
+  for (const [name, text] of Object.entries(sources)) {
+    for (const flag of ['--timeout', '--heartbeat']) {
+      const line = text.split('\n').find((row) => row.includes(`${flag} <seconds>`) && /\d{4,}/.test(row));
+      assert.ok(line, `${name}: a ${flag} line with its range`);
+      assert.ok(line.includes(range), `${name} ${flag}: ${line}`);
+    }
+  }
+});
