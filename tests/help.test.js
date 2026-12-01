@@ -489,3 +489,11 @@ test('goal and plan validate --help name program.v3, and only a wait run stops f
   assert.match(workflow, /a gate or a loop out of rounds stops the run for you until workflow continue/);
   assert.doesNotMatch(workflow, /never waits/);
 });
+
+// cf review r5y3p2 (#48, 1 Dec): watch help named the build/chore no-progress
+// limit but not its analyze counterpart, BULLSWARM_WORKER_NO_NEW_GROUND_SEC.
+test('watch help names both worker stop limits, no-progress and no-new-ground', () => {
+  const text = helpText(['workflow', 'watch']).replace(/\s+/g, ' ');
+  assert.match(text, /BULLSWARM_WORKER_NO_PROGRESS_SEC/);
+  assert.match(text, /BULLSWARM_WORKER_NO_NEW_GROUND_SEC \(default 3600, 0 turns it off\)/);
+});
