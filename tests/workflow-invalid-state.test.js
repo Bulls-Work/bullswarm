@@ -214,4 +214,12 @@ test('a kernel resumed on a run whose goal.json describes another goal writes th
   const marker = JSON.parse(readFileSync(markerFile, 'utf8'));
   assert.equal(marker.by, 'kernel');
   assert.match(marker.message, /does not match goal document/);
+  // The readers report it: the refused kernel left state.json as it was, so
+  // the marker is not stale.
+  const shown = cli(r.home, ['runs', 'show', SHORT]);
+  assert.match(shown.stdout, /invalid state/, shown.stdout);
+  const result = cli(r.home, ['runs', 'result', SHORT]);
+  assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+  assert.match(`${result.stdout}${result.stderr}`, /has invalid saved state: .*does not match goal document/);
+  assert.equal(JSON.parse(readFileSync(r.file, 'utf8')).lifecycle.status, 'running', 'state.json is not rewritten');
 });
