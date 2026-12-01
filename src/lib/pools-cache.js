@@ -40,8 +40,8 @@ export function cachePaths(home, name) {
 
 /** How far ahead of now a savedAt may be: clock skew between the processes that write and read the cache. */
 const CLOCK_SKEW_MS = 60_000;
-/** The array each cache's doc holds, as writeCache stores it. */
-const ARRAY_FIELD = { pools: 'pools', runs: 'runs', assignments: 'assignments' };
+/** The caches whose doc holds an array under the cache's own name, as writeCache stores it. */
+const ARRAY_CACHES = new Set(['pools', 'runs', 'assignments']);
 
 /**
  * The cached `{ savedAt, doc }`, or null when there is none, it is unreadable,
@@ -55,8 +55,7 @@ export function readCache(home, name, now = Date.now) {
     const { schema, savedAt, ...doc } = parsed;
     if (schema !== schemaOf(name) || !Number.isFinite(savedAt)) return null;
     if (savedAt > now() + CLOCK_SKEW_MS) return null;
-    const field = ARRAY_FIELD[name];
-    if (field && !Array.isArray(doc[field])) return null;
+    if (ARRAY_CACHES.has(name) && !Array.isArray(doc[name])) return null;
     return { savedAt, doc };
   } catch {
     return null;

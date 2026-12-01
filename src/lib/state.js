@@ -735,6 +735,11 @@ function badDecisionLog(state) {
   return state.decisionLog !== undefined && !Array.isArray(state.decisionLog);
 }
 
+/** A parsed state.json value the state can be built from: an object, not an array or a scalar. */
+function isStateObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function readState(bullswarmDir, { skipMigration = false } = {}) {
   const p = join(bullswarmDir, 'state.json');
   if (!skipMigration && homeMigrationNeeded(bullswarmDir)) migratePoolNameHome(bullswarmDir);
@@ -743,7 +748,7 @@ function readState(bullswarmDir, { skipMigration = false } = {}) {
     const parsed = JSON.parse(readFileSync(p, 'utf8'));
     // Only an object's fields carry over: an array or a string would spread
     // index keys into the state (the file itself is set aside before a write).
-    const raw = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    const raw = isStateObject(parsed) ? parsed : {};
     const state = {
       ...structuredClone(DEFAULT_STATE),
       ...raw,
@@ -827,7 +832,7 @@ function unreadableStateReason(bullswarmDir) {
   let reason = null;
   try {
     const raw = JSON.parse(text);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (!isStateObject(raw)) {
       reason = `expected a JSON object, found ${raw === null ? 'null' : Array.isArray(raw) ? 'an array' : typeof raw}`;
     }
   } catch (err) {

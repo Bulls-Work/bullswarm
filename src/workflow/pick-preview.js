@@ -67,10 +67,8 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   const routeFilter = action.route ? resolveRouteFilter({ attempts: [] }, action, pools) : null;
   const decisionLog = resolveDecisionLog(coreState?.decisionLog, bullswarmDir);
   const inflightPenaltyPct = inflightPenaltyFrom(coreState);
-  const expected = await expectedMinutesFromSpendModel(
-    { lane, effort },
-    { decisionLog: decisionLog.filter((entry) => entry?.failureKind !== 'stalled') },
-  );
+  // expectedMinutesFor skips stopped and stalled rows itself (isDurationSample).
+  const expected = await expectedMinutesFromSpendModel({ lane, effort }, { decisionLog });
   const prepared = prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null });
   // The kernel keeps a draining pool off a marked step unless the caller named it.
   const named = routeFilter?.usePools?.length === 1 ? routeFilter.usePools[0] : null;

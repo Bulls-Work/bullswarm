@@ -567,7 +567,7 @@ function roundStart(state, loop, round) {
  * start(N) on. The latest attempt per fixer counts, and a failed one
  * contributes nothing. Null when no fixer succeeded.
  */
-function changedFilesLine(state, loop, group, ran, record, round) {
+function changedFilesLine(state, loop, group, ran, round) {
   const { before } = fixStepsOf(state, loop, group);
   const startNow = roundStart(state, loop, round);
   const startPrev = roundStart(state, loop, round - 1);
@@ -622,7 +622,7 @@ export function reviewRoundBlock(state, action) {
       // blindTo is about a step's account of the work; the files a fix changed
       // are a fact about the tree, so a reviewer blind to the fixer gets them too.
       if (previous.fix !== 'skipped') {
-        const changed = changedFilesLine(state, loop, group, ran, record, round);
+        const changed = changedFilesLine(state, loop, group, ran, round);
         if (changed) lines.push(changed);
       }
     }
