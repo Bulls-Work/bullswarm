@@ -12,8 +12,11 @@ test('a window at 100% whose reset has passed is not spent', () => {
   assert.equal(windowSpent({ fiveHourUsedPct: 100, fiveHourResetsAt: iso(NOW - 60e3) }, NOW), null);
 });
 
-test('99.9% with a future reset is not spent', () => {
-  assert.equal(windowSpent({ fiveHourUsedPct: 99.9, fiveHourResetsAt: iso(NOW + 60e3) }, NOW), null);
+// The 5-hour window is a wall from FIVE_HOUR_WALL_PCT (99%), not only at 100%
+// (main 38ed43d), and the reading is named when it is under 100%.
+test('99.9% with a future reset is spent on the 5-hour wall', () => {
+  assert.deepEqual(windowSpent({ fiveHourUsedPct: 99.9, fiveHourResetsAt: iso(NOW + 60e3) }, NOW),
+    { window: '5-hour', resetsAt: iso(NOW + 60e3), usedPct: 99.9 });
 });
 
 test('100% with a future reset is spent on the 5-hour window and names the reset', () => {

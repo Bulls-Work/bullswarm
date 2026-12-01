@@ -34,11 +34,12 @@ test('today: a stale pool charged past 100% stays eligible and is picked when it
   assert.match(route.why, /last mile: a 147% of 5h/);
 });
 
-test('today: a sole pool read at 99% five hours ago is picked with the flat +5 charge', () => {
+test('a sole pool read at 99% five hours ago is at the 5-hour wall and is not picked', () => {
+  // The raw reading is at FIVE_HOUR_WALL_PCT (99%), a wall since main 38ed43d,
+  // however old the meter: the step gets no pool rather than this one.
   const route = pickPool('build', [mk('a', { fiveHourUsedPct: 99, pace: 5, meterCapturedAt: iso(NOW - 300 * MIN) })], { now: NOW });
-  assert.equal(route.pick.pool, 'a');
-  assert.equal(row(route, 'a').staleMeter.fiveHourPenalty, 5);
-  assert.equal(row(route, 'a').fiveHourUsedPct, 104);
+  assert.equal(route.pick, null);
+  assert.match(route.why, /no eligible pool/);
 });
 
 test('a stale charge that pushes the forecast over the wall ranks the pool last', () => {
