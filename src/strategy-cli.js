@@ -1628,7 +1628,10 @@ export async function cmdStrategy(args, {
     if (usage && !(err instanceof UsageFault)) {
       let line = null;
       try { line = usageLine(['strategy', sub]); } catch { line = usageLine(['strategy']); }
-      reportUsageError({ message: err.message.replace(/^usage: /, ''), usage: line });
+      // A bare "usage: <synopsis>" throw carries no reason of its own; the
+      // synopsis goes in usage, so the message names what went wrong.
+      const message = /^usage:/i.test(err.message) ? 'missing or invalid arguments' : err.message;
+      reportUsageError({ message, usage: line });
     }
     return usage ? 2 : 1;
   }
