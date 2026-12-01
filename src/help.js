@@ -624,7 +624,7 @@ const placeText = rich({
     'a fresh pools cache answers with no meter read; on a miss it does the same unforced read as `bullswarm pools --pool <claude pools>`, which may refresh those pools\' own meter files',
     'only Claude pools are read; codex, grok and other pools are never polled',
     'flags are checked before any meter is read, so a usage error reads nothing',
-    'a first run on a new home creates the home, as every verb does',
+    'on a new home it creates no setup, state, routing or connector files (a live meter read may create <home>/meters/)',
     'with --current and no eligible login: no move is suggested, and the reason says the current login is past its limit and nothing better is free, with its 5-hour numbers',
     'exit 0 with a pick, exit 3 when nothing qualifies, exit 2 on bad usage',
   ],

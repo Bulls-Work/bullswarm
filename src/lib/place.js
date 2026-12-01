@@ -219,6 +219,9 @@ export function formatPlace(doc) {
     const model = doc.pick.model == null ? 'default' : doc.pick.model;
     lines.push(`${doc.pick.login}\tCLAUDE_CONFIG_DIR=${dir}\tmodel ${model}`);
     lines.push(doc.pick.reason);
+  } else if (!(doc.excluded ?? []).length) {
+    // Nothing picked and nothing skipped: say why before exit 3 (cf bxkd4i).
+    lines.push('no Claude login qualifies: no Claude Code pool was found');
   }
   if (doc.warning) lines.push(`warning: ${doc.warning}`);
   if (doc.current) {

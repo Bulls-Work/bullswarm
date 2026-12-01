@@ -644,7 +644,7 @@ outright. `kind: 'adversarial-acceptance'` routes such an action to analyze/high
 
 ## Where a long-lived caller should start
 
-`bullswarm place` answers which Claude Code login a new lead, watcher, or pipeline stage should start on, and whether one that is already running should move. It changes no routing, state or cache. A pools cache at most `--max-age` seconds old (default 300; 0 disables it) answers with no meter read. On a miss it does the same unforced read `bullswarm pools --pool <claude pools>` would, which may refresh those pools' meter files; codex, grok and other pools are never polled, and place never writes the pools cache. `--json` and the last plain line say which source was used (`meters: cache, 42s old` or `meters: live read`). A first run on a new home creates the home, like every verb.
+`bullswarm place` answers which Claude Code login a new lead, watcher, or pipeline stage should start on, and whether one that is already running should move. It changes no routing, state or cache. A pools cache at most `--max-age` seconds old (default 300; 0 disables it) answers with no meter read. On a miss it does the same unforced read `bullswarm pools --pool <claude pools>` would, which may refresh those pools' meter files; codex, grok and other pools are never polled, and place never writes the pools cache. `--json` and the last plain line say which source was used (`meters: cache, 42s old` or `meters: live read`). On a new home it creates no setup files; a live meter read may create `<home>/meters/`.
 
 ```bash
 bullswarm place --role lead
