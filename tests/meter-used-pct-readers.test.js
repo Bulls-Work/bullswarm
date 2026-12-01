@@ -147,3 +147,20 @@ for (const [name, raw] of GARBAGE) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// review rh33qi (1 Dec): two readers still coerced garbage. poolWindows feeds
+// the Budget dashboard; declaredResetPacing can set a pool's pace for routing.
+test('poolWindows and declaredResetPacing read utilization through usedPctOf', async () => {
+  const { poolWindows } = await import('../src/workflow/usage-view.js');
+  const { declaredResetPacing } = await import('../src/meters/framework.js');
+  const NOW = Date.parse('2026-12-01T12:00:00Z');
+  const resetsAt = new Date(NOW + 3 * 86_400_000).toISOString();
+  for (const bad of ['0x10', '1e2', -30]) {
+    const pool = { meterSnapshot: { seven_day: { utilization: bad, resets_at: resetsAt } } };
+    assert.deepEqual(poolWindows(pool, NOW).filter((w) => w.key === '7d'), [], `poolWindows ${String(bad)}`);
+    assert.equal(declaredResetPacing({ seven_day: { utilization: bad } }, { pacingWindow: 'weekly', resetsAt, nowMs: NOW }), null, `declaredResetPacing ${String(bad)}`);
+  }
+  // A clean reading still counts in both.
+  assert.equal(poolWindows({ meterSnapshot: { seven_day: { utilization: 40, resets_at: resetsAt } } }, NOW).filter((w) => w.key === '7d').length, 1);
+  assert.notEqual(declaredResetPacing({ seven_day: { utilization: 40 } }, { pacingWindow: 'weekly', resetsAt, nowMs: NOW }), null);
+});
