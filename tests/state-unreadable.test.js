@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadState, updateState } from '../src/lib/state.js';
@@ -108,7 +108,7 @@ test('when the rename fails updateState throws naming the path and writes nothin
   t.after(() => { globalThis.Date = real; });
   // Every name the move may pick (the stamp, then -2 to -100) is taken.
   const base = join(dir, 'state.json.unreadable-2026-01-02T03-04-05.000Z');
-  for (let n = 1; n <= 100; n += 1) mkdirSyncCompat(n > 1 ? `${base}-${n}` : base);
+  for (let n = 1; n <= 100; n += 1) mkdirSync(n > 1 ? `${base}-${n}` : base, { recursive: true });
 
   assert.throws(
     () => captureStderr(() => updateState(dir, append)),
@@ -117,8 +117,6 @@ test('when the rename fails updateState throws naming the path and writes nothin
   assert.equal(readFileSync(join(dir, 'state.json'), 'utf8'), '{"pools":');
 });
 
-import { mkdirSync } from 'node:fs';
-function mkdirSyncCompat(p) { mkdirSync(p, { recursive: true }); }
 
 test('a state.json that cannot be opened (no read permission) is refused, not moved aside or overwritten', { skip: process.getuid?.() === 0 && 'root reads any file' }, (t) => {
   const dir = home(t);
