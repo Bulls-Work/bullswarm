@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { buildPools } from '../src/lib/config.js';
-import { pickPool } from '../src/lib/route.js';
-import { windowSpent } from '../src/meters/framework.js';
+import { paceScore, pickPool } from '../src/lib/route.js';
+import { monotonicIntervalDelta, windowSpent } from '../src/meters/framework.js';
 import { appendMeterHistory } from '../src/meters/registry.js';
 import { snapshotPool } from '../src/lib/quota-snapshot.js';
 import { spendRateFor } from '../src/lib/spend.js';
@@ -46,7 +46,7 @@ function fixtureHome(meters) {
 
 // R1
 for (const [name, raw] of GARBAGE) {
-  test(`R1: declared meter usedPct ${name} is no reading: no positive pace, honest pool wins`, () => {
+  test(`R1: declared meter usedPct ${name} is no reading: no positive pace, routes like no reading`, () => {
     const home = fixtureHome({
       alpha: { type: 'declared', usedPct: raw },
       beta: { type: 'declared', usedPct: 30 },
@@ -58,8 +58,17 @@ for (const [name, raw] of GARBAGE) {
       assert.equal(beta.pace, -30);
       assert.ok(!(alpha.pace > 0), `alpha pace ${alpha.pace}`);
       assert.equal(alpha.meterSource, 'none');
-      const pick = pickPool(pools, { lane: 'build' });
-      assert.notEqual(pick?.pool?.name ?? pick?.name, 'alpha');
+      const { pick, why } = pickPool('build', pools, { now: NOW });
+      assert.ok(pick, `no pick: ${why}`);
+      const nullHome = fixtureHome({
+        alpha: { type: 'declared', usedPct: null },
+        beta: { type: 'declared', usedPct: 30 },
+      });
+      try {
+        const nullPools = buildPools(nullHome, NOW, {}).pools;
+        assert.equal(nullPools.find((p) => p.name === 'alpha').pace, alpha.pace);
+        assert.equal(pick.pool, pickPool('build', nullPools, { now: NOW }).pick?.pool);
+      } finally { rmSync(nullHome, { recursive: true, force: true }); }
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 }
@@ -163,4 +172,23 @@ test('poolWindows and declaredResetPacing read utilization through usedPctOf', a
   // A clean reading still counts in both.
   assert.equal(poolWindows({ meterSnapshot: { seven_day: { utilization: 40, resets_at: resetsAt } } }, NOW).filter((w) => w.key === '7d').length, 1);
   assert.notEqual(declaredResetPacing({ seven_day: { utilization: 40 } }, { pacingWindow: 'weekly', resetsAt, nowMs: NOW }), null);
+});
+
+test('monotonicIntervalDelta reads utilization through usedPctOf: garbage is a missing reading', () => {
+  for (const garbage of [null, '', '1e2', '0x10', -30, true]) {
+    assert.deepEqual(monotonicIntervalDelta({ utilization: 10 }, { utilization: garbage }),
+      { deltaPct: null, reason: 'missing-reading' }, `current ${JSON.stringify(garbage)}`);
+    assert.deepEqual(monotonicIntervalDelta({ utilization: garbage }, { utilization: 20 }),
+      { deltaPct: null, reason: 'missing-reading' }, `previous ${JSON.stringify(garbage)}`);
+  }
+  assert.deepEqual(monotonicIntervalDelta({ utilization: 10 }, { usedPct: 25 }), { deltaPct: 15, reason: null });
+});
+
+test('paceScore reads the legacy meter.usedPct through usedPctOf: garbage scores like no reading', () => {
+  const meter = (usedPct) => ({ meter: { type: 'declared', usedPct, resetsAt: '2026-12-08T00:00:00Z', windowMs: 7 * 86400000 } });
+  const now = Date.parse('2026-12-04T00:00:00Z');
+  for (const garbage of ['0x10', '1e2', -30, '', true]) {
+    assert.equal(paceScore(meter(garbage), now), 0, `usedPct ${JSON.stringify(garbage)}`);
+  }
+  assert.equal(paceScore(meter(40), now), paceScore(meter(0), now) - 40);
 });
