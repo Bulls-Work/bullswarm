@@ -252,3 +252,70 @@ test('a holder whose lock was moved away before its mark committed takes the mar
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// cf review iawnns (round 4): a contender whose owner landed in a lock it did
+// not make used to unlink that owner.json again. Paused before the unlink, it
+// could delete the owner of the holder that took the path meanwhile, leaving a
+// live lock owner-less (broken 2 s later while its holder is inside).
+test('a contender never deletes the owner of a lock another holder took while it was paused', async () => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const dir = home();
+  const realLink = fs.linkSync;
+  const realUnlink = fs.unlinkSync;
+  const holder = { pid: 434343, at: Date.now() };
+  let restoreStat = () => {};
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const lockDir = join(slotsDir(dir), '.lock');
+    const owner = join(lockDir, 'owner.json');
+    let linked = 0;
+    fs.linkSync = function patched(from, to, ...rest) {
+      if (!linked && String(to) === owner) {
+        linked += 1;
+        // Broken (owner-less past the grace) and re-made, empty, by another
+        // contender before this one's link: the link lands in that lock.
+        renameSync(lockDir, `${lockDir}.stale.1.aaaaaaaa`);
+        mkdirSync(lockDir);
+      }
+      return realLink.call(this, from, to, ...rest);
+    };
+    let swapped = 0;
+    const realRead = fs.readFileSync;
+    fs.readFileSync = function patched(path, ...rest) {
+      const out = realRead.call(this, path, ...rest);
+      if (linked && !swapped && String(path) === owner) {
+        swapped += 1;
+        // Paused right after reading its own owner back: that lock is broken
+        // and a live holder takes the path before the next fs call.
+        renameSync(lockDir, `${lockDir}.stale.2.bbbbbbbb`);
+        mkdirSync(lockDir);
+        writeFileSync(owner, `${JSON.stringify(holder)}\n`);
+      }
+      return out;
+    };
+    restoreStat = () => { fs.readFileSync = realRead; };
+    syncBuiltinESMExports();
+    let sleeps = 0;
+    await acquireCallerSlot({
+      bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1,
+      alive: () => true,
+      shouldCancel: () => sleeps > 2,
+      sleep: async () => { sleeps += 1; await tick(); },
+    });
+    fs.linkSync = realLink;
+    fs.unlinkSync = realUnlink;
+    restoreStat();
+    syncBuiltinESMExports();
+    assert.equal(swapped, 1, 'the path changed hands right after the owner was read back');
+    assert.equal(linked, 1, 'the owner landed in a lock this contender did not make');
+    assert.equal(existsSync(owner), true, 'the live holder\'s owner is still in its lock');
+    assert.deepEqual(JSON.parse(readFileSync(owner, 'utf8')), holder);
+  } finally {
+    fs.linkSync = realLink;
+    fs.unlinkSync = realUnlink;
+    restoreStat();
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
