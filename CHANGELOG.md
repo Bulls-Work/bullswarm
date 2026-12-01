@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Claude Code mod no longer keeps showing `meters not ready yet` after the meters have loaded: a later quiet read failure (a slow `bullswarm` call, a cache still building) clears that note, and still keeps a real earlier error.
 - `run --avoid-provider` with a name that matches no provider now names the known ones in its warning (`known: agy, claude-code, ...`) instead of pointing at `bullswarm pools`, which lists pool names.
 - On the Run timeline, a cancelled gate or loop row's glyph is red, as a cancelled step or run is everywhere else on the dashboard (it was dim).
 - The Claude Code mod trusts the same shared cache files as the CLI: a `savedAt` up to 60 s ahead of the reader (was 10 s), and only a file whose pools, runs or assignments field is an array. A bad file now makes the mod ask the CLI instead of showing an empty list.
