@@ -224,6 +224,32 @@ export function catalogRows(bullswarmDir, cache = new Map()) {
   return rows.sort(byNewestStart);
 }
 
+// The marker run-control.js rewrites, in place, every time it reopens a
+// finished run. It lives beside the run directories and is not one (the scan
+// filters entries to directories starting with `wf-`).
+const REOPEN_MARKER = '.reopen-seq';
+
+// The idle scan gate. 60 s is the only bound besides the marker: a reopen
+// missed by the marker (a future path that forgets it, or a marker write lost
+// on a read-only home) shows within 60 s, never later. A new run directory or
+// a deleted one moves the workflows/ parent mtime, so those are seen on the
+// next call; retention deletes no run directory (it only removes workspaces
+// children), so the only run-dir deletion is `workflow runs delete`, which
+// moves the parent too. Every finished-to-active path funnels through
+// reopenRollup in run-control.js, which writes the marker before returning.
+const SCAN_BACKSTOP_MS = 60_000;
+
+// Gate state hangs off the caller's cache under a symbol property, not a Map
+// entry: the cache's entries are run directories only, and its sweep, size
+// and callers' assertions stay about those.
+const SCAN_GATE = Symbol('dashboardRowsScanGate');
+
+function readReopenMarker(runsRoot) {
+  // Content, not just mtime+size: two reopens inside one coarse mtime tick
+  // (or a counter that does not change the file's length) must still be seen.
+  try { return readFileSync(join(runsRoot, REOPEN_MARKER), 'utf8'); } catch { return null; }
+}
+
 /**
  * The runs in flight, without parsing every run directory.
  *
@@ -237,8 +263,9 @@ export function catalogRows(bullswarmDir, cache = new Map()) {
  *
  * With a `cache` Map held across calls, a directory first seen with a
  * finished marker is remembered finished with its directory mtime, and a
- * later call costs exactly one `statSync` of the run directory while that
- * mtime is unchanged — no marker probes, no state.json parse. A reopen
+ * later full pass costs exactly one `statSync` of the run directory while
+ * that mtime is unchanged — no marker probes, no state.json parse (a gated
+ * call costs none at all; see below). A reopen
  * moves the directory mtime (the reopen paths rename the markers aside, and
  * `writeRunState`'s temp+rename lands inside the run directory), so the
  * reopened run is probed in full again on the next call; it is listed once
@@ -248,17 +275,54 @@ export function catalogRows(bullswarmDir, cache = new Map()) {
  * that still holds a `report.json` stays finished, as it did before the memo. A directory without a finished marker is
  * never recorded: it keeps today's per-call probes and liveness. Entries
  * for directories that no longer exist are dropped.
+ *
+ * The scan itself is gated (cut F1, design C3): while the workflows/
+ * directory's mtime and the reopen marker's content are unchanged, and the
+ * 60 s backstop has not elapsed, no `readdirSync` and no per-finished-dir
+ * stat happens. The call still re-reads every directory that was not
+ * memoised as finished on the last full pass — the active rows and the runs
+ * awaiting a kernel's first state write — exactly as before, so a live row's
+ * status change is seen on the next call. A full pass runs when the parent
+ * mtime moved, the marker changed or appeared, the backstop elapsed, or the
+ * cache is new (a null cache never gates, so one-shot callers keep today's
+ * behaviour). `now` is injectable so the backstop needs no wall-clock wait.
  */
-export function activeDashboardRows(bullswarmDir, cache = null) {
+export function activeDashboardRows(bullswarmDir, cache = null, { now = Date.now } = {}) {
   const runsRoot = join(bullswarmDir, 'workflows');
   if (!existsSync(runsRoot)) {
-    if (cache) cache.clear();
+    // Never serve a gated membership for a directory that is gone.
+    if (cache) { cache.clear(); delete cache[SCAN_GATE]; }
     return [];
   }
+  let parentMtimeMs;
+  try { parentMtimeMs = statSync(runsRoot).mtimeMs; } catch { return []; }
+  const marker = readReopenMarker(runsRoot);
+  const gate = cache?.[SCAN_GATE];
+  const at = now();
+  const gated = Boolean(cache) && gate
+    && parentMtimeMs === gate.parentMtimeMs
+    && marker === gate.marker
+    && at - gate.lastPassAt < SCAN_BACKSTOP_MS;
+
+  if (gated) {
+    const rows = [];
+    const live = [];
+    for (const name of gate.liveProbeNames) {
+      const row = probeRunDir(join(runsRoot, name), name, cache);
+      if (row) rows.push(row);
+      // A run that just wrote its finished marker is now memoised and drops
+      // out of the per-call probe set; anything else stays as today.
+      if (!cache.get(name)?.finished) live.push(name);
+    }
+    gate.liveProbeNames = live;
+    return rows.sort(byNewestStart);
+  }
+
   let entries;
   try { entries = readdirSync(runsRoot, { withFileTypes: true }); } catch { return []; }
   const rows = [];
   const seen = cache ? new Set() : null;
+  const liveProbeNames = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith('wf-')) continue;
     const dir = join(runsRoot, entry.name);
@@ -266,8 +330,8 @@ export function activeDashboardRows(bullswarmDir, cache = null) {
       seen.add(entry.name);
       const memo = cache.get(entry.name);
       if (memo?.finished) {
-        // The one stat a finished run costs per tick: while the directory
-        // is unchanged, nothing of it is read.
+        // The one stat a finished run costs on a full pass: while the
+        // directory is unchanged, nothing of it is read.
         let dirMtime;
         try { dirMtime = statSync(dir).mtimeMs; } catch { dirMtime = null; }
         if (dirMtime != null && dirMtime === memo.dirMtime) continue;
@@ -276,29 +340,52 @@ export function activeDashboardRows(bullswarmDir, cache = null) {
         // and parsed in full again below.
       }
     }
-    if (FINISHED_MARKERS.some((marker) => existsSync(join(dir, marker)))) {
-      if (cache) {
-        try { cache.set(entry.name, { finished: true, dirMtime: statSync(dir).mtimeMs }); }
-        catch { /* vanished between the readdir and the stat; the sweep drops it */ }
-      }
-      continue;
-    }
-    if (cache) cache.delete(entry.name);
-    const statePath = join(dir, 'state.json');
-    if (!existsSync(statePath)) continue;
-    let raw = null;
-    try { raw = JSON.parse(readFileSync(statePath, 'utf8')); } catch { continue; }
-    // A legacy run is never ongoing, so it never reaches the running block.
-    if (isLegacyRunState(raw)) continue;
-    const state = withV2Cancellation(raw, dir);
-    if (!isOngoing(dir, state)) continue;
-    rows.push(enrichRunRow({
-      runId: entry.name, shortId: state?.shortId ?? null, runDir: dir, dir,
-      legacy: false, state, report: null, ongoing: true,
-    }));
+    const row = probeRunDir(dir, entry.name, cache);
+    if (row) rows.push(row);
+    // A directory not memoised as finished — an active run, or one whose
+    // kernel has not written a live state yet — is re-read every call, as
+    // today. One this probe just memoised as finished is not.
+    if (cache && !cache.get(entry.name)?.finished) liveProbeNames.push(entry.name);
   }
-  if (cache) for (const name of [...cache.keys()]) if (!seen.has(name)) cache.delete(name);
+  if (cache) {
+    // The vanished-entry sweep runs only on a full pass.
+    for (const name of [...cache.keys()]) if (!seen.has(name)) cache.delete(name);
+    cache[SCAN_GATE] = {
+      parentMtimeMs,
+      marker,
+      lastPassAt: at,
+      liveProbeNames,
+    };
+  }
   return rows.sort(byNewestStart);
+}
+
+/**
+ * The per-directory probe: memo check, finished-marker check, then state.json
+ * parse and liveness. Returns the active row, or null when the directory is
+ * finished, vanished, torn, legacy or not ongoing.
+ */
+function probeRunDir(dir, name, cache) {
+  if (FINISHED_MARKERS.some((marker) => existsSync(join(dir, marker)))) {
+    if (cache) {
+      try { cache.set(name, { finished: true, dirMtime: statSync(dir).mtimeMs }); }
+      catch { /* vanished between the readdir and the stat; the sweep drops it */ }
+    }
+    return null;
+  }
+  if (cache) cache.delete(name);
+  const statePath = join(dir, 'state.json');
+  if (!existsSync(statePath)) return null;
+  let raw = null;
+  try { raw = JSON.parse(readFileSync(statePath, 'utf8')); } catch { return null; }
+  // A legacy run is never ongoing, so it never reaches the running block.
+  if (isLegacyRunState(raw)) return null;
+  const state = withV2Cancellation(raw, dir);
+  if (!isOngoing(dir, state)) return null;
+  return enrichRunRow({
+    runId: name, shortId: state?.shortId ?? null, runDir: dir, dir,
+    legacy: false, state, report: null, ongoing: true,
+  });
 }
 
 function detailRow(bullswarmDir, token) {

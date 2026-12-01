@@ -5,7 +5,7 @@
 // (paused, waiting for its caller, interrupted, or finished) the command
 // applies the intent itself under that same lease.
 
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeJsonAtomic } from '../lib/fsjson.js';
 import { appendEvent } from './events.js';
@@ -39,14 +39,41 @@ export function clearRejectedRerunIntent(runDir, request) {
   }
 }
 
+// The dashboard gates its idle directory scan on this file (cut F1, design
+// C3): it is written, in place, every time a finished run is reopened. It must
+// stay a plain synchronous write, never writeJsonAtomic/temp+rename: a rename
+// moves the workflows/ parent directory's mtime and defeats the scan gate on
+// every reopen. Content, not existence, is what the gate compares.
+const REOPEN_MARKER = '.reopen-seq';
+
+function noteReopen(runDir) {
+  const marker = join(bullswarmDirOfRun(runDir), 'workflows', REOPEN_MARKER);
+  let sequence = 0;
+  try {
+    const previous = Number.parseInt(readFileSync(marker, 'utf8'), 10);
+    if (Number.isFinite(previous)) sequence = previous;
+  } catch { /* first reopen: the create moves the parent mtime once */ }
+  // The pid keeps two processes' concurrent reopens from writing identical
+  // content (the counter read is not locked); the gate compares content.
+  try { writeFileSync(marker, `${sequence + 1}:${process.pid}`); }
+  catch { /* a read-only home only delays the reopen to the 60 s backstop */ }
+}
+
 /**
  * A finished run that is reopened must stop looking finished on disk: the
  * dashboard's fast path treats `rollup.json` as a finished marker and the
  * history index row still says completed, so the reopened run vanished from
  * the running block while its Home card kept the old verdict. Archive the
  * rollup beside the archived result and re-index the run as running.
+ *
+ * The reopen marker is written first and unconditionally: a crash or an
+ * interrupted reopen that leaves no result.json or rollup.json to archive is
+ * exactly the case the marker exists for. Every finished-to-active path in
+ * this tree goes through here (resume via reopenV2RunForRetry, and offline
+ * revisions via commitRevisionUnderLease); keep it that way.
  */
 function reopenRollup(runDir, state, tag) {
+  noteReopen(runDir);
   const file = rollupPath(runDir);
   const previous = readRollup(runDir);
   if (existsSync(file)) renameSync(file, join(runDir, `rollup-before-${tag}.json`));
