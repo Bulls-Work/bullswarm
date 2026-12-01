@@ -72,7 +72,7 @@ test('--avoid-pool and --avoid-provider warn once per unknown name and keep runn
   const lines = result.stderr.split('\n').filter((line) => line.startsWith('warning:'));
   assert.deepEqual(lines, [
     'warning: --avoid-pool nosuch matches no pool (bullswarm pools lists them)',
-    'warning: --avoid-provider nowhere matches no provider (bullswarm pools lists them)',
+    'warning: --avoid-provider nowhere matches no provider (known: echo)',
   ]);
 });
 
