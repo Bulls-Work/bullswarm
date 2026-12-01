@@ -4401,7 +4401,8 @@ test('Runs and Home show single-task ledger rows, and Enter opens task detail', 
     midnight.setHours(0, 0, 0, 0);
     const clockMs = midnight.getTime() + 3 * 60_000;
     const now = () => clockMs;
-    const taskEnded = new Date(clockMs - 5 * 60_000);
+    // The finished task runs 00:00:25 to 00:02:30, inside today.
+    const taskEnded = new Date(clockMs - 30_000);
     const taskStarted = new Date(taskEnded.getTime() - 125_000);
     writeFileSync(join(home, 'state.json'), JSON.stringify({ decisionLog: [{
       kind: 'run', source: 'run', id: 'finished-task', lane: 'analyze', pool: 'echo', model: 'echo-local',
