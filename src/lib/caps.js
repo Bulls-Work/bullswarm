@@ -251,7 +251,9 @@ const LOCK_LEFTOVER_MS = 60_000;
  * Remove what a crash can leave beside the lock: renamed lock directories
  * (`.lock.stale.*`, `.lock.unlock.*`) and owner temp files (`.owner.*.tmp`).
  * Only ones older than LOCK_LEFTOVER_MS, so a break or claim in progress is
- * never touched. Best effort: a sweep never fails the caller.
+ * left alone unless it has been paused for over a minute; then its temp owner
+ * goes, its link fails, and it waits like any contender. Best effort: a sweep
+ * never fails the caller.
  */
 function sweepLockLeftovers(bullswarmDir) {
   const dir = slotsDir(bullswarmDir);
@@ -292,11 +294,21 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
     // contender paused past the owner-less grace could put its owner into the
     // next holder's fresh lock: two holders at a cap of 1.
     let made = null;
+    let claimed = false;
     try {
       mkdirSync(lockDir);
-      made = statSync(lockDir).ino;
+      claimed = true;
     } catch (err) {
       if (err?.code !== 'EEXIST') return null;
+    }
+    if (claimed) {
+      // Broken away between the mkdir and this stat: try the lock again
+      // rather than go on without it (cf review 69g372).
+      try { made = statSync(lockDir).ino; } catch {
+        if (shouldCancel?.()) return 'cancelled';
+        await sleep(LOCK_WAIT_MS);
+        continue;
+      }
     }
     if (made != null) {
       const mine = { pid: process.pid, at: Date.now() };
