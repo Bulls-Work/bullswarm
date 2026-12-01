@@ -140,7 +140,7 @@
 //       Sonnet step placed on claude-code:wati, its meter 429-stale at 75% of
 //       5h).
 
-import { FIVE_HOUR_NEAR_LIMIT_PCT, BURST_BLOCK_PCT, WINDOW_MS, windowSpent } from '../meters/framework.js';
+import { FIVE_HOUR_NEAR_LIMIT_PCT, BURST_BLOCK_PCT, WINDOW_MS, usedPctOf, windowSpent } from '../meters/framework.js';
 import { holdPins, operatorLimit, operatorLimitText, poolIsPinned } from './pool-limits.js';
 import { modelFamilyOf } from './model-family.js';
 // One strict numeric coercion for the whole codebase (src/lib/num.js): a
@@ -280,8 +280,9 @@ export function elapsedPct(meter, now = Date.now()) {
 export function paceScore(pool, now = Date.now()) {
   if (Number.isFinite(pool?.pace)) return pool.pace;
   const meter = pool?.meter;
-  if (!meter || meter.type === 'none' || meter.usedPct == null) return 0;
-  const s = elapsedPct(meter, now) - Number(meter.usedPct);
+  const used = usedPctOf(meter?.usedPct);
+  if (!meter || meter.type === 'none' || used == null) return 0;
+  const s = elapsedPct(meter, now) - used;
   return Number.isFinite(s) ? s : 0;
 }
 

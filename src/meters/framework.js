@@ -397,9 +397,9 @@ function resetIdentity(value) {
  */
 export function monotonicIntervalDelta(previous, current) {
   if (!previous || !current) return { deltaPct: null, reason: 'missing-reading' };
-  const previousUsed = Number(previous.usedPct ?? previous.utilization);
-  const currentUsed = Number(current.usedPct ?? current.utilization);
-  if (!Number.isFinite(previousUsed) || !Number.isFinite(currentUsed)) {
+  const previousUsed = usedPctOf(previous.usedPct ?? previous.utilization);
+  const currentUsed = usedPctOf(current.usedPct ?? current.utilization);
+  if (previousUsed == null || currentUsed == null) {
     return { deltaPct: null, reason: 'missing-reading' };
   }
   const previousReset = resetIdentity(previous.resetsAt ?? previous.resets_at);
