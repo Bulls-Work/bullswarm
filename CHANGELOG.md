@@ -47,6 +47,8 @@
   marked handled. Totals across several continues stay uncapped. A refused
   continue now also wakes `watch --until trouble`, instead of leaving the
   caller waiting for a wake that never came.
+- `bullswarm run --timeout` takes a plain decimal number of seconds from 1 to 604800 (7 days); hex, exponents, signs and anything else exit 2. A value above 2147483 s used to make Node clamp the timer to 1 ms and kill the worker right after it started. The worker timer itself now clamps to the same maximum, so the probe's `--timeout` cannot overflow either. `run --heartbeat` takes 1 to 604800 too, and the worker silence timer (`BULLSWARM_WORKER_SILENCE_SEC`), the run heartbeat and the `workflow watch --interval` poll are capped the same way (a huge value used to fire every millisecond).
+- `--avoid-pool` and `--avoid-provider` print `warning: --avoid-pool <name> matches no pool (bullswarm pools lists them)` on stderr for each name that matches no configured pool or provider, and the run still goes on (`--json` keeps stdout the verdict).
 
 ## 0.41.0 — Lighter dashboard, a Tokens tab and stricter Cloudflare limit wording
 
