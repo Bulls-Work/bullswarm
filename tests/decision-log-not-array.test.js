@@ -70,6 +70,8 @@ test('loadState on a non-array decisionLog returns [] and writes nothing', () =>
     });
     assert.equal(err, '');
     assert.equal(readFileSync(join(home, 'state.json'), 'utf8'), before);
-    assert.equal(readdirSync(home).length, 1);
+    // main's loader writes its .migrations.json marker on a first load; this
+    // test is about the decision log: no side file, state.json untouched.
+    assert.deepEqual(readdirSync(home).filter((f) => f !== '.migrations.json'), ['state.json']);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
