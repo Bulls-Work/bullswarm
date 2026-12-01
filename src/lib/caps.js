@@ -325,12 +325,10 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
       const landed = readLockOwner(lockDir);
       const isMine = Boolean(landed && landed.pid === mine.pid && landed.at === mine.at);
       if (linked && same && isMine) return { dir: lockDir, owner: mine, ino: made };
-      // Our owner landed in a lock this mkdir did not make: take it back out
-      // so that lock is not held in our name (it becomes owner-less, and the
-      // grace breaks it if its maker is gone).
-      if (linked && isMine && !same) {
-        try { unlinkSync(join(lockDir, 'owner.json')); } catch { /* best effort */ }
-      }
+      // Our owner landed in a lock this mkdir did not make. It is left there:
+      // nobody holds that lock in our name, so it ages out (LOCK_STALE_MS)
+      // like any other. Taking it back out by unlink deleted whatever owner
+      // sat at the path by then, a live holder's after a pause (cf iawnns).
     }
     const owner = readLockOwner(lockDir);
     let staleBy = null;
@@ -412,7 +410,7 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
  */
 function unlockSlots(lock) {
   const isMine = (owner) => Boolean(owner && owner.pid === lock.owner.pid && owner.at === lock.owner.at);
-  if (!isMine(readLockOwner(lock.dir))) return;
+  if (!stillHeld(lock)) return;
   const moved = `${lock.dir}.unlock.${process.pid}.${randomUUID().slice(0, 8)}`;
   try { renameSync(lock.dir, moved); } catch { return; }
   if (isMine(readLockOwner(moved))) {
