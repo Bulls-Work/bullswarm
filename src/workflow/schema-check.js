@@ -229,9 +229,10 @@ export function unsatisfiableSchemaIssues(schema, base = '') {
         add(low, `${low} ${node[low]} and ${high} ${node[high]} leave no value that fits`);
       }
     }
-    if (allowsOnly(node, ['object']) && node.additionalProperties === false && Array.isArray(node.required) && isObject(node.properties)) {
+    const listed = node.properties === undefined ? {} : node.properties;
+    if (allowsOnly(node, ['object']) && node.additionalProperties === false && Array.isArray(node.required) && isObject(listed)) {
       for (const name of node.required) {
-        if (typeof name === 'string' && !hasOwn(node.properties, name)) {
+        if (typeof name === 'string' && !hasOwn(listed, name)) {
           add('required', `required "${name}" is not in properties and additionalProperties is false, so no object has it`);
         }
       }
