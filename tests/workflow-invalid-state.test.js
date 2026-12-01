@@ -251,3 +251,21 @@ test('resume, steer, cancel, continue and add refuse a run whose goal.json descr
   assert.match(shown.stdout, /invalid state/, shown.stdout);
 });
 
+
+// #62 review nfy27s nit: the CLI reader tests above write markers by hand
+// with no state stamp, so the staleness rule was only unit-tested. Here a
+// verb writes the marker (with its stamp), runs show reports it, and a hand
+// edit of state.json makes show and result stop reporting it.
+test('readers report a verb-written marker and ignore it once state.json is edited', (t) => {
+  const r = brokenRun(t, 'bogus');
+  assert.equal(cli(r.home, ['steer', r.token, '--message', 'hi']).status, 1);
+  const marker = JSON.parse(readFileSync(join(r.runDir, 'state-invalid.json'), 'utf8'));
+  assert.ok(marker.state && Number.isFinite(marker.state.size), 'the verb stamps the marker');
+  assert.match(cli(r.home, ['runs', 'show', r.token]).stdout, /invalid state/);
+  // A hand edit (still invalid, but a different file) makes the marker stale.
+  writeFileSync(r.file, `${readFileSync(r.file, 'utf8')}\n\n`);
+  const shown = cli(r.home, ['runs', 'show', r.token]);
+  assert.doesNotMatch(shown.stdout + shown.stderr, /invalid state|invalid saved state/);
+  const result = cli(r.home, ['runs', 'result', r.token]);
+  assert.doesNotMatch(result.stdout + result.stderr, /invalid saved state/);
+});
