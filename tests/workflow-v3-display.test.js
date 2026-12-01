@@ -130,6 +130,24 @@ test('gates and loops are rows placed in the phase they head or close', () => {
   assert.equal(controlRows(other)[0].text, "loop polish · round 2 of 3 · until check's evidence passed · round 1: did not hold");
 });
 
+// #67 review wekcis nit: only the loop half of "cancelled with the run" had
+// a test. A cancelled run's waiting or pending gate reads cancelled, with no
+// continue command; a gate that already passed keeps its own words.
+test('a cancelled run shows its waiting or pending gate as cancelled with the run', () => {
+  const { state } = realRow(GATED);
+  const cancelled = structuredClone(state);
+  cancelled.lifecycle.status = 'cancelled';
+  for (const status of ['waiting', 'pending']) {
+    cancelled.controlNodes = [{ id: 'approve', type: 'gate', status, at: null }];
+    const gate = controlRows(cancelled).find((row) => row.id === 'approve');
+    assert.equal(gate.text, 'gate approve · cancelled with the run', status);
+    assert.equal(gate.role, 'cancelled');
+    assert.equal(gate.command, undefined, `${status}: no continue command on a cancelled run`);
+  }
+  cancelled.controlNodes = [{ id: 'approve', type: 'gate', status: 'passed', at: null, reason: 'continued' }];
+  assert.equal(controlRows(cancelled).find((row) => row.id === 'approve').text, 'gate approve · passed · continued by the caller');
+});
+
 test('each attempt carries its checked answer and its loop round', () => {
   const row = realRow(GATED);
   const byId = new Map(row.state.attempts.map((attempt) => [attempt.id, attempt]));
