@@ -146,15 +146,17 @@ async function runV2Kernel({
   if (resuming) {
     if (!existsSync(goalPath(runDir)) || !existsSync(statePath(runDir))) throw new Error('unsupported old autonomous run: V2 goal.json and state.json are required');
     const durableGoal = JSON.parse(readFileSync(goalPath(runDir), 'utf8'));
-    try { state = deserializeV2DurableState(readFileSync(statePath(runDir), 'utf8')); }
-    catch (error) {
+    try {
+      state = deserializeV2DurableState(readFileSync(statePath(runDir), 'utf8'));
+      // A valid state.json that disagrees with goal.json cannot be resumed either.
+      assertV2Resume(durableGoal, state, { runId: id });
+    } catch (error) {
       // Leave the fact where watch, runs show and runs result read it.
       // An unreadable file (EACCES, EIO) is marked like an invalid one, as invalidStateOf does.
       if (error instanceof V2StateValidationError || error?.code) writeInvalidStateMarker(runDir, error.message, 'kernel');
       throw error;
     }
     clearInvalidStateMarker(runDir);
-    assertV2Resume(durableGoal, state, { runId: id });
     // 0.38.0 (D1): only a run marked programFormat 3 is driven. An earlier
     // Bullswarm's run stays view-only here too, so a direct kernel start
     // cannot drive it either (the CLI's drivableRunRefusal says the same).
