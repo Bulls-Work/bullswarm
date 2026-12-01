@@ -246,15 +246,15 @@ Trailing `<task text...>` is mutually exclusive with `--prompt` and `--task-file
 | `--prompt <text>` | pass the task text inline as one flag value | unset |
 | `--effort <high\|medium\|low>` | override the effort tier used for model-tier routing | derived from `--lane` (analyze→medium, build→medium, chore→low) |
 | `--reasoning <low\|medium\|high\|xhigh\|max\|default>` | run-wide thinking-level override, clamped to what the picked pool's connector accepts; `default` passes nothing | strategy reasoning setting for the effort tier, else the connector default |
-| `--timeout <seconds>` | hard wall-clock kill timer for the delegate process | none — the delegate is allowed to run to completion |
-| `--heartbeat <seconds>` | print one compact progress heartbeat to stderr per interval without streaming delegate output | off |
+| `--timeout <seconds>` | hard wall-clock limit per attempt, a plain number of seconds from 1 to 604800 (7 days; anything else exits 2): the worker is killed after that many seconds, the verdict reads `timeout after <N>s` with failure kind `interrupted` (a process failure, so the one retry runs unless `--no-retry`) | none — the delegate is allowed to run to completion |
+| `--heartbeat <seconds>` | print one compact progress heartbeat to stderr per interval without streaming delegate output; a plain number of seconds from 1 to 604800 (anything else exits 2) | off |
 | `--answer-schema <file>` | a JSON schema for a typed answer; the verdict carries `answer` and `answerCheck`, and a mismatch is failure kind `schema` | none |
 | `--check <cmd>` | a command Bullswarm runs, read-only, in `--add-dir` after the worker finishes; exit 0 proves the step (`proof: proven by command`), a non-zero exit is failure kind `failed-evidence` with the command's tail and gets the one same-pool retry. Repeat for up to 5 checks, run in the order given. A command that starts with `--` is given as `--check=--x` | none |
 | `--check-timeout <seconds>` | time limit for each `--check` command, a whole number of seconds from 1 to 600; needs `--check` | 120 s (the evidence default) |
 | `--no-retry` | one attempt only | off — one retry |
-| `--avoid-pool <pool,...>` | never route this task to these pools | unset |
+| `--avoid-pool <pool,...>` | never route this task to these pools; a name that matches no pool prints a warning on stderr and the run goes on | unset |
 | `--use-provider <provider,...>` | route only to pools of these providers | unset |
-| `--avoid-provider <provider,...>` | never route to pools of these providers | unset |
+| `--avoid-provider <provider,...>` | never route to pools of these providers; a name that matches no provider prints a warning on stderr and the run goes on | unset |
 | `--dry-run` | print the kernel's routing pick, the forecast, and the exact command that would be spawned, without spawning, recording a run, registering an assignment, or writing the decision log | off (dispatches for real) |
 | `--no-caller` | accepted and ignored for one release: the calling agent is never a pool of its own run | removed in 0.37.0 |
 | `--json` | print the compact machine-readable verdict; top-level `pool` and `model` name who ran the last attempt (null when nothing was dispatched; `pick` keeps the same two beside the command); its last field, details, is the command for the full record and per-attempt cost (`bullswarm workflow runs result <shortId> --json`) | human-readable summary ending with the run id and that command |
