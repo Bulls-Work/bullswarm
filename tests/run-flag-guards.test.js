@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { runStepRequest } from '../src/lib/run-step.js';
+import { runStepRequest, unknownAvoidWarnings } from '../src/lib/run-step.js';
 
 const REPO = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const BIN = join(REPO, 'bin', 'bullswarm.js');
@@ -124,3 +124,11 @@ test('the watch poll delay never exceeds what a 32-bit timer can hold', async ()
   assert.equal(pollDelayMs(30), 100);
   assert.equal(pollDelayMs(5000), 5000);
 });
+
+test('with no pool known, an --avoid-provider warning says no provider is known', () => {
+  const route = { pools: { avoid: [] }, providers: { avoid: ['nowhere'] } };
+  assert.deepEqual(unknownAvoidWarnings({ route }, []), [
+    'warning: --avoid-provider nowhere matches no provider (no provider is known)',
+  ]);
+});
+

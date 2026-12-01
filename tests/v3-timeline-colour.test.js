@@ -11,7 +11,7 @@ delete process.env.BULLSWARM_ASCII;
 const { controlRowLines } = await import('../src/workflow/v3-timeline.js');
 const { tint } = await import('../src/workflow/dashboard-ansi.js');
 
-const row = (role) => ({ type: 'gate', role, glyph: '■', text: `gate approve · ${role}`, at: '2026-12-01T10:00:00.000Z' });
+const row = (role, type = 'gate') => ({ type, role, glyph: '■', text: `gate approve · ${role}`, at: '2026-12-01T10:00:00.000Z' });
 
 test('a cancelled gate or loop row paints its glyph red, like a blocked one', () => {
   const red = tint('■', 'red');
@@ -19,3 +19,9 @@ test('a cancelled gate or loop row paints its glyph red, like a blocked one', ()
   assert.ok(controlRowLines(row('blocked'), 80)[0].text.includes(red));
   assert.ok(controlRowLines(row('cancelled'), 80)[0].text.includes(red), JSON.stringify(controlRowLines(row('cancelled'), 80)[0].text));
 });
+
+test('a cancelled loop row is red too: the colour does not depend on the row type', () => {
+  const red = tint('■', 'red');
+  assert.ok(controlRowLines(row('cancelled', 'loop'), 80)[0].text.includes(red));
+});
+
