@@ -33,6 +33,7 @@ const BAD = [
   ['minItems above maxItems', { type: 'array', minItems: 3, maxItems: 1 }, 'minItems', /minItems.*maxItems/],
   ['minProperties above maxProperties', { type: 'object', minProperties: 3, maxProperties: 1 }, 'minProperties', /minProperties.*maxProperties/],
   ['required missing from closed properties', { type: 'object', required: ['gone'], properties: { here: { type: 'string' } }, additionalProperties: false }, 'required', /"gone".*properties/],
+  ['required under a closed object with no properties', { type: 'object', required: ['x'], additionalProperties: false }, 'required', /"x".*properties/],
   ['integer or number minimum above maximum', { type: ['integer', 'number'], minimum: 5, maximum: 1 }, 'minimum', /minimum.*maximum/],
   ['string-only minLength above maxLength', { type: 'string', minLength: 5, maxLength: 1 }, 'minLength', /minLength.*maxLength/],
   ['number-only minimum above maximum', { type: 'number', minimum: 5, maximum: 1 }, 'minimum', /minimum.*maximum/],
