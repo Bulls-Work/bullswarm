@@ -12,7 +12,6 @@ import { createV2GoalDocument } from '../src/workflow/v2-state.js';
 import { runV2AutonomousWorkflow } from '../src/workflow/v2-runtime.js';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
 import { outsideBlockers } from '../src/workflow/time-box.js';
-import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 
 const REQUIREMENT = { id: 'deliver', text: 'Deliver the requested files and validate them.' };
 
@@ -29,9 +28,8 @@ function gitRepo(workspace) {
   execFileSync('git', ['-C', workspace, '-c', 'user.name=Acme Dev', '-c', 'user.email=dev@example.com', 'commit', '-qm', 'seed']);
 }
 
-// `v3`: the goal carries the implicit requirement a v3 program needs.
-function fixture(t, settings = {}, { v3 = false } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'bullswarm-evidence-runtime-'));
+function fixture(t, settings = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'bullswarm-outside-placeholder-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const workspace = join(root, 'repo');
   const bullswarmDir = join(root, 'home');
@@ -40,7 +38,7 @@ function fixture(t, settings = {}, { v3 = false } = {}) {
   gitRepo(workspace);
   const goalDocument = createV2GoalDocument({
     goal: 'Deliver the requested files', cwd: workspace,
-    requirements: v3 ? implicitV3Requirements('Deliver the requested files') : [REQUIREMENT],
+    requirements: [REQUIREMENT],
     settings: { executionMode: 'program', workspaceMode: 'shared', scout: false, plannerMode: 'caller', concurrency: 1, ...settings },
   });
   return { root, workspace, bullswarmDir, goalDocument };
@@ -84,11 +82,10 @@ function realDispatch({ worker = null, runStepEvidence = null, seen = [] } = {})
   };
 }
 
-// `steps` launches a v3 program (f from fixture(t, settings, { v3: true })).
-function launch(f, { runId, actions, steps, dispatch, dependencies = {} }) {
+function launch(f, { runId, actions, dispatch, dependencies = {} }) {
   return runV2AutonomousWorkflow({
     bullswarmDir: f.bullswarmDir, goalDocument: f.goalDocument, pools: [], runId, parentEnv: {},
-    initialPlannerResponse: steps ? programV3(steps) : program(actions),
+    initialPlannerResponse: program(actions),
     dependencies: { savedRunTwin: true, refreshPools: async () => null, dispatchV2Action: dispatch, ...dependencies },
   });
 }
