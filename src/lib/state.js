@@ -573,11 +573,22 @@ function homeMigrationFingerprint(bullswarmDir) {
   return `${files.join('|')}|${copies}`;
 }
 
+function hasLiveLegacyCopy(bullswarmDir) {
+  return [...legacyConnectorPoolNames(bullswarmDir)].some((name) => migratedPoolName(name) !== name);
+}
+
 function homeMigrationNeeded(bullswarmDir) {
   const fingerprint = homeMigrationFingerprint(bullswarmDir);
   const cached = migrationCheckCache.get(bullswarmDir);
   if (cached && cached.fingerprint === fingerprint) return cached.needed;
-  if (readHomeMigrations(bullswarmDir).poolRenameMigrated === true) {
+  // A live pre-rename copy (opencode2.json) keeps its names only while it is
+  // there; once it is retired its keys must be renamed, so a clean marker is
+  // cleared while one is live instead of skipping that rename for good (#39).
+  const legacyLive = hasLiveLegacyCopy(bullswarmDir);
+  const marker = readHomeMigrations(bullswarmDir);
+  if (legacyLive && marker.poolRenameMigrated === true) {
+    recordHomeMigrations(bullswarmDir, { poolRenameMigrated: false });
+  } else if (!legacyLive && marker.poolRenameMigrated === true) {
     migrationCheckCache.set(bullswarmDir, { fingerprint, needed: false });
     return false;
   }
@@ -586,7 +597,8 @@ function homeMigrationNeeded(bullswarmDir) {
     return false;
   }
   const needed = homeMigrationNeededUncached(bullswarmDir);
-  if (!needed && homeJsonSurfacesReadable(bullswarmDir)) {
+  // Not recorded while a legacy copy is live (see above).
+  if (!needed && homeJsonSurfacesReadable(bullswarmDir) && !legacyLive) {
     recordHomeMigrations(bullswarmDir, { poolRenameMigrated: true });
   }
   migrationCheckCache.set(bullswarmDir, { fingerprint, needed });
@@ -645,7 +657,8 @@ function migrateHomeLocked(bullswarmDir) {
   for (const file of warnings) {
     console.warn(`pool rename migration kept both names in ${file}`);
   }
-  if (warnings.size === 0 && !homeMigrationNeededUncached(bullswarmDir) && homeJsonSurfacesReadable(bullswarmDir)) {
+  if (warnings.size === 0 && !homeMigrationNeededUncached(bullswarmDir) && homeJsonSurfacesReadable(bullswarmDir)
+    && !hasLiveLegacyCopy(bullswarmDir)) {
     recordHomeMigrations(bullswarmDir, { poolRenameMigrated: true });
     migrationCheckCache.set(bullswarmDir, { fingerprint: homeMigrationFingerprint(bullswarmDir), needed: false });
   }
