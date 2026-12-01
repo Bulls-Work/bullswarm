@@ -375,8 +375,10 @@ test('F1: a holder whose lock was broken and re-taken does not remove the new ho
       }
       return seen;
     };
-    const holder = await acquireCallerSlot({ bullswarmDir: dir, caller, sleep: tick, pollMs: 1, listSlotsFn });
-    assert.equal(holder.group, 'lead');
+    // Since cf review bqsuz2 a holder that lost its lock before its mark
+    // committed takes the mark back and waits; cancel that wait here.
+    const holder = await acquireCallerSlot({ bullswarmDir: dir, caller, sleep: tick, pollMs: 1, listSlotsFn, shouldCancel: () => retaken });
+    assert.equal(holder.cancelled, true, 'a holder that lost its lock is not admitted');
     assert.equal(retaken, true, 'the lock changed hands inside the holder\'s critical section');
     assert.equal(existsSync(lockDir), true, 'the unlock left the new holder\'s lock in place');
     assert.deepEqual(JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf8')), newOwner);
@@ -853,8 +855,9 @@ test('F1: unlock never moves aside a lock that is already another holder\'s', as
       }
       return seen;
     };
-    const holder = await acquireCallerSlot({ bullswarmDir: dir, caller, sleep: tick, pollMs: 1, listSlotsFn });
+    const holder = await acquireCallerSlot({ bullswarmDir: dir, caller, sleep: tick, pollMs: 1, listSlotsFn, shouldCancel: () => retaken });
     fs.renameSync = realRename;
+    assert.equal(holder.cancelled, true, 'a holder that lost its lock is not admitted (cf review bqsuz2)');
     syncBuiltinESMExports();
     assert.deepEqual(JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf8')), c1, 'C1 still holds the lock');
     holder.release();

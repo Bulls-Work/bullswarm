@@ -324,7 +324,7 @@ async function lockSlots({ bullswarmDir, sleep, shouldCancel, alive }) {
       try { same = statSync(lockDir).ino === made; } catch { same = false; }
       const landed = readLockOwner(lockDir);
       const isMine = Boolean(landed && landed.pid === mine.pid && landed.at === mine.at);
-      if (linked && same && isMine) return { dir: lockDir, owner: mine };
+      if (linked && same && isMine) return { dir: lockDir, owner: mine, ino: made };
       // Our owner landed in a lock this mkdir did not make: take it back out
       // so that lock is not held in our name (it becomes owner-less, and the
       // grace breaks it if its maker is gone).
@@ -423,6 +423,15 @@ function unlockSlots(lock) {
   try { renameSync(moved, lock.dir); } catch { /* swept later */ }
 }
 
+/** True while the lock path is still the directory this holder made, with its owner in it. */
+function stillHeld(lock) {
+  let ino = null;
+  try { ino = statSync(lock.dir).ino; } catch { return false; }
+  if (lock.ino != null && ino !== lock.ino) return false;
+  const owner = readLockOwner(lock.dir);
+  return Boolean(owner && owner.pid === lock.owner.pid && owner.at === lock.owner.at);
+}
+
 const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });
 
 /**
@@ -481,6 +490,18 @@ export async function acquireCallerSlot({
           slot.admitted = true;
           try { writeSlot(bullswarmDir, slot); } catch { /* still runs; it just shows as waiting */ }
           take = true;
+          // The mark commits only if the lock is still the one this holder
+          // took. A breaker paused between deciding and renaming can move a
+          // live lock aside, and a third contender take the path before the
+          // put-back (cf review bqsuz2); no rename can be made conditional on
+          // which lock it hits. A holder that still holds the lock here was
+          // the only one inside up to now, so any later holder lists after
+          // this mark and sees it; one that lost it takes the mark back.
+          if (lock && !stillHeld(lock)) {
+            slot.admitted = false;
+            try { writeSlot(bullswarmDir, slot); } catch { removeSlot(bullswarmDir, slot.id); }
+            take = false;
+          }
         }
       }
     } finally {
