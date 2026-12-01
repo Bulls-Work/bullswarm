@@ -1,0 +1,99 @@
+// The slots lock under load (found 1 Dec: the F1 stress test crashed with
+// ENOTEMPTY while three full suites ran at once). A contender that made the
+// lock directory and was paused past the owner-less grace before writing its
+// owner lost the lock to a breaker; its owner write could then land in the
+// next holder's fresh lock, and the breaker's remove could race that write.
+// Each test runs in a throwaway bullswarm dir; no worker CLI, no ~/.bullswarm.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { acquireCallerSlot, normalizeCaps, slotsDir, writeCaps } from '../src/lib/caps.js';
+
+const tick = () => new Promise((resolve) => { setTimeout(resolve, 2); });
+const home = () => realpathSync(mkdtempSync(join(tmpdir(), 'bs-caps-race-')));
+const caps = (callers) => normalizeCaps({ callers, pools: {} });
+
+test('breaking a stale lock never throws when its remove races a write (ENOTEMPTY)', async () => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const dir = home();
+  const realRm = fs.rmSync;
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const lockDir = join(slotsDir(dir), '.lock');
+    mkdirSync(lockDir, { recursive: true });
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lockDir, old, old);
+    let threw = 0;
+    fs.rmSync = function patched(path, ...rest) {
+      if (!threw && String(path).includes('.lock.stale.')) {
+        threw += 1;
+        const err = new Error(`ENOTEMPTY: directory not empty, rmdir '${path}'`);
+        err.code = 'ENOTEMPTY';
+        throw err;
+      }
+      return realRm.call(this, path, ...rest);
+    };
+    syncBuiltinESMExports();
+    let sleeps = 0;
+    const slot = await acquireCallerSlot({
+      bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1,
+      shouldCancel: () => sleeps > 50,
+      sleep: async () => { sleeps += 1; await tick(); },
+    });
+    fs.rmSync = realRm;
+    syncBuiltinESMExports();
+    assert.equal(threw, 1, 'the stale-lock remove raced a write');
+    assert.equal(slot.group, 'lead', 'the slot was still taken');
+    slot.release();
+  } finally {
+    fs.rmSync = realRm;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a contender whose new lock was broken before its owner landed never writes into the next holder\'s lock', async () => {
+  const { default: fs } = await import('node:fs');
+  const { syncBuiltinESMExports } = await import('node:module');
+  const dir = home();
+  const realWrite = fs.writeFileSync;
+  try {
+    writeCaps(dir, caps({ lead: { max: 1 } }));
+    const lockDir = join(slotsDir(dir), '.lock');
+    const next = { pid: process.pid, at: 4242 };
+    let fired = false;
+    fs.writeFileSync = function patched(path, ...rest) {
+      const p = String(path);
+      if (!fired && p.startsWith(slotsDir(dir)) && p.includes('owner')) {
+        fired = true;
+        // A breaker takes this contender's lock away (as it would after the
+        // owner-less grace), and the next holder takes a fresh lock with its
+        // own owner, all before this contender's owner write lands.
+        if (existsSync(lockDir)) renameSync(lockDir, `${lockDir}.stale.test`);
+        mkdirSync(lockDir);
+        realWrite.call(this, join(lockDir, 'owner.json'), `${JSON.stringify(next)}\n`);
+      }
+      return realWrite.call(this, path, ...rest);
+    };
+    syncBuiltinESMExports();
+    let sleeps = 0;
+    const slot = await acquireCallerSlot({
+      bullswarmDir: dir, caller: { name: 'lead', cwd: '/w' }, pollMs: 1,
+      shouldCancel: () => sleeps >= 3,
+      sleep: async () => { sleeps += 1; await tick(); },
+    });
+    fs.writeFileSync = realWrite;
+    syncBuiltinESMExports();
+    assert.equal(fired, true, 'the race was staged');
+    assert.ok(existsSync(join(lockDir, 'owner.json')), 'the next holder\'s lock was taken over and removed');
+    assert.deepEqual(JSON.parse(readFileSync(join(lockDir, 'owner.json'), 'utf8')), next, 'the next holder still owns its lock');
+    assert.equal(slot.cancelled, true, 'the contender waited for the held lock instead of entering');
+  } finally {
+    fs.writeFileSync = realWrite;
+    syncBuiltinESMExports();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
