@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- agy 1.5.22 works again on `agy:claude`: that agy refuses the pinned `claude-sonnet-4-6` and serves Claude Opus 5.5 and Sonnet 5.5, so `agy:claude` now pins `claude-sonnet-5-5`, folds the new effort-suffixed ids (`claude-sonnet-5-5-low`), and sends `--effort` at each tier's own level (medium `medium`, low `low`). The 18 Nov tier rules stay: no high pick, Opus on medium, Sonnet on low. The new Gemini 4 Neon (`gemini-4-neon`) is listed and runs when pinned, but is never suggested until a benchmark places it. The fallback model list follows 1.5.22 (Argon, 3.8 Flash and GPT-OSS are gone); an older agy keeps its own models and rules.
+- A failed meter read now logs its reason next to its code in `~/.bullswarm/meters/reads.jsonl` (`detail`, the first line, at most 160 characters). From 1 Dec 06:37Z to 3 Dec 00:58Z, 504 agy reads logged only `cli_error`, and the cause could not be recovered.
 - The Claude Code mod no longer keeps showing `meters not ready yet` after the meters have loaded: a later quiet read failure (a slow `bullswarm` call, a cache still building) clears that note, and still keeps a real earlier error.
 - `run --avoid-provider` with a name that matches no provider now names the known ones in its warning (`known: agy, claude-code, ...`) instead of pointing at `bullswarm pools`, which lists pool names.
 - On the Run timeline, a cancelled gate or loop row's glyph is red, as a cancelled step or run is everywhere else on the dashboard (it was dim).
