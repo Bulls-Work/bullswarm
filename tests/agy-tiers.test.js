@@ -8,7 +8,9 @@ import { readFileSync } from 'node:fs';
 import { buildStrategy, discoverConnectorModels } from '../src/lib/strategy.js';
 import { argvWithModel } from '../src/lib/worker-argv.js';
 import { resolveReasoningLevel } from '../src/lib/reasoning.js';
-import { connectors } from '../src/providers/agy/provider.mjs';
+import * as agyModule from '../src/providers/agy/provider.mjs';
+
+const { connectors } = agyModule;
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const AGY_DIR = join(REPO, 'src', 'providers', 'agy');
@@ -18,7 +20,9 @@ const MODELS_TXT = readFileSync(join(FIXTURES, 'models.txt'), 'utf8');
 async function setup() {
   const template = JSON.parse(readFileSync(join(AGY_DIR, 'connector.json'), 'utf8'));
   const [agy, claude] = connectors({ template });
-  const provider = { name: 'agy', ctx: { now: () => Date.now() } };
+  // The provider's own discovery reads the fixture; without `module` the
+  // strategy falls back to spawning the real `agy models`.
+  const provider = { name: 'agy', module: agyModule, ctx: { now: () => Date.now() } };
   const executor = async () => MODELS_TXT;
   
   const discoveries = {
