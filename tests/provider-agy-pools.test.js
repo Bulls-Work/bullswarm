@@ -439,14 +439,14 @@ test('C: a quota failure at dispatch on agy stores no hold on either pool; a sig
 
 test('D: --use-provider agy with a Claude model runs on agy:claude, with a Gemini model on agy', async (t) => {
   const home = tempHome(t);
-  const parsed = runStepRequest({ lane: 'build', 'use-provider': 'agy', model: 'claude-opus-4-6-thinking', rest: ['do it'], check: 'true' }, { cwd: home });
+  const parsed = runStepRequest({ lane: 'build', 'use-provider': 'agy', model: 'claude-opus-5-5', rest: ['do it'], check: 'true' }, { cwd: home });
   assert.equal(parsed.error, undefined, parsed.error);
   const step = runStepProgram(parsed.request).steps[0];
-  assert.deepEqual([step.model, step.route], ['claude-opus-4-6-thinking', { providers: { use: ['agy'] } }]);
+  assert.deepEqual([step.model, step.route], ['claude-opus-5-5', { providers: { use: ['agy'] } }]);
 
   for (const [buckets, model, expected] of [
-    [GEMINI_BEHIND, 'claude-opus-4-6-thinking', 'agy:claude'],
-    [GEMINI_BEHIND, 'gpt-oss-120b-medium', 'agy:claude'],
+    [GEMINI_BEHIND, 'claude-opus-5-5', 'agy:claude'],
+    [GEMINI_BEHIND, 'claude-sonnet-5-5', 'agy:claude'],
     [CLAUDE_BEHIND, 'gemini-4-carbon', 'agy'],
     [CLAUDE_BEHIND, 'gemini-4-hydrogen', 'agy'],
   ]) {
@@ -455,7 +455,8 @@ test('D: --use-provider agy with a Claude model runs on agy:claude, with a Gemin
     const preview = await previewStepPick({ action, pools, bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home, now: NOW });
     assert.equal(preview.pick?.pool, expected, `${model}: ${preview.why}`);
     assert.ok(pairAt(preview.pick.command, '--model', model), preview.pick.command.join(' '));
-    assert.equal(preview.pick.command.includes('--effort'), expected === 'agy', preview.pick.command.join(' '));
+    // Since agy 1.5.22 the Claude 5.5 models take --effort too.
+    assert.ok(preview.pick.command.includes('--effort'), preview.pick.command.join(' '));
 
     // The same through dispatch: the worker runs the pinned model on the pool that serves it.
     const ran = [];
@@ -470,11 +471,11 @@ test('D: a Gemini model is never dispatched on agy:claude, nor a Claude or GPT-O
   const action = { id: 'task', lane: 'build', effort: 'high' };
   const names = (model, opts = {}) => prepareV2DispatchPools(pools, action, 'high', { preferredModel: model, now: NOW, ...opts })
     .map((p) => p.name).filter((name) => name.startsWith('agy'));
-  for (const model of ['gemini-4-carbon', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-3.8-flash']) {
+  for (const model of ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen']) {
     assert.deepEqual(names(model), ['agy'], model);
     assert.deepEqual(names(model, { strictPool: 'agy:claude' }), [], `${model} pinned to agy:claude`);
   }
-  for (const model of ['claude-opus-4-6-thinking', 'claude-sonnet-4-6', 'gpt-oss-120b-medium']) {
+  for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
     assert.deepEqual(names(model), ['agy:claude'], model);
     assert.deepEqual(names(model, { strictPool: 'agy' }), [], `${model} pinned to agy`);
   }

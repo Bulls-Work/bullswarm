@@ -437,7 +437,9 @@ export async function getMeterReading(pool, opts = {}) {
         rawSnapshot = await reader({ maxAgeMs: force ? (opts.shareMs ?? FORCED_SHARE_MS) : FRESH_MS, nowMs });
         logMeterRead(cache.dir, pool, { force, ok: true });
       } catch (readErr) {
-        logMeterRead(cache.dir, pool, { force, ok: false, error: meterErrorText(readErr) });
+        logMeterRead(cache.dir, pool, {
+          force, ok: false, error: meterErrorText(readErr), detail: readErr?.message ?? null,
+        });
         throw readErr;
       }
       // A provider reader is authoritative, with one exception: a refusal
@@ -525,15 +527,22 @@ function sharedReading(cache, pool, cachedBefore, { force, nowMs, waited, shareM
 
 /**
  * One line per provider usage call in `<meters>/reads.jsonl`, so the load a
- * fleet puts on a usage endpoint can be counted. Kept to the last
- * READ_LOG_KEEP lines; best effort, never blocks a read.
+ * fleet puts on a usage endpoint can be counted. A failed read keeps its
+ * reason (`detail`, the first line of the error, cut to READ_DETAIL_MAX)
+ * beside its code: a code alone (`cli_error`) left a two-day agy outage
+ * undiagnosable. Kept to the last READ_LOG_KEEP lines; best effort, never
+ * blocks a read.
  */
 const READ_LOG_KEEP = 20_000;
-export function logMeterRead(dir, pool, { force = false, ok = true, error = null } = {}) {
+const READ_DETAIL_MAX = 160;
+export function logMeterRead(dir, pool, { force = false, ok = true, error = null, detail = null } = {}) {
   try {
     const path = join(dir, 'reads.jsonl');
+    const reason = typeof detail === 'string' ? detail.trim().split(/\r?\n/)[0].slice(0, READ_DETAIL_MAX) : '';
     const line = JSON.stringify({
-      at: new Date().toISOString(), pool, pid: process.pid, force, ok, ...(error ? { error } : {}),
+      at: new Date().toISOString(), pool, pid: process.pid, force, ok,
+      ...(error ? { error } : {}),
+      ...(!ok && reason && reason !== error ? { detail: reason } : {}),
     });
     appendFileSync(path, `${line}\n`);
     if (Math.random() < 0.01) {

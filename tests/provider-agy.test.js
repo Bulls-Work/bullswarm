@@ -118,8 +118,8 @@ test('agy validates as a first-class provider with two pools sharing one credent
   }
   assert.equal(agy.model, 'gemini-4-hydrogen');
   // Each pool lists only its own quota group's models; orchestrators in neither.
-  assert.deepEqual(agy.knownModels, ['gemini-4-carbon', 'gemini-4-argon', 'gemini-4-hydrogen', 'gemini-3.8-flash']);
-  assert.deepEqual(claude.knownModels, ['claude-sonnet-4-6', 'claude-opus-4-6-thinking', 'gpt-oss-120b-medium']);
+  assert.deepEqual(agy.knownModels, ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen']);
+  assert.deepEqual(claude.knownModels, ['claude-opus-5-5', 'claude-sonnet-5-5']);
   assert.ok(claude.knownModels.includes(claude.model));
 });
 
@@ -348,9 +348,8 @@ test('discovery folds effort suffixes into base ids per pool and leaves the orch
     assert.ok(call.timeoutMs > 0 && call.timeoutMs <= 20_000);
     assert.equal(typeof call.env, 'object');
   }
-  // The connector's fallback list is the same folded list.
-  assert.deepEqual(agy.knownModels, gemini.models.map((m) => m.id));
-  assert.deepEqual(claude.knownModels, other.models.map((m) => m.id));
+  // This fixture is agy 1.5.10's list; the fallback list now follows 1.5.22
+  // and is checked against that output in agy-1-5-22.test.js.
 
   // One `agy models` call serves both pools on the same login, both directly and through discoverAllModels.
   assert.equal(calls.length, 1, 'agy models should run once for both agy and agy:claude');
@@ -408,8 +407,10 @@ test('reasoning: carbon at xhigh clamps to high, hydrogen keeps xhigh, Claude an
     const argv = argvWithModel(claude, { taskFile: '/w/task.md', cwd: '/w' }, model, null, record);
     assert.ok(!argv.includes('--effort'), `${model}: ${argv.join(' ')}`);
   }
+  // With no model named, agy:claude runs its pinned claude-sonnet-5-5, which
+  // takes --effort since agy 1.5.22.
   const unnamed = resolveReasoningLevel({ connector: claude, tier: 'high', model: null, strategy });
-  assert.equal(unnamed.applied, null);
+  assert.equal(unnamed.applied, 'high');
   // The template's skipModels still guard a Claude id pinned on the Gemini pool.
   assert.equal(at(agy, 'claude-opus-4-6-thinking', 'high').source, 'skipped-model');
 });
@@ -632,7 +633,7 @@ test('argv: a connector-default dispatch still names the pool model, so agy:clau
   const template = JSON.parse(readFileSync(join(REPO, 'src/providers/agy/connector.json'), 'utf8'));
   const [gemini, claude] = connectors({ template });
   const paths = { taskFile: '/runs/r1/task-a.md', cwd: '/work/repo' };
-  for (const [pool, model] of [[gemini, 'gemini-4-carbon'], [claude, 'claude-sonnet-4-6']]) {
+  for (const [pool, model] of [[gemini, 'gemini-4-carbon'], [claude, 'claude-sonnet-5-5']]) {
     // No tier assignment and no exclusions: core leaves the model to the connector (model null).
     const resolved = resolveDispatchModel(pool, 'high', {});
     assert.deepEqual([resolved.model, resolved.source], [null, 'connector-default']);

@@ -38,8 +38,19 @@ const POOL_GROUPS = {
 // (spawn, stream, meter, credential group) is the template's.
 const CLAUDE_POOL = {
   name: 'agy:claude',
-  model: 'claude-sonnet-4-6',
+  // agy 1.5.22 serves Claude Opus 5.5 and Sonnet 5.5 and refuses the 1.5.10
+  // ids ("claude-sonnet-4-6 is not recognized as a known model").
+  model: 'claude-sonnet-5-5',
   includePattern: '^(?:claude-|gpt-oss-)',
+  // Since 1.5.22 the Claude ids carry their effort (claude-sonnet-5-5-low)
+  // and take `--effort`; the 1.5.10 ids and GPT-OSS did not, so an older
+  // agy is still sent none for them. The 5h window of this group is small
+  // (one Opus 4.6 benchmark spent all of it, 18 Nov), so each tier thinks
+  // at its own level, not one above as on the Gemini pool.
+  reasoning: {
+    skipModels: ['^gpt-oss-', '^claude-[a-z]+-4-6(?:-thinking)?$'],
+    defaults: { high: 'high', medium: 'medium', low: 'low' },
+  },
 };
 
 /** A failed agy meter read. Codes: no_bin, timeout, parse, no_group, cli_error, model_turn, test_guard. */
@@ -78,8 +89,7 @@ function pinModel(spawn, flag, model) {
 
 /**
  * The two pools. Each keeps only its own group's models in `knownModels`;
- * agy:claude pins its own default model and declares no reasoning, since
- * none of its models takes `--effort`.
+ * agy:claude pins its own default model and its own reasoning defaults.
  */
 export function connectors(ctx = {}) {
   const template = ctx.template;
@@ -97,22 +107,23 @@ export function connectors(ctx = {}) {
   delete claude.modelDiscovery.ignorePattern;
   claude.knownModels = (template.knownModels ?? []).filter((id) => poolKeeps(claude, id));
   claude.spawn = pinModel(template.spawn, template.modelSelection?.flag ?? '--model', CLAUDE_POOL.model);
-  delete claude.reasoning;
+  claude.reasoning = template.reasoning
+    ? { ...template.reasoning, ...CLAUDE_POOL.reasoning }
+    : undefined;
+  if (!claude.reasoning) delete claude.reasoning;
   claude.flags = { ...(template.flags ?? {}), isCaller: false };
   // Each pool ranks only its own families: a family whose models live on the
   // other pool must not count as serving a tier here, or it would block this
-  // pool's generationFallback (one line on every tier, like grok).
+  // pool's generationFallback (one line on every tier, like grok). A family
+  // belongs to the pool whose discovery pattern keeps its name, not to the
+  // pool whose fallback list happens to hold one of its ids: a family agy no
+  // longer lists (argon) must keep its rule for an older agy that still does.
+  // A family name is the prefix of its ids (gpt-oss -> gpt-oss-120b-medium).
   for (const pool of [gemini, claude]) {
-    pool.modelFamilies = (template.modelFamilies ?? []).filter((rule) => familyOnPool(rule, pool.knownModels));
+    pool.modelFamilies = (template.modelFamilies ?? []).filter((rule) => poolKeeps(pool, `${rule?.family ?? ''}-`));
   }
   delete claude.generationFallback;
   return [gemini, claude];
-}
-
-function familyOnPool(rule, ids) {
-  let match = null;
-  try { match = new RegExp(rule?.match ?? '(?!)', 'i'); } catch { return false; }
-  return (ids ?? []).some((id) => match.test(id));
 }
 
 // --- model discovery -----------------------------------------------------------

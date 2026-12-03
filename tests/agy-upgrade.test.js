@@ -273,8 +273,8 @@ test('G: autoSetup and refreshStrategy also seed new agy pools without touching 
     'gemini-4-hydrogen': ['high', 'medium', 'low'],
   });
   assert.deepEqual(afterSetup.strategy.modelTiers['agy:claude'], {
-    'claude-opus-4-6-thinking': ['medium'],
-    'claude-sonnet-4-6': ['low'],
+    'claude-opus-5-5': ['medium'],
+    'claude-sonnet-5-5': ['low'],
   });
   assert.equal(afterSetup.strategy.rungSeeds?.agy?.latest?.via, 'auto-setup');
   assert.equal(afterSetup.strategy.rungSeeds?.['agy:claude']?.latest?.via, 'auto-setup');
@@ -390,7 +390,7 @@ test('G: a step naming its own model satisfies route and pinned-pool checks even
     1,
   );
 
-  // Naming a model agy can run (`gemini-4-carbon`, or `claude-opus-4-6-thinking` on agy:claude) satisfies both checks.
+  // Naming a model agy can run (`gemini-4-carbon`, or `claude-opus-5-5` on agy:claude) satisfies both checks.
   assert.deepEqual(
     routePoolIssues(
       [{ id: 'impl', lane: 'build', effort: 'high', model: 'gemini-4-carbon', route: { providers: { use: ['agy'] } } }],
@@ -402,7 +402,7 @@ test('G: a step naming its own model satisfies route and pinned-pool checks even
   );
   assert.deepEqual(
     routePoolIssues(
-      [{ id: 'impl', lane: 'build', effort: 'high', model: 'claude-opus-4-6-thinking', route: { providers: { use: ['agy'] } } }],
+      [{ id: 'impl', lane: 'build', effort: 'high', model: 'claude-opus-5-5', route: { providers: { use: ['agy'] } } }],
       pools,
       { config: {} },
       {},
