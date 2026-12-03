@@ -43,6 +43,7 @@ import {
 import { strip } from './strip'
 import type { StepMode } from './step'
 import { parseVerdict, routedContext, verdictContext, watchContext } from './verdict'
+import { envOf } from './env'
 
 const COMMAND = 'bullswarm'
 const PANE_ID = 'bullswarm'
@@ -94,14 +95,10 @@ type Routed = {
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
-type RuntimeGlobal = typeof globalThis & {
-  process?: { env?: Record<string, string | undefined> }
-}
-
 /** The same home override the Bullswarm CLI uses for its ledger. */
 function assignmentPath(id: string): string | null {
   if (!id || /[\\/]/.test(id)) return null
-  const env = (globalThis as RuntimeGlobal).process?.env ?? {}
+  const env = envOf()
   const home = env.BULLSWARM_HOME?.trim() || (env.HOME ? `${env.HOME}/.bullswarm` : '')
   return home ? `${home.replace(/\/+$/, '')}/assignments/${id}.json` : null
 }
@@ -143,7 +140,7 @@ export function register(on: On, options: PluginOptions = {}) {
   const stripLevel: 'runs' | 'full' | 'off' =
     options.strip === 'full' || options.strip === 'off' ? options.strip : 'runs'
   // herdr sets HERDR_PANE_ID in its panes; read once at load.
-  const underHerdr = Boolean(process.env.HERDR_PANE_ID)
+  const underHerdr = Boolean(envOf().HERDR_PANE_ID)
   let names = new Map<string, string>()
   let host: Host | null = null
   let cwd = ''
