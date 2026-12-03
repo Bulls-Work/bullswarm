@@ -97,3 +97,16 @@ test('a failed meter read logs its reason next to the code, cut to one short lin
   assert.ok(bad.detail.length <= 160 && !bad.detail.includes('\n'), bad.detail);
   assert.equal('detail' in good, false);
 });
+
+test('agy:claude prices the Claude 5.5 models it now runs, at the rates the claude-code connector carries', async () => {
+  const { modelProfile } = await import('../src/lib/usage.js');
+  const [, claude] = connectors({ template: template() });
+  const ref = JSON.parse(readFileSync(join(REPO, 'src', 'providers', 'claude-code', 'connector.json'), 'utf8'));
+  for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5']) {
+    const row = modelProfile(claude, model);
+    assert.ok(row?.pricing, `${model} has no price on agy:claude`);
+    assert.deepEqual(row.pricing, modelProfile(ref, model).pricing, model);
+  }
+  // The pinned default is priced too.
+  assert.ok(modelProfile(claude, null)?.pricing);
+});
