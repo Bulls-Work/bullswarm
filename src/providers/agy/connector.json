@@ -262,7 +262,7 @@
     "flag": "--model",
     "mode": "replace-or-append"
   },
-  "$comment-reasoning": "Measured: `--model gemini-4-carbon --effort high` runs. An unsupported level exits 1 (`gemini-4-carbon has no \"xhigh\" effort (available: low, medium, high)`), so per-model levels come from discovery's reasoningLevels (hydrogen alone lists xhigh). Claude models refuse the flag (`--effort is not supported for model \"claude-opus-4-6-thinking\"`) and the GPT-OSS id already carries its effort (`gpt-oss-120b-medium`), hence skipModels; the agy:claude pool declares no reasoning at all. Tier defaults are the owner's Gemini mapping: high runs Carbon at high, medium Hydrogen at high, low 3.8 Flash at medium.",
+  "$comment-reasoning": "Measured: `--model gemini-4-carbon --effort high` runs. An unsupported level exits 1 (`gemini-4-carbon has no \"xhigh\" effort (available: low, medium, high)`), so per-model levels come from discovery's reasoningLevels (hydrogen alone lists xhigh). agy 1.5.10 Claude models refused the flag (`--effort is not supported for model \"claude-opus-4-6-thinking\"`) and the GPT-OSS id already carries its effort (`gpt-oss-120b-medium`), hence skipModels. Since agy 1.5.22 the Claude 5.5 models take `--effort`: provider.mjs gives agy:claude its own reasoning, skipping only the 1.5.10 Claude ids and GPT-OSS, with each tier at its own level (high high, medium medium, low low) to spare that group's small 5h window. Tier defaults here are the owner's Gemini mapping (high at high, medium at high, low at medium); agy:claude replaces them.",
   "reasoning": {
     "flag": "--effort",
     "levels": [
@@ -376,6 +376,44 @@
       },
       "pricingSource": "https://aistudio.google.com/docs/pricing",
       "pricingUpdatedAt": "2026-11-17"
+    },
+    {
+      "match": "^claude-opus-5-5$",
+      "pricing": {
+        "inputUsdPerMillion": 4,
+        "cacheReadUsdPerMillion": 0.2,
+        "cacheWrite5mUsdPerMillion": 5,
+        "cacheWrite1hUsdPerMillion": 8,
+        "outputUsdPerMillion": 20
+      },
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingUpdatedAt": "2026-09-23"
+    },
+    {
+      "match": "^claude-sonnet-5-5$",
+      "pricing": {
+        "inputUsdPerMillion": 2,
+        "cacheReadUsdPerMillion": 0.1,
+        "cacheWrite5mUsdPerMillion": 2.5,
+        "cacheWrite1hUsdPerMillion": 4,
+        "outputUsdPerMillion": 10
+      },
+      "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "pricingUpdatedAt": "2026-10-07",
+      "pricingHistory": [
+        {
+          "until": "2026-10-07T00:00:00Z",
+          "pricing": {
+            "inputUsdPerMillion": 2,
+            "cacheReadUsdPerMillion": 0.2,
+            "cacheWrite5mUsdPerMillion": 2.5,
+            "cacheWrite1hUsdPerMillion": 4,
+            "outputUsdPerMillion": 10
+          },
+          "pricingSource": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "pricingUpdatedAt": "2026-10-02"
+        }
+      ]
     },
     {
       "match": "^claude-opus-4-6-thinking$",
