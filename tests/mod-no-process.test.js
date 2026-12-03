@@ -11,7 +11,8 @@ const HOOKS = new URL('../mods/bullswarm/hooks/', import.meta.url);
 
 test('no mod hook reads the bare process global', () => {
   const bare = [];
-  for (const name of readdirSync(HOOKS).filter((f) => /\.tsx?$/.test(f))) {
+  // Recursive, so a hook file in a future subdirectory is checked too.
+  for (const name of readdirSync(HOOKS, { recursive: true }).filter((f) => /\.tsx?$/.test(f))) {
     readFileSync(new URL(name, HOOKS), 'utf8').split('\n').forEach((line, i) => {
       const code = line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, '');
       // `$.process.run`, `beneath.process.run` and `globalThis ... .process` are properties, not the global.
