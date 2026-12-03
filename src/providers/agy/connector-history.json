@@ -109,16 +109,20 @@
     },
     "knownModels": {
       "values": [
-        "8a8461fff9cac03c"
+        "8a8461fff9cac03c",
+        "e6771969c3b0699d"
       ],
       "items": [
         "0e00996c3f4eb598",
+        "15cd98bbce41024d",
+        "4667d7dec2710bfc",
         "766ee2be7558a645",
         "84e1499b6b092cc6",
         "ad34b13271d162fa",
         "c2704d0d082d1b4a",
         "c79bd4aa9fc8dc55",
-        "f2b5627cf2b58059"
+        "f2b5627cf2b58059",
+        "fc0164dff8f08ea8"
       ]
     },
     "lanes": {
@@ -174,6 +178,7 @@
     },
     "modelFamilies": {
       "values": [
+        "183afee551e794a7",
         "4395d0ec3aca997d",
         "552f9a2253f6329b",
         "5e15cf3830af0e09",
@@ -181,6 +186,7 @@
       ],
       "items": [
         "1eafa3bbaa7e22bb",
+        "28ba98797fe33120",
         "4c8cfc0601c32c72",
         "55d463c3deff3e0c",
         "5e4b77caf54cbe3f",
