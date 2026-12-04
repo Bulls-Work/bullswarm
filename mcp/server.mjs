@@ -89,9 +89,10 @@ async function runTool(name, args) {
             '--json',
             ...(args.addDir ? ['--add-dir', args.addDir] : []),
             ...(args.timeout ? ['--timeout', String(args.timeout)] : []),
-            // One value, never split: a task that mentions a flag is still text.
-            '--prompt',
-            String(args.task ?? ''),
+            // One value, never split, and joined with `=`: the parser takes the
+            // next word as a value only when it does not start with `--`, so a
+            // task that opens with a flag-shaped word must not be a separate word.
+            `--prompt=${String(args.task ?? '')}`,
           ]
         : name === 'bullswarm_health'
           ? ['health']
