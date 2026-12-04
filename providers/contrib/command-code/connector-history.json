@@ -126,6 +126,7 @@
     "modelDiscovery": {
       "absent": true,
       "values": [
+        "181f9d21af8ca43f",
         "473624cb7f6075a6",
         "e63b9e9bc88ee7fb"
       ],
@@ -135,6 +136,7 @@
         ],
         "ignorePattern": [
           "0ddd240e6749c634",
+          "6fc4a433d35cdccf",
           "897af3ee980d6883"
         ],
         "maxModels": [
