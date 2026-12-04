@@ -49,6 +49,11 @@ export function wantsJson(argv) {
 }
 
 export async function withJsonUsageErrors(argv, run) {
+  // Each call starts clean: a long-lived caller (the MCP server) runs many
+  // commands in one process, and the first one's error must not answer for
+  // the next, nor its JSON mode carry into a call without --json.
+  recorded = null;
+  jsonMode = false;
   if (!wantsJson(argv)) return run();
   jsonMode = true;
   let wrote = false;

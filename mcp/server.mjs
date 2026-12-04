@@ -5,6 +5,7 @@
 
 import { createInterface } from 'node:readline';
 import { main } from '../src/cli.js';
+import { withJsonUsageErrors } from '../src/lib/json-usage-error.js';
 import { getVersion } from '../src/lib/version.js';
 
 const VERSION = getVersion();
@@ -56,14 +57,28 @@ function exitWhenDrained() {
   if (inputClosed && pendingCalls === 0) process.stdout.write('', () => process.exit(0));
 }
 
-async function callTool(name, args) {
+// Calls run one at a time: each swaps the process-wide console.log to capture
+// its verb's output, and the usage-error state is process-wide too, so two
+// calls in flight read each other's output (two tools/call sent together came
+// back as one empty verdict).
+let callQueue = Promise.resolve();
+function callTool(name, args) {
+  const next = callQueue.then(() => runTool(name, args));
+  callQueue = next.catch(() => {});
+  return next;
+}
+
+async function runTool(name, args) {
   // Reuse the CLI verbs but capture stdout instead of leaking to our protocol
   // stream: swap console.log for the duration of the call.
   const chunks = [];
+  const errors = [];
   const origLog = console.log;
   const origErr = console.error;
   console.log = (...a) => chunks.push(a.join(' '));
-  console.error = () => {};
+  // Kept, not dropped: a refusal that is not a usage error (exit 2 with an
+  // empty stdout) says why only here.
+  console.error = (...a) => errors.push(a.join(' '));
   try {
     const argv =
       name === 'bullswarm_run'
@@ -74,19 +89,24 @@ async function callTool(name, args) {
             '--json',
             ...(args.addDir ? ['--add-dir', args.addDir] : []),
             ...(args.timeout ? ['--timeout', String(args.timeout)] : []),
-            ...args.task.split(' '),
+            // One value, never split: a task that mentions a flag is still text.
+            '--prompt',
+            String(args.task ?? ''),
           ]
         : name === 'bullswarm_health'
           ? ['health']
           : ['pools', '--json'];
-    const code = await main(argv);
+    // As bin/bullswarm.js does: with --json, a usage error prints its JSON object.
+    const code = await withJsonUsageErrors(argv, () => main(argv));
     let parsed = null;
     try {
       parsed = JSON.parse(chunks.join('\n'));
     } catch {
       parsed = chunks.join('\n');
     }
-    return { content: [{ type: 'text', text: JSON.stringify({ exitCode: code, verdict: parsed }, null, 2) }] };
+    const stderr = errors.join('\n').trim();
+    const reply = { exitCode: code, verdict: parsed, ...(code !== 0 && stderr ? { stderr } : {}) };
+    return { content: [{ type: 'text', text: JSON.stringify(reply, null, 2) }] };
   } finally {
     console.log = origLog;
     console.error = origErr;
