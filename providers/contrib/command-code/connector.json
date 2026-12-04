@@ -207,7 +207,7 @@
     "flag": "--model",
     "mode": "replace-or-append"
   },
-  "$comment-reasoning": "verified 2026-09-09 against command-code 1.44.0: `--effort bogus` fails with `Unknown effort \"bogus\". Supported: low, medium, high, xhigh, max.`; `--effort max --model gpt-5.6-luna` printed `Reasoning effort set to max for GPT-5.6 Luna.` and the JSON model_request_end event carried effort \"max\". The help text still says `(e.g. low, medium, high) \u2014 depends on the model`.",
+  "$comment-reasoning": "verified 2026-09-09 against command-code 1.44.0: `--effort bogus` fails with `Unknown effort \"bogus\". Supported: low, medium, high, xhigh, max.`; `--effort max --model gpt-5.6-luna` printed `Reasoning effort set to max for GPT-5.6 Luna.` and the JSON model_request_end event carried effort \"max\". The help text still says `(e.g. low, medium, high) \u2014 depends on the model`. Since command-code 1.86 the levels differ per model and any other level is refused before the model runs (measured 2026-12-04: deepseek-v4.1-flash `Supported: off, low, high, max.`, gemini-4-neon `low, medium, high, xhigh`, kimi-k2.6 `has no adjustable reasoning effort`). provider.mjs discoverModels asks each listed model with an unknown level and records the levels it names as reasoningLevels, which win over `levels` below; `levels` stays the fallback for a model whose probe gave no answer.",
   "reasoning": {
     "flag": "--effort",
     "levels": [

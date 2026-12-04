@@ -12,12 +12,16 @@
 // minus the cache classes), proven on 2026-09-20 against
 // tests/fixtures/streams/command-code-hello.jsonl.
 
+import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { MeterError } from '../../../src/provider-kit.js';
 import { retryAfterMsFromHeaders } from '../../../src/meters/framework.js';
+import { REASONING_LEVELS } from '../../../src/lib/reasoning.js';
+import { parseDiscoveredModels } from '../../../src/lib/strategy.js';
+import { withPoolEnv } from '../../../src/lib/worker-argv.js';
 import {
   buildTranscriptIndex as buildCommandCodeTranscriptIndex,
   readTranscriptUsage as readCommandCodeTranscriptUsage,
@@ -59,6 +63,99 @@ const PLAN_CREDITS = {
   'individual-ultra': 300,
   'teams-pro': 40,
 };
+
+// --- model discovery with per-model effort levels ---------------------------
+//
+// Command Code takes a different set of --effort levels per model and refuses
+// any other one before the model runs (measured 2026-12-04, command-code
+// 1.86.3): deepseek-v4.1-flash `Unknown effort "x". Supported: off, low, high,
+// max.`, gemini-4-neon `... low, medium, high, xhigh.`, kimi-k2.6 `Kimi K2.6 has
+// no adjustable reasoning effort.` (exit 1). One connector-wide list sent
+// `--effort medium` to deepseek-v4.1-flash and every such step failed at once.
+// So discovery lists the models as before, then asks each one with a level no
+// model has; the refusal names its levels, which src/lib/reasoning.js clamps
+// to. A probe never reaches a model (0.6 s, no credits); `--max-turns 1` and
+// `--no-session` bound it should a future CLI accept the level anyway.
+
+export const EFFORT_PROBE_LEVEL = 'bullswarm-probe';
+const PROBE_CONCURRENCY = 8;
+const PROBE_TIMEOUT_MS = 10_000;
+const PROBE_BUDGET_MS = 60_000;
+const LIST_TIMEOUT_MS = 20_000;
+
+/**
+ * The common-scale levels a model takes, from its `--effort <unknown>`
+ * refusal: [] when it has no adjustable effort (the flag must be left off),
+ * null when the text is neither (keep the connector's declared levels).
+ */
+export function parseEffortProbe(text) {
+  const output = String(text ?? '');
+  if (/has no adjustable reasoning effort/i.test(output)) return [];
+  const match = output.match(/Unknown effort "[^"\n]*"\.?\s*Supported:\s*([a-z, ]+)/i);
+  if (!match) return null;
+  const said = match[1].split(',').map((level) => level.trim().toLowerCase()).filter(Boolean);
+  return REASONING_LEVELS.filter((level) => said.includes(level));
+}
+
+function underTest(env = process.env) {
+  return Boolean(env?.NODE_TEST_CONTEXT);
+}
+
+function runCommandCode({ command, args, env, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(command, args, {
+      env, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024,
+    }, (error, stdout, stderr) => {
+      if (error && typeof error.code !== 'number') reject(error);
+      else resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), exitCode: error ? error.code : 0 });
+    });
+    // Nothing is ever answered on stdin.
+    child.stdin?.end();
+  });
+}
+
+export async function discoverModels(connector, {
+  executor = null, concurrency = PROBE_CONCURRENCY, budgetMs = PROBE_BUDGET_MS, now = Date.now,
+} = {}) {
+  if (!executor && underTest()) {
+    throw new Error('command-code model discovery is not run under node --test without an injected executor');
+  }
+  const run = executor ?? runCommandCode;
+  const command = connector?.bin ?? 'command-code';
+  const env = withPoolEnv(process.env, connector);
+  const listArgs = ['--list-models'];
+  const listed = await run({
+    command, args: listArgs, env,
+    timeoutMs: Number(connector?.modelDiscovery?.timeoutMs) || LIST_TIMEOUT_MS,
+  });
+  if (listed?.exitCode) throw new Error(`command-code --list-models exited ${listed.exitCode}`);
+  const ids = parseDiscoveredModels(listed?.stdout ?? listed, connector?.modelDiscovery ?? {});
+  if (!ids.length) throw new Error('command-code --list-models listed no model');
+
+  const deadline = now() + budgetMs;
+  const models = ids.map((id) => ({ id }));
+  let next = 0;
+  const worker = async () => {
+    while (next < models.length && now() < deadline) {
+      const model = models[next++];
+      try {
+        const probe = await run({
+          command,
+          args: ['-p', '--model', model.id, '--effort', EFFORT_PROBE_LEVEL, '--max-turns', '1',
+            '--skip-onboarding', '--no-session', 'x'],
+          env,
+          timeoutMs: PROBE_TIMEOUT_MS,
+        });
+        const levels = parseEffortProbe(`${probe?.stderr ?? ''}\n${probe?.stdout ?? ''}`);
+        if (levels) model.reasoningLevels = levels;
+      } catch {
+        // No answer: the connector's declared levels stay in charge for it.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, models.length)) }, worker));
+  return { command: [command, ...listArgs], models };
+}
 
 export class CommandCodeMeterError extends MeterError {
   constructor(message, code, options = {}) {
