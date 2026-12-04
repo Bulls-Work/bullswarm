@@ -36,7 +36,7 @@
     "$comment-stopReason": "verified 2026-11-28 against a real cf build capture: each model request ends with `step_finish` whose `part.reason` is `stop` for a clean finish and `length` when the output cap cut the turn. The decoder reports `length` once any step hit the cap, even when a later request stops cleanly.",
     "stopReason": { "match": { "path": "type", "equals": "step_finish" }, "path": "part.reason", "values": ["length"] },
     "rules": [
-      { "rootMatch": { "path": "type", "equals": "tool_use" }, "idPaths": ["part.callID", "part.id"], "kindPaths": ["part.tool"], "summaryPaths": ["part.state.input.command", "part.state.input.file_path", "part.state.input.path", "part.state.title"], "statusPath": "part.state.status" },
+      { "rootMatch": { "path": "type", "equals": "tool_use" }, "idPaths": ["part.callID", "part.id"], "kindPaths": ["part.tool"], "toolNamePaths": ["part.tool"], "argumentsPaths": ["part.state.input"], "summaryPaths": ["part.state.input.command", "part.state.input.filePath", "part.state.input.file_path", "part.state.input.path", "part.state.title"], "statusPath": "part.state.status" },
       { "rootMatch": { "path": "type", "equals": "text" }, "idPaths": ["part.id"], "kind": "response", "summaryPaths": ["part.text"], "status": "completed" }
     ],
     "usage": [

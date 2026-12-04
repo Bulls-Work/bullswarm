@@ -42,14 +42,19 @@ function toolCalls(streamFile) {
 
 // Paths the worker named: files it edited with a file tool, and the
 // directories and paths its shell commands name. Returns absolute paths.
-export function namedPaths(calls) {
+export function namedPaths(calls, baseDir = null) {
   const files = new Set();
   const dirs = new Set();
   const commands = [];
   for (const { tool, args } of calls) {
     if (FILE_TOOLS.has(tool)) {
-      for (const key of ['file_path', 'notebook_path', 'path']) {
-        if (typeof args?.[key] === 'string' && (isAbsolute(args[key]) || args[key].startsWith('~/'))) files.add(expand(args[key]));
+      // `filePath` is opencode's name for it. A relative path is taken from
+      // the worker's cwd (opencode titles and may pass `../repo/file`).
+      for (const key of ['file_path', 'filePath', 'notebook_path', 'path']) {
+        const value = args?.[key];
+        if (typeof value !== 'string' || !value) continue;
+        if (isAbsolute(value) || value.startsWith('~/')) files.add(expand(value));
+        else if (baseDir) files.add(resolve(baseDir, value));
       }
       continue;
     }
@@ -89,7 +94,7 @@ export function outsideWrites({ streamFile, targetDir, startedAtMs, endedAtMs = 
   if (!Number.isFinite(startedAtMs)) return [];
   try {
     const cwd = real(targetDir ?? process.cwd());
-    const named = namedPaths(calls ?? (streamFile ? toolCalls(streamFile) : []));
+    const named = namedPaths(calls ?? (streamFile ? toolCalls(streamFile) : []), cwd);
     // Bullswarm's own run folder (task, output and stream files) is not work,
     // nor a loose scratch file straight in a temp folder (/tmp/x.txt); a
     // project folder under a temp folder is.
