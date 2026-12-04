@@ -63,3 +63,18 @@ test('files an opencode worker wrote outside the cwd are credited, absolute or r
     assert.deepEqual(outsideWrites({ streamFile, targetDir: cwd, startedAtMs }), [join(other, 'mutants.py'), join(other, 'notes.md')]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Review a3zfps nit: with arguments now recorded, new ground reads them; the
+// same opencode edit spelled relative and absolute is one target, not two.
+test('the same opencode edit, relative or absolute, is not new ground twice', async () => {
+  const { createNewGroundTracker } = await import('../src/lib/new-ground.js');
+  const cwd = '/w/acme-desk/proto';
+  let clock = 1000;
+  const tracker = createNewGroundTracker({ cwd, startedAtMs: 0, now: () => clock });
+  const decoder = createAgentEventDecoder(opencode.eventStream, { onEvent: (event, full) => { clock += 1000; tracker.observe(event, full); } });
+  decoder.push(`${JSON.stringify(toolUse('edit', { filePath: '../../acme-port/notes.md', oldString: 'a', newString: 'b' }, 'x'))}\n`, 'stdout', '2026-12-04T00:00:01.000Z');
+  const first = tracker.lastAt();
+  decoder.push(`${JSON.stringify(toolUse('edit', { filePath: '/w/acme-port/notes.md', oldString: 'a', newString: 'b' }, 'x'))}\n`, 'stdout', '2026-12-04T00:00:02.000Z');
+  decoder.finish();
+  assert.equal(tracker.lastAt(), first, 'a repeat under another spelling is not new ground');
+});
