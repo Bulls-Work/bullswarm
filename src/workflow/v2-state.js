@@ -137,7 +137,7 @@ const KNOWN_FINDING_FIELDS = new Set(['title', 'key', 'round', 'area', 'inScope'
 const CONTROL_NODE_STATUSES = new Set(['pending', 'waiting', 'passed', 'blocked']);
 const ANSWER_ERRORS_MAX = 100;
 const ATTEMPT_DELIVERABLE_FIELDS = new Set(['type', 'gated', 'produced', 'written', 'missing', 'carried', 'outsideCwd']);
-const ATTEMPT_TIME_BOX_FIELDS = new Set(['minutes', 'wrapUpMinutes', 'source', 'n', 'medianMinutes', 'startClock']);
+const ATTEMPT_TIME_BOX_FIELDS = new Set(['minutes', 'wrapUpMinutes', 'source', 'n', 'medianMinutes', 'startClock', 'capSec']);
 const ATTEMPT_TIME_BOX_SOURCES = new Set(['program', 'pair', 'kind', 'fallback']);
 const ATTEMPT_RETURNED_EARLY_FIELDS = new Set(['count', 'items']);
 // The kernel's former repair loop (legacy-verification.js). None of these
@@ -1223,6 +1223,8 @@ function validateAttemptTimeBox(box, at) {
   if (box.n !== null) nonNegativeInteger(box.n, `${at}.n`);
   if (box.medianMinutes !== null && (!Number.isFinite(box.medianMinutes) || box.medianMinutes < 0)) fail(`${at}.medianMinutes must be null or a non-negative finite number`);
   if (typeof box.startClock !== 'string' || !/^\d{2}:\d{2}:\d{2}$/.test(box.startClock)) fail(`${at}.startClock must be HH:MM:SS`);
+  // Present only when a hard `run --timeout` capped the box (seconds, may be fractional).
+  if (box.capSec !== undefined && (!Number.isFinite(box.capSec) || box.capSec <= 0)) fail(`${at}.capSec must be a positive number of seconds`);
 }
 
 function validateReturnedEarly(early, at) {
