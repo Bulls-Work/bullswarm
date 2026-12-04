@@ -119,3 +119,14 @@ test('a probe budget that runs out is reported, not silent', async () => {
   assert.equal(full.probes.skippedForTime, 0);
   assert.equal(full.probes.answered + full.probes.unanswered, full.probes.total);
 });
+
+test('the strategy discovery keeps the probe summary', async () => {
+  const { discoverConnectorModels } = await import('../src/lib/strategy.js');
+  const discovery = await discoverConnectorModels(connector, {
+    provider: { module: { discoverModels } },
+    providerExecutor: fakeExecutor([]),
+  });
+  assert.equal(discovery.error, null);
+  assert.equal(discovery.probes.total, discovery.models.length);
+  assert.deepEqual(discovery.models.find((model) => model.id === 'deepseek/deepseek-v4.1-flash').reasoningLevels, ['low', 'high', 'max']);
+});
