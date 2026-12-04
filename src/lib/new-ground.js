@@ -16,7 +16,7 @@ const MIN_NEW_TEXT_CHARS = 200;
 const NOT_A_TARGET = /^(response|result|usage|agent|thinking|reasoning|error|status)$/i;
 
 const MAX_REMEMBERED = 20_000;
-const PATH_KEYS = new Set(['file_path', 'path', 'notebook_path']);
+const PATH_KEYS = new Set(['file_path', 'filePath', 'path', 'notebook_path']);
 // Top-level arguments that never change what a call does: the model's wording
 // of it (Bash and Task `description`) and how it is run (`timeout`,
 // `run_in_background`). Dropped from the identity, the rest is kept.
