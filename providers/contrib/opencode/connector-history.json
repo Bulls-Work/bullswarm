@@ -66,6 +66,7 @@
         "0b474083c4c8b589",
         "4bbbe9db9ccb43dc",
         "5fccafed47db2f82",
+        "ca002c0bc6e176a0",
         "ee2274eb6c35a8c7"
       ],
       "keys": {
@@ -91,7 +92,8 @@
           "b15581dc6196ef1b"
         ],
         "rules": [
-          "31d26fefb335d64e"
+          "31d26fefb335d64e",
+          "f75097729c4e1ab3"
         ],
         "silenceThresholdSec": [
           "284b7e6d788f363f"
