@@ -124,6 +124,8 @@ test('MCP run passes the task as one value and returns each usage error', async 
       { jsonrpc: '2.0', id: 20, method: 'initialize', params: {} },
       { jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'bullswarm_run', arguments: { lane: 'bogus', task: 'Explain what the --frobnicate option of ls does' } } },
       { jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'bullswarm_run', arguments: { lane: 'bogus2', task: 'Say hi' } } },
+      // Review zai792: a task that starts with a flag-shaped word is still text.
+      { jsonrpc: '2.0', id: 23, method: 'tools/call', params: { name: 'bullswarm_run', arguments: { lane: 'bogus3', task: '--frobnicate is broken: explain it' } } },
     ], 30000, { BULLSWARM_HOME: bullswarmHome, BULLSWARM_DISABLE_CLAUDE_PROFILES: '1' });
     const first = JSON.parse(res.find((r) => r.id === 21).result.content[0].text);
     assert.equal(first.exitCode, 2);
@@ -134,6 +136,9 @@ test('MCP run passes the task as one value and returns each usage error', async 
     const second = JSON.parse(res.find((r) => r.id === 22).result.content[0].text);
     assert.equal(second.verdict.error, 'usage', JSON.stringify(second));
     assert.match(second.verdict.message, /got "bogus2"/);
+    const third = JSON.parse(res.find((r) => r.id === 23).result.content[0].text);
+    assert.equal(third.verdict.error, 'usage', JSON.stringify(third));
+    assert.match(third.verdict.message, /got "bogus3"/, JSON.stringify(third));
   } finally {
     rmSync(bullswarmHome, { recursive: true, force: true });
   }
