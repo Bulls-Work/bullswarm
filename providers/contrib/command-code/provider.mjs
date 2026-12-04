@@ -80,7 +80,7 @@ const PLAN_CREDITS = {
 export const EFFORT_PROBE_LEVEL = 'bullswarm-probe';
 const PROBE_CONCURRENCY = 8;
 const PROBE_TIMEOUT_MS = 10_000;
-const PROBE_BUDGET_MS = 60_000;
+const PROBE_BUDGET_MS = 120_000;
 const LIST_TIMEOUT_MS = 20_000;
 
 /**
@@ -135,9 +135,12 @@ export async function discoverModels(connector, {
   const deadline = now() + budgetMs;
   const models = ids.map((id) => ({ id }));
   let next = 0;
+  let answered = 0;
+  let started = 0;
   const worker = async () => {
     while (next < models.length && now() < deadline) {
       const model = models[next++];
+      started += 1;
       try {
         const probe = await run({
           command,
@@ -147,14 +150,20 @@ export async function discoverModels(connector, {
           timeoutMs: PROBE_TIMEOUT_MS,
         });
         const levels = parseEffortProbe(`${probe?.stderr ?? ''}\n${probe?.stdout ?? ''}`);
-        if (levels) model.reasoningLevels = levels;
+        if (levels) {
+          model.reasoningLevels = levels;
+          answered += 1;
+        }
       } catch {
         // No answer: the connector's declared levels stay in charge for it.
       }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, models.length)) }, worker));
-  return { command: [command, ...listArgs], models };
+  // A model left unprobed or unanswered keeps the connector's declared levels;
+  // the counts say how many, so a cut-short discovery is visible in the report.
+  const probes = { total: models.length, answered, unanswered: started - answered, skippedForTime: models.length - started };
+  return { command: [command, ...listArgs], models, probes };
 }
 
 export class CommandCodeMeterError extends MeterError {

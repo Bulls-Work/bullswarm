@@ -199,7 +199,7 @@
       "--list-models"
     ],
     "parse": "columns",
-    "ignorePattern": "^(Available|Open Source$|Anthropic$|OpenAI$|Google$|Sakana$|Meta$|xAI$|Pass|cmd|Docs)",
+    "ignorePattern": "^(Available|Open Source$|Anthropic$|OpenAI$|Google$|Sakana$|Meta$|xAI$|Pass|cmd|Docs|[A-Za-z]+$)",
     "timeoutMs": 20000,
     "maxModels": 150
   },

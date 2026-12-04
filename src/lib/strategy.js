@@ -1220,6 +1220,7 @@ export async function discoverConnectorModels(connector, {
   let discovered = [];
   let error = null;
   let command = discovery?.cmd ?? null;
+  let probes = null;
   if (typeof provider?.module?.discoverModels === 'function') {
     try {
       const result = await provider.module.discoverModels(connector, {
@@ -1228,6 +1229,9 @@ export async function discoverConnectorModels(connector, {
       });
       discovered = (result?.models ?? []).map(normalizedDiscoveredModel).filter(Boolean);
       command = result?.command ?? command;
+      // A provider that probes each model (command-code's effort levels) says
+      // how many it reached; kept so a cut-short pass shows in the report.
+      if (result?.probes && typeof result.probes === 'object') probes = result.probes;
     } catch (err) {
       error = err.message;
     }
@@ -1242,7 +1246,8 @@ export async function discoverConnectorModels(connector, {
       error = err.message;
     }
   }
-  return rankDiscoveredModels(connector, discovered, command, error);
+  const ranked = rankDiscoveredModels(connector, discovered, command, error);
+  return probes ? { ...ranked, probes } : ranked;
 }
 
 function subscriptionView(pool, state) {
