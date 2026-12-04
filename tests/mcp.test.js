@@ -111,3 +111,30 @@ test('MCP pools tool returns structured JSON', async () => {
     rmSync(bullswarmHome, { recursive: true, force: true });
   }
 }, { timeout: 40000 });
+
+// bullswarm_run passed the task split on spaces as argv words, so a task that
+// mentions a flag (`--frobnicate`) was parsed as one and the run was refused;
+// and the refusal came back as `verdict: ""`, because the server swallowed
+// stderr and never asked for the --json usage object. Both calls here are
+// refused on the lane before any routing, so nothing is dispatched.
+test('MCP run passes the task as one value and returns each usage error', async () => {
+  const bullswarmHome = mkdtempSync(join(tmpdir(), 'bullswarm-mcp-'));
+  try {
+    const res = await rpc([
+      { jsonrpc: '2.0', id: 20, method: 'initialize', params: {} },
+      { jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'bullswarm_run', arguments: { lane: 'bogus', task: 'Explain what the --frobnicate option of ls does' } } },
+      { jsonrpc: '2.0', id: 22, method: 'tools/call', params: { name: 'bullswarm_run', arguments: { lane: 'bogus2', task: 'Say hi' } } },
+    ], 30000, { BULLSWARM_HOME: bullswarmHome, BULLSWARM_DISABLE_CLAUDE_PROFILES: '1' });
+    const first = JSON.parse(res.find((r) => r.id === 21).result.content[0].text);
+    assert.equal(first.exitCode, 2);
+    assert.equal(first.verdict.error, 'usage', JSON.stringify(first));
+    assert.match(first.verdict.message, /--lane must be .*got "bogus"/);
+    assert.doesNotMatch(JSON.stringify(first), /frobnicate/);
+    // The second call reports its own error, not the first one's.
+    const second = JSON.parse(res.find((r) => r.id === 22).result.content[0].text);
+    assert.equal(second.verdict.error, 'usage', JSON.stringify(second));
+    assert.match(second.verdict.message, /got "bogus2"/);
+  } finally {
+    rmSync(bullswarmHome, { recursive: true, force: true });
+  }
+}, { timeout: 40000 });
