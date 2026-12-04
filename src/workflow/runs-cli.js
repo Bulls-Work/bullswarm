@@ -1,4 +1,4 @@
-import { invalidStateLine, readInvalidStateMarker } from './invalid-state.js';
+import { invalidStateLine, invalidStateWhere, readInvalidStateMarker } from './invalid-state.js';
 import { withV2Cancellation } from './v2-cancellation.js';
 // bullswarm workflow runs — instance management.
 //
@@ -282,7 +282,7 @@ function runsList(opts, { ensureHome } = {}) {
   }
   for (const r of filtered) {
     if (r.invalid) {
-      console.log(`✗  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} invalid state: ${r.invalid.message} (file: ${r.invalid.file})`);
+      console.log(`✗  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} invalid state: ${r.invalid.message} (${invalidStateWhere(r.invalid)})`);
       continue;
     }
     if (r.legacy) {
@@ -372,7 +372,7 @@ function runsShow(idToken, opts, { ensureHome } = {}) {
       console.log(`# run  ${runId}  (${resolved.shortId ?? 'no shortId'})`);
       console.log(`# dir  ${runDir}`);
       console.log('# status  invalid state  (not ongoing)');
-      console.log(`# ${invalid.message} (file: ${invalid.file})`);
+      console.log(`# ${invalid.message} (${invalidStateWhere(invalid)})`);
       console.log('# nothing can drive this run; its state is not repaired here');
     }
     return 0;

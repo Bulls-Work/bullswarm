@@ -29,7 +29,25 @@ function readGoalOf(runDir) {
   try { return JSON.parse(readFileSync(join(runDir, 'goal.json'), 'utf8')); } catch { return null; }
 }
 
-/** null when the run's state.json is valid and agrees with goal.json (or is absent), else {message, file}. */
+// The documents a refusal names: a state.json that disagrees with goal.json
+// (assertV2Resume's "... does not match goal document") names both, goal.json
+// first, since the kernel never rewrites goal.json and a hand edit there is the
+// usual cause; any other refusal is about state.json alone. Read from the
+// message so a kernel-written marker is named the same way as a verb's.
+const GOAL_MISMATCH = /does not match goal document/;
+
+function filesFor(runDir, message) {
+  const state = join(runDir, 'state.json');
+  return GOAL_MISMATCH.test(String(message ?? '')) ? [join(runDir, 'goal.json'), state] : [state];
+}
+
+/** `file: <path>`, or `files: <goal.json>, <state.json>` for a mismatch. */
+export function invalidStateWhere(invalid) {
+  const files = Array.isArray(invalid?.files) && invalid.files.length ? invalid.files : [invalid?.file];
+  return files.length > 1 ? `files: ${files.join(', ')}` : `file: ${files[0]}`;
+}
+
+/** null when the run's state.json is valid and agrees with goal.json (or is absent), else {message, file, files}. */
 export function invalidStateOf(runDir) {
   const file = join(runDir, 'state.json');
   if (!existsSync(file) || isLegacyRunDir(runDir)) return null;
@@ -43,7 +61,7 @@ export function invalidStateOf(runDir) {
   }
   catch (err) {
     // An unreadable file (EACCES, EIO) can no more be driven than an invalid one.
-    if (err instanceof V2StateValidationError || err?.code) return { message: err.message, file };
+    if (err instanceof V2StateValidationError || err?.code) return { message: err.message, file, files: filesFor(runDir, err.message) };
     throw err;
   }
 }
@@ -68,12 +86,12 @@ export function readInvalidStateMarker(runDir) {
     // Stale once state.json changed since the marker was written.
     const now = stateStampOf(runDir);
     if (marker.state && (!now || now.size !== marker.state.size || now.mtimeMs !== marker.state.mtimeMs)) return null;
-    return { ...marker, file: join(runDir, 'state.json') };
+    return { ...marker, file: join(runDir, 'state.json'), files: filesFor(runDir, marker.message) };
   } catch { return null; }
 }
 
 export function invalidStateLine(runId, invalid) {
-  return `✗ run ${runId} has invalid saved state: ${invalid.message} (file: ${invalid.file})`;
+  return `✗ run ${runId} has invalid saved state: ${invalid.message} (${invalidStateWhere(invalid)})`;
 }
 
 /**
