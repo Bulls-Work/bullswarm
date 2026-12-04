@@ -245,10 +245,13 @@ test('resume, steer, cancel, continue and add refuse a run whose goal.json descr
     const out = cli(r.home, args);
     assert.equal(out.status, 1, `${args.join(' ')}: ${out.stdout}${out.stderr}`);
     assert.match(out.stderr, /has invalid saved state: .*does not match goal document/, `${args.join(' ')}: ${out.stderr}`);
+    // #116 review wd3kja nit: both documents are named, goal.json first; not state.json alone.
+    assert.ok(out.stderr.includes(`(files: ${join(r.runDir, 'goal.json')}, ${r.file})`), `${args.join(' ')}: ${out.stderr}`);
   }
   untouched(r);
   const shown = cli(r.home, ['runs', 'show', SHORT]);
   assert.match(shown.stdout, /invalid state/, shown.stdout);
+  assert.ok(shown.stdout.includes(`(files: ${join(r.runDir, 'goal.json')}, ${r.file})`), shown.stdout);
 });
 
 
