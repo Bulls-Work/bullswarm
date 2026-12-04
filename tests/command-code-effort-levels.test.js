@@ -93,3 +93,29 @@ test('a medium step on deepseek-v4.1-flash is clamped down, not sent as medium',
   const argv = argvWithModel(connector, { taskFile: '/t/task.md', cwd: '/t' }, 'moonshotai/kimi-k2.6', null, kimi);
   assert.equal(argv.includes('--effort'), false, argv.join(' '));
 });
+
+test('section headers in the listing are not taken for models', async () => {
+  const result = await discoverModels(connector, { executor: fakeExecutor([]) });
+  const ids = result.models.map((model) => model.id);
+  for (const header of ['Stealth', 'Amazon', 'Subquadratic', 'Google', 'cmd']) {
+    assert.equal(ids.includes(header), false, header);
+  }
+  assert.ok(ids.includes('claude-sonnet-5-5'));
+  assert.ok(ids.includes('gpt-6-luna'));
+});
+
+test('a probe budget that runs out is reported, not silent', async () => {
+  let clock = 0;
+  const executor = async (request) => {
+    if (request.args.includes('--list-models')) return { stdout: listing, stderr: '', exitCode: 0 };
+    clock += 1000; // each probe takes a second on this fake clock
+    return PROBES['deepseek/deepseek-v4.1-flash'];
+  };
+  const result = await discoverModels(connector, { executor, concurrency: 1, budgetMs: 5000, now: () => clock });
+  assert.equal(result.probes.total, result.models.length);
+  assert.equal(result.probes.answered, 5);
+  assert.equal(result.probes.skippedForTime, result.models.length - 5);
+  const full = await discoverModels(connector, { executor: fakeExecutor([]) });
+  assert.equal(full.probes.skippedForTime, 0);
+  assert.equal(full.probes.answered + full.probes.unanswered, full.probes.total);
+});
