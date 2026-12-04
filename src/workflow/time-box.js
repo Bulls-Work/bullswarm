@@ -192,15 +192,22 @@ export function timeBoxParagraph({ minutes, wrapUpMinutes = wrapUpMinutesFor(min
  * The text and the durable record for one attempt, or null when the action
  * has no box (`timeBox: 0`). The record lands on the attempt as `timeBox`.
  */
-export function timeBoxForAttempt({ action, pool = null, startedAt, evidence = false, history = null, timeZone = null }) {
-  const box = resolveTimeBox({ action, pool, history });
+export function timeBoxForAttempt({ action, pool = null, startedAt, evidence = false, history = null, timeZone = null, capSec = null }) {
+  let box = resolveTimeBox({ action, pool, history });
   if (!box) return null;
+  // A hard wall-clock limit (`run --timeout`) shorter than the box: tell the
+  // worker to stop at 90% of it, so it wraps up and reports before the kill
+  // (5 attempts on 4 Dec were told 20 minutes and killed at 540 s).
+  const capMinutes = Number.isFinite(capSec) && capSec > 0 ? Math.max(1, Math.floor((capSec * 0.9) / 60)) : null;
+  const capped = capMinutes != null && capMinutes < box.minutes;
+  if (capped) box = withWrapUp({ ...box, minutes: capMinutes });
   const { startClock } = timeBoxClocks({ ...box, startedAt, timeZone });
   return {
     text: timeBoxParagraph({ ...box, startedAt, evidence, timeZone }),
     record: {
       minutes: box.minutes, wrapUpMinutes: box.wrapUpMinutes, source: box.source,
       n: box.n, medianMinutes: box.medianMinutes, startClock,
+      ...(capped ? { capSec } : {}),
     },
   };
 }

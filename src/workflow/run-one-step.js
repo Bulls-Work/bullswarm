@@ -61,7 +61,12 @@ export async function runOneStep({ bullswarmDir, request, pools, parentEnv = pro
       initialPlannerResponse: {
         schemaVersion: PLANNER_RESPONSE, kind: 'program', summary: 'bullswarm run: one step.', program: runStepProgram(request),
       },
-      dependencies: { dispatchV2Action: dispatch, ...(dependencies.poolRefresher ? { poolRefresher: dependencies.poolRefresher } : {}) },
+      dependencies: {
+        dispatchV2Action: dispatch,
+        ...(dependencies.poolRefresher ? { poolRefresher: dependencies.poolRefresher } : {}),
+        // The soft time box never outlasts the hard --timeout.
+        ...(request.timeoutSec != null ? { timeBoxCapSec: request.timeoutSec } : {}),
+      },
     });
   } finally {
     heartbeat.stop();

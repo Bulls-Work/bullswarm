@@ -132,6 +132,8 @@ async function runV2Kernel({
   // history and the zone the paragraph's clock is written in.
   const readTimeBoxHistory = dependencies.timeBoxHistory ?? timeBoxHistory;
   const timeBoxTimeZone = dependencies.timeBoxTimeZone ?? null;
+  // `run --timeout` (run-one-step.js): the worker's hard wall-clock limit.
+  const timeBoxCapSec = dependencies.timeBoxCapSec ?? null;
   const runsRoot = join(bullswarmDir, 'workflows');
   mkdirSync(runsRoot, { recursive: true });
   const resuming = Boolean(resumeRunId);
@@ -553,6 +555,7 @@ async function runV2Kernel({
           action, pool, startedAt,
           history: () => readTimeBoxHistory(bullswarmDir),
           timeZone: timeBoxTimeZone,
+          capSec: timeBoxCapSec,
         });
       } catch { boxed = null; }
       boxBytes = boxed ? Buffer.byteLength(`\n\n${boxed.text}`, 'utf8') : 0;
