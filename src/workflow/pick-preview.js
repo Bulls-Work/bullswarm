@@ -87,9 +87,12 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   // As dispatch: a pool capped at 0 is closed and leaves the pick; with no
   // open pool left the step cannot start (caps.js, weekly review 2026-12-05).
   const capsNow = readCaps(bullswarmDir);
-  const closed = prepared.filter((pool) => capsNow.pools[pool.name] === 0).map((pool) => pool.name);
-  const routingPools = prepared.filter((pool) => !draining.has(pool.name) && capsNow.pools[pool.name] !== 0);
-  if (closed.length && !prepared.some((pool) => capsNow.pools[pool.name] !== 0)) {
+  // Dispatch keeps the draining pools out before this check, so a step whose
+  // only open pools are draining stops on the closed ones there too.
+  const undrained = prepared.filter((pool) => !draining.has(pool.name));
+  const closed = undrained.filter((pool) => capsNow.pools[pool.name] === 0).map((pool) => pool.name);
+  const routingPools = undrained.filter((pool) => capsNow.pools[pool.name] !== 0);
+  if (closed.length && !routingPools.length) {
     const why = `no pool can take this step: ${closed.join(', ')} closed (pool cap 0) (bullswarm caps show)`;
     return { ok: false, dryRun: true, why, failureKind: 'unavailable', routeWhy: null, routeCandidates: [], candidates: [] };
   }
