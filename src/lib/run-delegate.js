@@ -26,10 +26,6 @@ function toolOrCommandEvent(event) {
 export const MAX_TIMEOUT_SEC = 604_800;
 
 /**
- * Run one delegate and return the raw observation.
- * @returns Promise<{exitCode, signal, stdout, stderr, timedOut, cancelled}>
- */
-/**
  * Seconds as a timer delay in ms, capped at MAX_TIMEOUT_SEC: setTimeout and
  * setInterval fire after 1 ms for a delay above 2^31-1 ms (24.8 days). Null
  * for no limit (missing, not a number, or 0 and below).
@@ -39,6 +35,10 @@ export function timerMs(seconds) {
   return Number.isFinite(sec) && sec > 0 ? Math.min(sec, MAX_TIMEOUT_SEC) * 1000 : null;
 }
 
+/**
+ * Run one delegate and return the raw observation.
+ * @returns Promise<{exitCode, signal, stdout, stderr, timedOut, cancelled}>
+ */
 export function runDelegate(connector, taskFile, targetDir, opts = {}) {
   const timeoutMs = timerMs(opts.timeoutSec);
   const argv = opts.argv ?? argvWithModel(connector, {
