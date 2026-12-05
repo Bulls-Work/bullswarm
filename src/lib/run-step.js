@@ -77,32 +77,39 @@ function readSchemaFile(path) {
  * `--avoid-pool` takes a pool id or a pool's display label (`bullswarm pools
  * label`), as `workflow step rerun --avoid` does. A label becomes its pool id
  * (one note each); an id, or a name that is neither, stays as typed, so
- * `unknownAvoidWarnings` still warns about the last kind. `labels` maps pool
- * id to label. Returns `{ request, notes }`.
+ * `unknownAvoidWarnings` still warns about the last kind. A label whose pool
+ * is no longer configured still becomes its id (avoiding a missing pool is
+ * harmless) with a note saying so; its id is returned in `unconfigured` so the
+ * caller can skip the unknown-pool warning for it (one message per name).
+ * `labels` maps pool id to label. Returns `{ request, notes, unconfigured }`.
  */
 export function resolveAvoidPoolLabels(request, pools, labels) {
   const avoid = request.route?.pools?.avoid;
-  if (!avoid?.length) return { request, notes: [] };
+  if (!avoid?.length) return { request, notes: [], unconfigured: [] };
   const ids = new Set((pools ?? []).map((pool) => pool?.name));
   const idByLabel = new Map(Object.entries(labels ?? {}).map(([poolId, label]) => [label, poolId]));
   const notes = [];
+  const unconfigured = [];
   const resolved = [];
   for (const name of avoid) {
     const poolId = ids.has(name) ? null : idByLabel.get(name);
-    if (poolId && ids.has(poolId)) {
-      notes.push(`note: --avoid-pool label "${name}" is pool ${poolId}`);
+    if (poolId) {
+      const configured = ids.has(poolId);
+      notes.push(`note: --avoid-pool label "${name}" is pool ${poolId}${configured ? '' : ', which is not configured'}`);
+      if (!configured) unconfigured.push(poolId);
       if (!resolved.includes(poolId)) resolved.push(poolId);
     } else if (!resolved.includes(name)) resolved.push(name);
   }
   const route = { ...request.route, pools: { ...request.route.pools, avoid: resolved } };
-  return { request: { ...request, route }, notes };
+  return { request: { ...request, route }, notes, unconfigured };
 }
 
 /**
  * One warning per --avoid-pool / --avoid-provider name that matches no pool
  * or provider here. The run goes on: a caller may pass one list to several machines.
+ * `skipPools` names pools already noted elsewhere (an unconfigured label's id).
  */
-export function unknownAvoidWarnings(request, pools) {
+export function unknownAvoidWarnings(request, pools, skipPools = []) {
   const names = new Set((pools ?? []).map((pool) => pool?.name));
   const providers = new Set((pools ?? []).map((pool) => modelFamilyOf(pool)));
   const warn = (flag, list, known, what, hint) => (list ?? []).filter((name) => !known.has(name))
@@ -111,7 +118,7 @@ export function unknownAvoidWarnings(request, pools) {
   // printed anywhere, so the warning names the ones this check knows.
   const knownProviders = [...providers].filter(Boolean).sort();
   return [
-    ...warn('avoid-pool', request.route?.pools?.avoid, names, 'pool', 'bullswarm pools lists them'),
+    ...warn('avoid-pool', request.route?.pools?.avoid, new Set([...names, ...skipPools]), 'pool', 'bullswarm pools lists them'),
     ...warn('avoid-provider', request.route?.providers?.avoid, providers, 'provider',
       knownProviders.length ? `known: ${knownProviders.join(', ')}` : 'no provider is known'),
   ];

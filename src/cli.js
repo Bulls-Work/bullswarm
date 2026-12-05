@@ -514,7 +514,6 @@ export async function cmdRun(opts, dependencies = {}) {
     // decision log, no run folder. It dispatches nothing, so no --check hint.
     const { pools } = await buildPools();
     request = withAvoidLabelsResolved(request, pools, home);
-    for (const line of unknownAvoidWarnings(request, pools)) console.error(line);
     const [action] = normaliseProgramV3(runStepProgram(request)).steps;
     verdict = await previewStepPick({
       action, pools, bullswarmDir: home, coreState: state, targetDir: request.targetDir, runReasoning: request.reasoning,
@@ -530,7 +529,6 @@ export async function cmdRun(opts, dependencies = {}) {
     await (dependencies.refreshStrategy ?? maybeRefreshStrategy)(home);
     const { pools } = await buildPools();
     request = withAvoidLabelsResolved(request, pools, home);
-    for (const line of unknownAvoidWarnings(request, pools)) console.error(line);
     verdict = await (dependencies.runOneStep ?? runOneStep)({
       bullswarmDir: home, request, pools,
       ...(opts['no-wait'] ? { noWait: true } : {}),
@@ -541,10 +539,12 @@ export async function cmdRun(opts, dependencies = {}) {
   return verdict.ok ? 0 : 1;
 }
 
-// --avoid-pool takes a label too: resolve it to the pool id, note it on stderr.
+// --avoid-pool takes a label too: resolve it to the pool id, note it on stderr,
+// then warn once about any name that is neither a pool, a label, nor a provider.
 function withAvoidLabelsResolved(request, pools, home) {
   const resolved = resolveAvoidPoolLabels(request, pools, loadPoolLabels(home));
   for (const line of resolved.notes) console.error(line);
+  for (const line of unknownAvoidWarnings(resolved.request, pools, resolved.unconfigured)) console.error(line);
   return resolved.request;
 }
 
