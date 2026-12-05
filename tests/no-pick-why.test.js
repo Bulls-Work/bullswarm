@@ -168,3 +168,32 @@ test('no pick: a route keeping an off-lane pool with the tier and an on-lane poo
   assert.equal(preview.why, result.verdict.why, 'dry-run says what dispatch says');
   assert.match(result.verdict.why, /pool-a does not serve analyze work: its connector lists build/);
 }));
+
+// Review p4puw2 on #162: a step that asks for a model no enabled pool can run
+// (pools changed after launch, which validate checks) read the tier wording
+// in a real run, while dry-run named each pool's reason. Both now say it.
+test('no pick: a model no enabled pool can run is named the same way in dispatch and dry-run', () => withHome(async (home) => {
+  const pinned = { ...step, model: 'model-z' };
+  const pools = [connector('pool-a'), connector('pool-b')];
+  const work = join(home, 'work');
+  mkdirSync(work, { recursive: true });
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const result = await dispatchV2Action({
+    action: pinned, taskText: 'do the step', targetDir: work,
+    paths: (n) => ({ taskFile: join(home, `task-${n}.md`), outFile: join(home, `out-${n}.md`) }),
+    pools, bullswarmDir: home, maxMechanicalRetries: 1, preferredModel: 'model-z',
+    dependencies: {
+      pickPool: (_lane, candidates) => ({ pick: null, why: ROUTER_WHY, candidates: candidates.map((p) => ({ pool: p.name })) }),
+      watchOnce: async () => { throw new Error('no attempt expected'); },
+      loadState: () => structuredClone(core),
+      saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+      now: (() => { let value = Date.parse('2026-11-28T22:04:21Z'); return () => (value += 1000); })(),
+      uuid: () => 'session-fixed',
+    },
+  });
+  const preview = await previewStepPick({ action: pinned, pools, bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home });
+  assert.equal(preview.ok, false);
+  assert.match(preview.why, /^no pool can run model-z: /);
+  assert.equal(result.verdict.why, preview.why, 'dispatch says what dry-run says');
+  assert.equal(result.failureKind, preview.failureKind);
+}));
