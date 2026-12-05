@@ -474,7 +474,7 @@ test('F2: with no pool cap, a router that refuses every pool still fails at once
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('F2: a capped pool that frees after the router refused every other pool is refused too, and the step fails instead of waiting forever', async () => {
+test('F2: when the router would refuse the capped pool too, the step fails at once instead of waiting for its slot', async () => {
   const root = home('bs-caps-f2-exit-');
   try {
     writeCaps(root, caps({}, { 'luna-1': 1 }));
@@ -487,8 +487,9 @@ test('F2: a capped pool that frees after the router refused every other pool is 
       onQueued: (event) => queued.push(event),
       shouldCancel: () => polls > 50,
       dependencies: deps(async () => { started = true; return good; }, {
-        // The router refuses luna-2 while luna-1 is capped, then refuses the
-        // freed luna-1 too: same shape as on the no-cap path.
+        // The router refuses luna-2, and would refuse luna-1 too once its
+        // slot freed: waiting for that slot only delays the failure (review
+        // ru5wfi on #154), so the step fails at once, as on the no-cap path.
         pickPool: () => ({ pick: null, why: 'refused: no pool can take this step (test router)', candidates: [] }),
         // The busy attempt on luna-1 ends during the first cap wait.
         sleep: async () => { polls += 1; if (polls === 1) releaseAssignment(root, busy.id); await tick(); },
@@ -499,9 +500,8 @@ test('F2: a capped pool that frees after the router refused every other pool is 
     assert.equal(result.failureKind, 'unavailable');
     assert.deepEqual(result.attempts, []);
     assert.equal(started, false, 'no worker started');
-    assert.ok(polls >= 1, 'it waited through the first cap wait');
-    assert.ok(polls <= 3, `it stopped waiting once the freed pool was refused too (${polls} polls)`);
-    assert.deepEqual(queued[0], { kind: 'pool', pools: [{ pool: 'luna-1', running: 1, max: 1 }] });
+    assert.equal(polls, 0, `no wait for a slot the router would refuse (${polls} polls)`);
+    assert.deepEqual(queued, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -1106,6 +1106,6 @@ test('F2: a capped pool that is also held is not waited for; the step fails at o
     assert.equal(result.ok, false);
     assert.equal(started, false);
     assert.equal(polls, 0, 'no wait for a slot on a held pool (review ru5wfi on #154)');
-    assert.match(result.why, /luna-1 held/);
+    assert.match(result.verdict?.why ?? '', /luna-1 held/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

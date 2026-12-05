@@ -710,6 +710,9 @@ async function dispatchUncapped({
     // take waits.
     const capsNow = readCaps(bullswarmDir);
     let cappedPools = [];
+    // The pools sat out for their cap at this pick, as candidates (F2 asks
+    // the router whether it would take one of them once a slot frees).
+    let fullCandidates = [];
     // A pool capped at 0 is closed: it never opens, so it leaves the pick
     // instead of making the step wait for it.
     const closed = routingPools.filter((candidate) => capsNow.pools[candidate.name] === 0);
@@ -766,6 +769,7 @@ async function dispatchUncapped({
         }
         const note = `at pool cap, sat out: ${[...full].map(([name, view]) => `${name} ${view.count}/${view.max}`).join(', ')}`;
         if (!fallbackWhy?.includes(note)) fallbackWhy = fallbackWhy ? `${fallbackWhy} · ${note}` : note;
+        fullCandidates = routingPools.filter((candidate) => full.has(candidate.name));
         routingPools = open;
       }
     }
@@ -840,7 +844,12 @@ async function dispatchUncapped({
       // F2: this pick sat out pools for their cap and the router refuses every
       // pool left. Wait for a capped pool, as when no pool was open. The no-cap
       // path keeps failing at once.
-      if (!backoffReplay && cappedPools.length) {
+      // Only when the router would take one of the capped pools once a slot
+      // frees: a capped pool that is also held (or otherwise refused) never
+      // opens for this step, so waiting for its slot only delays the failure
+      // (review ru5wfi on #154).
+      if (!backoffReplay && cappedPools.length && fullCandidates.length
+        && choosePool(action.lane ?? 'chore', fullCandidates, routeOptions).pick) {
         try { onQueued?.({ kind: 'pool', pools: cappedPools }); } catch { /* display only */ }
         if (shouldCancel?.()) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts, verdict: last };
         await (dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); })))(dependencies.capsPollMs ?? CAPS_POLL_MS);
