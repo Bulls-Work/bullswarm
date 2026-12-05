@@ -41,7 +41,7 @@ export const REASONING_DEFAULT = 'default';
 /** Every `source` value resolveReasoningLevel can report. */
 export const REASONING_SOURCES = [
   'action', 'run', 'strategy-model', 'strategy-pool', 'recommendation', 'strategy-tier', 'connector',
-  'none', 'unsupported', 'skipped-model',
+  'none', 'unsupported', 'skipped-model', 'refused',
 ];
 
 /** True for the five common-scale levels and for the literal `default`. */
@@ -134,6 +134,7 @@ export function resolveReasoningLevel({
   strategy = null,
   runOverride = null,
   actionOverride = null,
+  refusedLevels = undefined,
 } = {}) {
   const pool = typeof connector?.name === 'string' ? connector.name : null;
   const tierKey = typeof tier === 'string' ? tier : null;
@@ -173,8 +174,60 @@ export function resolveReasoningLevel({
   // RS3: an explicit `default` is the decision — report the layer that made it.
   if (requested === REASONING_DEFAULT) return { requested, applied: null, source, clamped: false };
   if (skipsModel(connector, model)) return { requested, applied: null, source: 'skipped-model', clamped: false };
+  // This CLI refused a level earlier in the step (failure kind
+  // reasoning-refused): the levels it then listed replace the declared ones
+  // (RS4 clamp); no list means no flag at all.
+  if (refusedLevels !== undefined) {
+    const listed = Array.isArray(refusedLevels) ? levelsOnScale(null, refusedLevels) : [];
+    if (!listed.length) return { requested, applied: null, source: 'refused', clamped: false };
+    const { applied, clamped } = clampToSupported(requested, listed);
+    return { requested, applied, source, clamped };
+  }
   const { applied, clamped } = clampToSupported(requested, levels);
   return { requested, applied, source, clamped };
+}
+
+// `Unknown effort "<x>". Supported: <a>, <b>, ...` (command-code 1.86.3).
+const GENERIC_REFUSAL = /Unknown effort "([^"\n]*)"\.?\s*Supported:\s*([^\n]*)/i;
+
+function listedLevels(text) {
+  if (typeof text !== 'string') return null;
+  return levelsOnScale(null, text.split(',').map((name) => name.trim().replace(/[.;]+$/, '').toLowerCase()));
+}
+
+/**
+ * The CLI's refusal of the reasoning level it was sent, read from what it
+ * printed: `{ supportedLevels: string[]|null, refusedLevel: string|null,
+ * line }`, else null. The generic pattern above lists the levels; a
+ * connector's `reasoning.refusalPatterns` (regex strings, case-insensitive)
+ * may add its own wording, with optional named groups `level` and `levels`;
+ * a match with no list gives supportedLevels null. `sentLevel` names the
+ * refused level when the wording does not.
+ */
+export function matchReasoningRefusal(connector, text, sentLevel = null) {
+  const body = String(text ?? '');
+  if (!body) return null;
+  const sent = typeof sentLevel === 'string' && sentLevel ? sentLevel : null;
+  const generic = GENERIC_REFUSAL.exec(body);
+  if (generic) {
+    return { supportedLevels: listedLevels(generic[2]), refusedLevel: generic[1] || sent, line: generic[0].trim() };
+  }
+  const patterns = Array.isArray(connector?.reasoning?.refusalPatterns) ? connector.reasoning.refusalPatterns : [];
+  for (const source of patterns) {
+    if (typeof source !== 'string' || !source) continue;
+    let match;
+    try { match = new RegExp(source, 'i').exec(body); } catch { continue; }
+    if (!match) continue;
+    const lineStart = body.lastIndexOf('\n', match.index) + 1;
+    const lineEnd = body.indexOf('\n', match.index);
+    const levels = match.groups?.levels != null ? listedLevels(match.groups.levels) : null;
+    return {
+      supportedLevels: levels,
+      refusedLevel: match.groups?.level || sent,
+      line: body.slice(lineStart, lineEnd < 0 ? body.length : lineEnd).trim(),
+    };
+  }
+  return null;
 }
 
 /**

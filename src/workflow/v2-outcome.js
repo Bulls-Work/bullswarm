@@ -33,6 +33,8 @@ export const V2_RETRYABLE_FAILURE_KINDS = Object.freeze([
   'bad-citation',
   // A plan refusal is recorded for its pool, so a rerun picks another pool.
   'model-not-in-plan',
+  // A refused reasoning level: a rerun picks another pool first.
+  'reasoning-refused',
 ]);
 const RETRYABLE_FAILURE_KINDS = new Set(V2_RETRYABLE_FAILURE_KINDS);
 const RERUN_STATUSES = new Set(['pending', 'ready', 'waiting', 'running', 'cancelled', 'interrupted']);

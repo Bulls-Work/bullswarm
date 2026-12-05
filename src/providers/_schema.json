@@ -314,7 +314,11 @@
     "skipModels": [
       "^model-id-regex-that-rejects-the-flag"
     ],
-    "$comment-skipModels": "Optional connector-owned regexes. A selected model matching one gets no level appended (source 'skipped-model'), for CLIs whose flag is only valid on some models."
+    "$comment-skipModels": "Optional connector-owned regexes. A selected model matching one gets no level appended (source 'skipped-model'), for CLIs whose flag is only valid on some models.",
+    "refusalPatterns": [
+      "conflicts with --effort"
+    ],
+    "$comment-refusalPatterns": "Optional connector-owned regexes (case-insensitive) for this CLI's own wording when it refuses the level it was sent. Core already reads `Unknown effort \"<x>\". Supported: <a>, <b>, ...`. A hit on a worker that exited non-zero with no work in its stream is failure kind reasoning-refused: the step picks again at once without spending its retry, clamped to the levels the CLI listed (named group `levels`, read on the common scale) or with no flag when it listed none. Named group `level` names the refused level; else it is the level sent."
   },
   "$comment-reasoning": "Optional prose companion. Say which command's output the block was read from, and mark anything the CLI does not actually print as UNVERIFIED — never invent an accepted value.",
   "$comment-readTranscriptUsage": "Optional provider.mjs hook: readTranscriptUsage({ provider, sessionId = null, cwd = null, startedAt = null, endedAt = null, home }) returns provider-summed token classes and its confidence; see docs/reference/providers.md.",

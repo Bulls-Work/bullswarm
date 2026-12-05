@@ -40,7 +40,8 @@ import { artifactBesideTask } from './attempt-stream.js';
 import { decideUsageLimit, findQuotaFailure } from './quota.js';
 import { spawnRetentionSweep } from './retention.js';
 import { findUpstreamAuthFailure } from './auth-signatures.js';
-import { reasoningRecord } from './reasoning.js';
+import { matchReasoningRefusal, reasoningRecord } from './reasoning.js';
+import { streamShowsWork } from '../workflow/dispatch-handoff.js';
 import { getMeterReading, refreshMeterAfterQuota } from '../meters/registry.js';
 import { relayedQuotaNotice, matchLikelyAuthFailure, matchModelPlanSignature } from './provider-errors.js';
 import { updateState } from './state.js';
@@ -505,6 +506,20 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
   const modelPlanHit = upstreamAuth || quotaFailure || fatalKind === 'auth'
     ? null
     : matchModelPlanSignature(connector, planChannel);
+  // The CLI refused the reasoning level it was sent (`Unknown effort "medium".
+  // Supported: off, low, high, max.`, or a connector's refusalPatterns),
+  // exited non-zero, and did no work: a refusal at start the dispatcher
+  // corrects at once (v2-dispatch.js), without spending the step's retry.
+  // Read after the sign-in, limit and plan gates; on the provider's error
+  // channel, stderr and stdout, since a CLI may print it on any of them.
+  const exitedNonZero = obs.exitCode != null && obs.exitCode !== 0;
+  const reasoningRefusal = exitedNonZero && !upstreamAuth && !quotaFailure && !modelPlanHit && !authHit
+    && !obs.cancelled && !obs.stalled && !obs.timedOut && !obs.spawnError
+    ? matchReasoningRefusal(connector, [obs.stderr, errorChannel, obs.stdout].filter((part) => typeof part === 'string' && part).join('\n'),
+      opts.reasoning?.applied ?? null)
+    : null;
+  const reasoningRefusedAtStart = reasoningRefusal != null
+    && streamShowsWork(obs.streamFile ?? null, poolName) === false;
   // quota.js Q6 — the one rule for when a limit resets: the pool's own meter
   // at >= 95% on a running window, or a provider line that says a usage
   // window is spent AND names its reset. The decision (line, meter reading,
@@ -633,6 +648,15 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
       ok: false,
       failureKind: 'auth',
       why: `auth/throttle signature: "${authHit}"`,
+    };
+  } else if (reasoningRefusedAtStart) {
+    const level = reasoningRefusal.refusedLevel ?? 'the level sent';
+    verdict = {
+      ok: false,
+      failureKind: 'reasoning-refused',
+      supportedLevels: reasoningRefusal.supportedLevels,
+      refusedLevel: reasoningRefusal.refusedLevel ?? null,
+      why: `${poolName ?? 'this pool'} refused reasoning level ${level} (provider said "${String(reasoningRefusal.line).slice(0, 80)}")`,
     };
   } else if (typeof opts.outputValidator === 'function') {
     try {

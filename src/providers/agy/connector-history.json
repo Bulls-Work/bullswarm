@@ -258,9 +258,13 @@
     "reasoning": {
       "values": [
         "4bfdbb7ced1aa55b",
+        "989c43144ce430ac",
         "f54e323536cfbdc0"
       ],
       "keys": {
+        "$comment-refusalPatterns": [
+          "287228b3974aec36"
+        ],
         "defaults": [
           "af70aab8ac81fc6a"
         ],
@@ -270,6 +274,9 @@
         "levels": [
           "8a2c3a1685cd2912",
           "b8d4c72395515f90"
+        ],
+        "refusalPatterns": [
+          "4b819e6b25c8c509"
         ],
         "skipModels": [
           "5276fbbb62c1d259"
