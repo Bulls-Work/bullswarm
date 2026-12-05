@@ -119,3 +119,24 @@ test('a cite resolves through folders and files named in the worker shell comman
   const past = checkCitations({ value: 'README.md:9', dirs: [cwd], calls: [shell(`cat ${join(repo, 'README.md')}`)], baseDir: cwd });
   assert.deepEqual(past.bad, [{ cite: 'README.md:9', why: 'line 9 past the end (3 lines)' }]);
 });
+
+test('review #153: host:port, schemeless URLs, quoted paths with spaces, drive paths and Grep folders never fail a correct answer', () => {
+  const { cwd, repo } = tree();
+  const anyRead = [readCall(join(cwd, 'notes.md'))];
+  // 1. a bare dotted name that is no file anywhere is a host:port, not a cite.
+  const hosts = checkCitations({ value: 'The cache is at redis.svc:6379 and DB at db.primary:5432. Served on api.myhost:8080.', dirs: [cwd], calls: anyRead, baseDir: cwd });
+  assert.deepEqual([hosts.checked, hosts.total, hosts.bad], [true, 0, []]);
+  // ...but a bare name that is a file is still checked.
+  assert.deepEqual(checkCitations({ value: 'notes.md:99', dirs: [cwd], calls: anyRead, baseDir: cwd }).bad, [{ cite: 'notes.md:99', why: 'line 99 past the end (10 lines)' }]);
+  // 2. a schemeless URL is not a cite.
+  assert.deepEqual(findCitations('See github.com/org/repo/blob/main/src/x.js:3 and raw.githubusercontent.com/o/r/main/a.js:3'), []);
+  // 3. a quoted path with a space resolves whole; a drive path is not read as posix.
+  mkdirSync(join(cwd, 'file with space'), { recursive: true });
+  writeFileSync(join(cwd, 'file with space', 'a.js'), lines(5));
+  const spaced = checkCitations({ value: 'see "file with space/a.js:3"', dirs: [cwd], calls: anyRead, baseDir: cwd });
+  assert.deepEqual([spaced.resolved, spaced.bad], [1, []]);
+  assert.deepEqual(findCitations('C:/repo/src/a.js:3').map((c) => c.cite), []);
+  // 4. a folder searched with the Grep tool is a root.
+  const grep = checkCitations({ value: 'src/lib/watch.js:600', dirs: [cwd], calls: [{ tool: 'Grep', args: { pattern: 'retry', path: repo } }], baseDir: cwd });
+  assert.deepEqual([grep.checked, grep.resolved, grep.bad], [true, 1, []]);
+});
