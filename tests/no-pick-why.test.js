@@ -137,3 +137,34 @@ test('no pick: with no pool off the step\'s lane, the tier wording stays as befo
   assert.match(result.verdict.why, /^no eligible pool: no enabled pool has a model on the low tier for analyze work/);
   assert.doesNotMatch(result.verdict.why, /does not serve/);
 }));
+
+// Review xzg4ws on #162: a route that keeps an off-lane pool with the tier
+// and an on-lane pool without it does not exclude anything that could run
+// the step, so it is not the reason. Dispatch and dry-run both name the lane.
+test('no pick: a route keeping an off-lane pool with the tier and an on-lane pool without it names the lane in dispatch and dry-run', () => withHome(async (home) => {
+  const routed = { ...step, route: { providers: { use: ['pa', 'pb'] } } };
+  const pools = [
+    connector('pool-a', { provider: 'pa', lanes: ['build'] }),
+    connector('pool-b', { provider: 'pb', strategyAssignments: {}, strategyConfiguredTiers: ['low', 'high'], strategyModelTiers: { 'pool-b': {} } }),
+  ];
+  const work = join(home, 'work');
+  mkdirSync(work, { recursive: true });
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const result = await dispatchV2Action({
+    action: routed, taskText: 'do the step', targetDir: work,
+    paths: (n) => ({ taskFile: join(home, `task-${n}.md`), outFile: join(home, `out-${n}.md`) }),
+    pools, bullswarmDir: home, maxMechanicalRetries: 1,
+    dependencies: {
+      pickPool: (_lane, candidates) => ({ pick: null, why: ROUTER_WHY, candidates: candidates.map((p) => ({ pool: p.name })) }),
+      watchOnce: async () => { throw new Error('no attempt expected'); },
+      loadState: () => structuredClone(core),
+      saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+      now: (() => { let value = Date.parse('2026-11-28T22:04:21Z'); return () => (value += 1000); })(),
+      uuid: () => 'session-fixed',
+    },
+  });
+  const preview = await previewStepPick({ action: routed, pools, bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home });
+  assert.equal(preview.ok, false);
+  assert.equal(preview.why, result.verdict.why, 'dry-run says what dispatch says');
+  assert.match(result.verdict.why, /pool-a does not serve analyze work: its connector lists build/);
+}));
