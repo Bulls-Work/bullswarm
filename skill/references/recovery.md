@@ -117,6 +117,8 @@ step can pick that pool again. A model the pool's plan lacks (`model not in
 plan`) retries on another pool, and that pool never gets that model again
 until `strategy include-model <model>`.
 
+A throttle also cools its pool, only that pool and never the others on its account, for every pick on the machine: 60 s, then 120 s and 240 s for one that comes within 10 minutes of the last cool-off ending (each plus up to 25 %), or the wait the provider named, at most 5 minutes. A throttle during a cool-off does not lengthen the ladder. While it lasts, other steps and runs pick another pool; a pinned pool (`--pool`) is still dispatched. The throttled step's own backoff waits until the cool-off ends plus 0-15 s when that is later than its 20 s or 60 s wait, and comes back to you at once, back at the cool-off's end, when that is more than 2 minutes away. A new step whose only pools are cooling waits once for the soonest end within 2 minutes; otherwise it fails `unavailable` with `cooling until <time>`. `bullswarm pools` shows `cooling · rate-limited <age> ago, until <time>`.
+
 After a usage limit a full watch prints `⚠ <step> usage limit on <pool> · back
 to you` (the attempt carries no return time, so the line names none; it ends
 `waiting for the reset` instead when a reset wait follows in the same read), then the

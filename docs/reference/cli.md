@@ -322,6 +322,9 @@ The pool's status comes after the columns: `disabled`, or `ready` followed by
 near its line. A weekly or monthly window at 100% keeps the pool out of routing
 until that window resets; the meter column shows the pacing window's reading
 (`weekly used 100%`).
+A pool cooling after a rate limit reads `cooling · rate-limited <age> ago, until <time>`:
+other picks leave it out until then (a pinned pool is still dispatched), and it
+ends by itself.
 After a usage limit whose forced meter read failed, the meter source reads
 `[blocked · refused <age>]`: the pool counts as full until the reset the
 provider named or an earlier reading gave. When nobody knows that reset it
