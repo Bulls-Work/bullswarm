@@ -1741,7 +1741,10 @@ async function dispatchUncapped({
   const offTier = capable.length ? [] : tierOffReasons(allPools, action, effort, {
     preferredModel, strictPool, routeFilter, now: endAt,
   }, (pool) => !failedProbes.has(pool.name) && onLane(pool));
-  let why = noPoolWhy({ capableCount: capable.length, held, failureKind, strictPool, lane, effort, offTier });
+  const offLane = capable.length || strictPool ? [] : preparePools(withLiveCools(allPools, endAt), action, effort, {
+    preferredModel, strictPool, now: endAt, routeFilter, ignoreBurstGate: true,
+  }).filter((pool) => !failedProbes.has(pool.name) && !onLane(pool)).map((pool) => offLaneText(pool, lane));
+  let why = noPoolWhy({ capableCount: capable.length, held, failureKind, strictPool, lane, effort, offTier, offLane });
   // Capable pools the router refused that no hold explains: name them with
   // the router's own reason, after any held pools.
   const heldNames = new Set(held.map((entry) => entry.pool));

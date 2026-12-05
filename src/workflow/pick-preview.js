@@ -22,7 +22,7 @@ import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
 import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { poolCanRunModel } from '../lib/model-pin.js';
-import { lanesOf } from '../lib/pool-lanes.js';
+import { lanesOf, offLaneText } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
 import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 
@@ -57,7 +57,9 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
   if (routeFilter && prepareV2DispatchPools(pools, action, effort, { now, preferredModel, ignoreBurstGate: true }).length) {
     return { why: routeUnavailableWhy(routeFilter, { lane, effort, offTier }), failureKind };
   }
-  return { why: noPoolWhy({ capableCount: 0, held, failureKind, lane, effort, offTier }), failureKind };
+  const offLaneTiered = prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel, ignoreBurstGate: true })
+    .filter((pool) => !lanesOf(pool, [lane]).includes(lane)).map((pool) => offLaneText(pool, lane));
+  return { why: noPoolWhy({ capableCount: 0, held, failureKind, lane, effort, offTier, offLane: offLaneTiered }), failureKind };
 }
 
 /**

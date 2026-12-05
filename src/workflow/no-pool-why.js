@@ -99,15 +99,20 @@ export function noPoolFailureKind(capableCount, held) {
  * could run it were none at a limit; `held` the ones that cannot now;
  * `offTier` the reasons a pool that would have the tier lacks it now: free
  * models off for it (`strategy set-free never`), or a plan seen not to
- * include the tier's model (tierOffReasons in v2-dispatch.js).
+ * include the tier's model (tierOffReasons in v2-dispatch.js). `offLane` the
+ * pools that have the tier but do not serve the step's lane, one offLaneText
+ * line each (pool-lanes.js).
  */
-export function noPoolWhy({ capableCount, held, failureKind, strictPool = null, lane, effort, offTier = [] }) {
+export function noPoolWhy({ capableCount, held, failureKind, strictPool = null, lane, effort, offTier = [], offLane = [] }) {
   if (!capableCount) {
     // A pool that has the tier refused for want of a check: say so first,
     // not that the tier has no model (biweekly eval 2026-11-28).
     const checkWhy = checkRefusalWhy(offTier);
     if (checkWhy) return `no eligible pool: ${checkWhy}`;
     const off = offTier.length ? `; ${offTier.join('; ')}` : '';
+    // Pools that have the tier but do not serve the step's lane: the lane is
+    // the reason, not the tier (review tndt3i on #159).
+    if (!strictPool && offLane.length) return `no eligible pool: no pool with a model on the ${effort} tier serves ${lane} work: ${offLane.join('; ')}${off}`;
     return strictPool
       ? `no eligible pool: the pinned pool ${strictPool} cannot run ${lane}/${effort} work (it is disabled or has no model on the ${effort} tier)${off}`
       : `no eligible pool: no enabled pool has a model on the ${effort} tier for ${lane} work${off}`;
