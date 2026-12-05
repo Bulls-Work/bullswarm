@@ -127,8 +127,13 @@ test('reset wait: a cancellation while waiting ends the step at once, with no se
 
 test('reset wait: watch prints the wait with the time the step runs again', async () => {
   const { renderWatchEvent } = await import('../src/workflow/watch-cli.js');
-  const line = renderWatchEvent({ type: 'action.reset_wait', actionId: 'task', until: '2026-12-01T03:31:00.000Z' });
-  assert.match(line, /task waiting for its pool's usage reset · runs again at 2026-12-01T03:31:00.000Z/);
+  // Built from local Date parts so the same-day check holds in every time zone.
+  const until = new Date(2026, 11, 1, 3, 31);
+  const event = { type: 'action.reset_wait', actionId: 'task', until: until.toISOString() };
+  const sameDay = renderWatchEvent(event, { now: new Date(2026, 11, 1, 3, 0) });
+  assert.ok(sameDay.endsWith("task waiting for its pool's usage reset · runs again at 03:31"), sameDay);
+  const otherDay = renderWatchEvent(event, { now: new Date(2026, 11, 2, 3, 0) });
+  assert.ok(otherDay.endsWith(`task waiting for its pool's usage reset · runs again at ${until.toISOString()}`), otherDay);
 });
 
 test('reset wait: the horizon is 3 hours by default, off under node --test unless named, and set by BULLSWARM_RESET_WAIT_MAX_SEC', async () => {

@@ -707,6 +707,8 @@ test('CLI: capabilities and launch instructions advertise the caller-first contr
     const capabilities = JSON.parse(cli(f, ['workflow', 'capabilities']).stdout).engines.autonomousV2;
     assert.equal(capabilities.defaults.plannerMode, 'caller');
     assert.equal(capabilities.features.programRequired, true);
+    assert.equal(capabilities.features.runsNeverWait, true);
+    assert.equal(capabilities.features.waitsForNamedReset, true);
     assert.match(capabilities.plannerModes.caller, /^the only mode:/);
     assert.deepEqual(Object.keys(capabilities.plannerModes), ['caller']);
     assert.equal(Object.hasOwn(capabilities, 'actionRoles'), false);
