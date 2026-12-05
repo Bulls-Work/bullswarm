@@ -9,6 +9,8 @@
 
 import { join } from 'node:path';
 
+import { readCaps } from '../lib/caps.js';
+
 import { argvWithModel } from '../lib/worker-argv.js';
 import { expiringSoonView, pickPool } from '../lib/route.js';
 import { attachForecast, forecastRecord, inflightPenaltyFrom } from '../lib/forecast.js';
@@ -82,7 +84,15 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
     const until = Date.parse(pool.paceResetsAt ?? '');
     draining.set(pool.name, { until: Number.isFinite(until) ? until : null, forecast: view.forecast });
   }
-  const routingPools = prepared.filter((pool) => !draining.has(pool.name));
+  // As dispatch: a pool capped at 0 is closed and leaves the pick; with no
+  // open pool left the step cannot start (caps.js, weekly review 2026-12-05).
+  const capsNow = readCaps(bullswarmDir);
+  const closed = prepared.filter((pool) => capsNow.pools[pool.name] === 0).map((pool) => pool.name);
+  const routingPools = prepared.filter((pool) => !draining.has(pool.name) && capsNow.pools[pool.name] !== 0);
+  if (closed.length && !prepared.some((pool) => capsNow.pools[pool.name] !== 0)) {
+    const why = `no pool can take this step: ${closed.join(', ')} closed (pool cap 0) (bullswarm caps show)`;
+    return { ok: false, dryRun: true, why, failureKind: 'unavailable', routeWhy: null, routeCandidates: [], candidates: [] };
+  }
   attachForecast(routingPools, bullswarmDir, { now, decisionLog });
   const configuredAssignment = pools.find((pool) => pool.strategyAssignments?.[effort])?.strategyAssignments?.[effort] ?? null;
   const route = pickPool(lane, routingPools, {
@@ -110,11 +120,12 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
     runOverride: runReasoning,
     actionOverride: isReasoningLevel(action.reasoning) ? action.reasoning : null,
   });
+  const closedNote = closed.length ? ` · ${closed.join(', ')} closed (pool cap 0)` : '';
   return {
     ok: true,
     dryRun: true,
-    why: route.why,
-    routeWhy: route.why,
+    why: `${route.why}${closedNote}`,
+    routeWhy: `${route.why}${closedNote}`,
     routeCandidates: route.candidates,
     forecast: forecastRecord(route, connector.name),
     candidates: route.candidates,

@@ -560,6 +560,10 @@ async function dispatchUncapped({
   let gateBlocked = false;
   let backoffBlocked = null;
   let namedReturn = null;
+  // The router's own reason when it refused every pool left at the last
+  // pick: the failure names it for the capable pools no hold explains
+  // (weekly review 2026-12-05).
+  let routerRefusal = null;
   let leaveFirst = Array.isArray(leavePools) && leavePools.length
     ? new Map(leavePools.map((entry) => [entry.pool, entry.failureKind ?? null]))
     : null;
@@ -770,8 +774,10 @@ async function dispatchUncapped({
         await (dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); })))(dependencies.capsPollMs ?? CAPS_POLL_MS);
         continue;
       }
+      if (!backoffReplay) routerRefusal = { why: route.why ?? null, pools: routingPools.map((candidate) => candidate.name) };
       break;
     }
+    routerRefusal = null;
     const pool = route.pick.connector;
     lastPool = pool;
     const connector = pool.connector ?? pool;
@@ -1589,6 +1595,16 @@ async function dispatchUncapped({
     preferredModel, strictPool, routeFilter, now: endAt,
   }, (pool) => !failedProbes.has(pool.name) && onLane(pool));
   let why = noPoolWhy({ capableCount: capable.length, held, failureKind, strictPool, lane, effort, offTier });
+  // Capable pools the router refused that no hold explains: name them with
+  // the router's own reason, after any held pools.
+  const heldNames = new Set(held.map((entry) => entry.pool));
+  const notPicked = routerRefusal?.why
+    ? capable.filter((pool) => !heldNames.has(pool.name) && routerRefusal.pools.includes(pool.name)).map((pool) => pool.name)
+    : [];
+  if (notPicked.length) {
+    const note = `${notPicked.join(', ')} not picked: ${routerRefusal.why}`;
+    why = held.length ? `${why}; ${note}` : `no pool free: ${note}`;
+  }
   // A pinned pool that does not serve the step's lane (its connector's lanes,
   // or `strategy set-lanes`) says so, and how to clear an override.
   const pinnedPool = strictPool ? allPools.find((pool) => pool.name === strictPool && pool.enabled !== false) : null;
@@ -1599,6 +1615,7 @@ async function dispatchUncapped({
   // result says why without re-deriving the pick (QA37).
   const ruledOut = last ? null : noPoolCandidates(allPools, action, effort, {
     lane, strictPool, preferredModel, routeFilter, failedProbes, onLane, held, now: endAt, ignoreBurstGate: true,
+    notPicked: notPicked.length ? { pools: notPicked, why: routerRefusal.why } : null,
   });
   const routeOffLane = !capable.length && routeFilter && !pinnedPool ? routeOffLaneTexts(allPools, routeFilter, lane) : [];
   if (routeOffLane.length) {
