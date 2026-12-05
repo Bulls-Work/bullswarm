@@ -28,7 +28,7 @@
 // missing measurement stays null instead of becoming a confident zero.
 import { finiteOrNull as numberOrNull } from '../lib/num.js';
 
-const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const DECIMAL = /^(\d+(\.\d+)?|\.\d+)$/;
 
 /**
  * A window's utilization as a percent, or null when it is no reading. A finite
