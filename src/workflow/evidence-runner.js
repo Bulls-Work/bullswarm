@@ -670,6 +670,11 @@ function notRunEntry(item, why) {
   return { ...baseEntry(item), status: 'not-run', exit: null, durationMs: 0, tail: '', why };
 }
 
+// `evidence-step-attempt-1-2.log` -> `evidence-step-attempt-1-2-rerun.log`.
+function rerunLogFile(logFile) {
+  return logFile ? String(logFile).replace(/(\.[^./\\]+)?$/, '-rerun$1') : logFile;
+}
+
 function displayPath(path, root) {
   if (!isAbsolute(path)) return path;
   const rel = relative(root, path);
@@ -718,8 +723,8 @@ export async function runStepEvidence(items, {
     }
     const observedBefore = scope ? scope.observedHead() : null;
 
-    const run = await runEvidenceItem(item, {
-      cwd: root, env, outFile, logFile: logFileFor(index + 1), onSpawn, onWorkerExit, shouldCancel,
+    const execute = (logFile) => runEvidenceItem(item, {
+      cwd: root, env, outFile, logFile, onSpawn, onWorkerExit, shouldCancel,
       onHeartbeat: () => emit({ stage: 'running', ...position }), spawn, now,
       ...(killGrace != null ? { killGrace } : {}),
       ...(heartbeatMs != null ? { heartbeatMs } : {}),
@@ -727,6 +732,21 @@ export async function runStepEvidence(items, {
       ...(checkerPath ? { checkerPath } : {}),
       ...(execPath ? { execPath } : {}),
     });
+
+    let run = await execute(logFileFor(index + 1));
+
+    // A command that hit its time limit gets one more run before it is
+    // judged: a loaded machine is the usual cause, and a rerun costs no
+    // worker tokens. Not after a stop or a cancel, not for a schema item, and
+    // not once the first run changed the deliverable (same scope check as
+    // below, so the rerun judges the tree the first run judged).
+    let firstRun = null;
+    if (item.type !== 'schema' && run.timedOut && !run.stopped && !cancelled()
+      && !(scope && (changedKeys(prevHash, scope.hash()).length || scope.head() !== prevHead))) {
+      firstRun = run;
+      emit({ stage: 'started', ...position, rerun: true });
+      run = await execute(rerunLogFile(logFileFor(index + 1)));
+    }
 
     const entry = { ...baseEntry(item), status: run.status, exit: run.exit };
     if (run.timedOut) entry.timedOut = true;
@@ -737,6 +757,19 @@ export async function runStepEvidence(items, {
     if (run.notes) entry.notes = run.notes;
     let why = run.why;
     const facts = [];
+    if (firstRun) {
+      entry.rerunAfterTimeout = true;
+      entry.firstDurationMs = firstRun.durationMs;
+      if (run.status === 'passed') {
+        const note = `passed on a rerun after the first run timed out after ${evidenceItemTimeoutSec(item)}s`;
+        entry.notes = [...(entry.notes ?? []), note];
+        facts.push(note);
+      } else if (run.timedOut) {
+        why = `${firstRun.why}, and again on a rerun`;
+      } else if (run.status === 'failed') {
+        why = `${firstRun.why}, then ${run.why} on a rerun`;
+      }
+    }
 
     if (run.stopped) {
       stop = 'stopped';

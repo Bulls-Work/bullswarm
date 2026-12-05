@@ -89,10 +89,12 @@ test('a deadline sends SIGTERM to the group and fails with timedOut', async (t) 
   const started = Date.now();
   const run = await runStepEvidence([cmd('sleep 5', { timeoutSec: 1 })], stepOptions(tempDir(t), runDir, outFile));
   const elapsed = Date.now() - started;
-  assert.deepEqual(pick(run.results[0], ['status', 'exit', 'timedOut', 'why']), { status: 'failed', exit: null, timedOut: true, why: 'timed out after 1s' });
+  assert.deepEqual(pick(run.results[0], ['status', 'exit', 'timedOut', 'why']), { status: 'failed', exit: null, timedOut: true, why: 'timed out after 1s, and again on a rerun' });
   assert.equal(run.results[0].timeoutSec, 1);
-  assert.ok(elapsed < 1000 + 2000 + 500, `took ${elapsed}ms`);
-  assert.equal(run.why, 'sleep 5 → timed out after 1s');
+  assert.equal(run.results[0].rerunAfterTimeout, true);
+  // Two runs now: each one's deadline plus the kill grace.
+  assert.ok(elapsed < 2 * (1000 + 2000) + 500, `took ${elapsed}ms`);
+  assert.equal(run.why, 'sleep 5 → timed out after 1s, and again on a rerun');
   // A shell that ignores SIGTERM is killed by the SIGKILL that follows.
   const stubborn = await runEvidenceItem(cmd("trap '' TERM; sleep 5; sleep 5", { timeoutSec: 1 }), { cwd: tempDir(t), killGrace: 300 });
   assert.equal(stubborn.timedOut, true);
