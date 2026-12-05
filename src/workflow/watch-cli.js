@@ -1169,7 +1169,7 @@ export function renderWatchEvent(event, { now = Date.now(), terminal = false } =
     case 'action.cap_admitted':
       return `${glyphs().started} ${event.actionId} left the queue after ${formatDuration(Math.round((event.waitedMs ?? 0) / 1000))}`;
     case 'action.reset_wait':
-      return `${glyphs().waiting} ${event.actionId} waiting for its pool's usage reset · runs again at ${event.until ?? '?'}`;
+      return `${glyphs().waiting} ${event.actionId} waiting for its pool's usage reset · runs again at ${event.until ? formatDeadline(event.until, now) : '?'}`;
     case 'cancellation.requested':
       return `${glyphs().waiting} cancellation requested`;
     case 'action.started':
