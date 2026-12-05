@@ -54,7 +54,10 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
     (pool) => lanesOf(pool, [lane]).includes(lane));
   const offLane = routeOffLaneTexts(pools, routeFilter, lane);
   if (offLane.length) return { why: routeUnavailableWhy(routeFilter, { lane, effort, offLane }), failureKind };
-  if (routeFilter && prepareV2DispatchPools(pools, action, effort, { now, preferredModel, ignoreBurstGate: true }).length) {
+  // As dispatch: the route is the reason only when it kept out a pool that
+  // serves the lane and has the tier (review xzg4ws on #162).
+  if (routeFilter && prepareV2DispatchPools(pools, action, effort, { now, preferredModel, ignoreBurstGate: true })
+    .some((pool) => lanesOf(pool, [lane]).includes(lane))) {
     return { why: routeUnavailableWhy(routeFilter, { lane, effort, offTier }), failureKind };
   }
   const offLaneTiered = prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel, ignoreBurstGate: true })
