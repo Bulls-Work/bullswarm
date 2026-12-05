@@ -27,7 +27,7 @@ import {
 } from './v2-outcome.js';
 import {
   appliedStepRestart, clearStepRestart, dispatchV2Action, durableAttemptHandoff, markStepRestartApplied,
-  readStepRestarts, requeueRestartedStep,
+  readStepRestarts, requeueRestartedStep, workerNeverStarted,
 } from './v2-dispatch.js';
 import { countRefusalRepicks, countRetries, declaredEvidence, poolCausedPools, roleOf } from './step-vocabulary.js';
 import { resolveRouteFilter } from './step-route.js';
@@ -849,17 +849,18 @@ async function runV2Kernel({
     if (!result.ok) {
       // Stopped on purpose (a plan revision replaced it, or pause --now): the
       // step is cancelled here and the revision or pause decides what follows.
-      const stop = interrupted ? null : stopRequested.get(action.id) ?? null;
-      if (stop?.kind === 'restarted') {
+      let stop = interrupted ? null : stopRequested.get(action.id) ?? null;
+      const requeueRestarted = () => {
         // The caller restarted it: straight back in the queue, never through a
         // terminal state a watcher could read as the step ending.
         Object.assign(runtime, { status: 'pending', finishedAt: null, lastFailure: null });
         persist();
         releaseWorkspace();
-        return;
-      }
-      const resetAt = !interrupted && !stop && result.status !== 'cancelled' && result.failureKind === 'quota'
-        ? resetWaitTarget(result.retryAfter, { nowMs: Date.parse(now()), waitedMs: resetWaited.get(action.id) ?? 0, maxMs: resetWaitMaxMs })
+      };
+      if (stop?.kind === 'restarted') { requeueRestarted(); return; }
+      const waited = resetWaited.get(action.id) ?? { ms: 0, times: 0 };
+      const resetAt = resetWaitAllowed({ action, result, interrupted, stop })
+        ? resetWaitTarget(result.retryAfter, { nowMs: Date.parse(now()), waitedMs: waited.ms, waits: waited.times, maxMs: resetWaitMaxMs })
         : null;
       if (resetAt != null) {
         const why = result.verdict?.why ?? null;
@@ -879,12 +880,17 @@ async function runV2Kernel({
           await resetSleep(slice);
           left -= slice;
         }
-        resetWaited.set(action.id, (resetWaited.get(action.id) ?? 0) + Math.max(0, resetAt - startMs - left));
+        resetWaited.set(action.id, { ms: waited.ms + Math.max(0, resetAt - startMs - left), times: waited.times + 1 });
         if (ended !== 'stopped') {
           Object.assign(runtime, { status: 'pending', finishedAt: null, lastFailure: null });
           persist();
           return;
         }
+        // Stopped while waiting: a pause --now, a plan revision or a restart
+        // ends it as that stop does for a running step, not as the quota
+        // failure it waited out.
+        stop = stopRequested.get(action.id) ?? null;
+        if (stop?.kind === 'restarted') { requeueRestarted(); return; }
       }
       runtime.status = interrupted ? 'interrupted' : stop || result.status === 'cancelled' ? 'cancelled' : 'failed';
       runtime.lastFailure = interrupted
@@ -1375,6 +1381,7 @@ async function runV2Kernel({
 const RESET_WAIT_POLL_MS = 30_000;
 const RESET_WAIT_MARGIN_MS = 60_000;
 const RESET_WAIT_DEFAULT_SEC = 3 * 3600;
+const RESET_WAIT_MAX_TIMES = 3;
 
 /**
  * The reset-wait horizon in ms from a dependency or the env value; 0 is off.
@@ -1393,14 +1400,27 @@ export function resetWaitLimitMs(fromDependency, fromEnv, { underTest = false } 
 /**
  * When a step that ended on a usage limit runs again: the named reset plus a
  * margin, or null when no reset was named or the step's waits would pass
- * the horizon (`waitedMs` already spent, `maxMs`; 0 is off).
+ * the horizon (`waitedMs` already spent, `maxMs`; 0 is off) or the step has
+ * waited RESET_WAIT_MAX_TIMES already (`waits`).
  */
-export function resetWaitTarget(retryAfter, { nowMs, waitedMs = 0, maxMs }) {
-  if (!maxMs) return null;
+export function resetWaitTarget(retryAfter, { nowMs, waitedMs = 0, maxMs, waits = 0 }) {
+  if (!maxMs || waits >= RESET_WAIT_MAX_TIMES) return null;
   const resetMs = typeof retryAfter === 'string' ? Date.parse(retryAfter) : NaN;
   if (!Number.isFinite(resetMs) || !Number.isFinite(nowMs)) return null;
-  const at = Math.max(nowMs, resetMs + RESET_WAIT_MARGIN_MS);
+  // A reset already past still waits the margin: the meter that named it
+  // lags, and a wait of nothing would dispatch again at once.
+  const at = Math.max(nowMs, resetMs) + RESET_WAIT_MARGIN_MS;
   return waitedMs + (at - nowMs) <= maxMs ? at : null;
+}
+
+/**
+ * Whether a failed attempt may wait for its pool's reset: a usage limit, not
+ * stopped on purpose or by the kernel, and never an act step whose worker
+ * started (it may already have acted; dispatch refuses it a retry, D32).
+ */
+export function resetWaitAllowed({ action, result, interrupted = false, stop = null }) {
+  if (interrupted || stop || result?.status === 'cancelled' || result?.failureKind !== 'quota') return false;
+  return roleOf(action) !== 'act' || workerNeverStarted(result.verdict);
 }
 
 export async function runV2AutonomousWorkflow(options = {}) {

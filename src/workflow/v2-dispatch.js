@@ -141,7 +141,7 @@ function classifyFailure(verdict, pool = null) {
 // A worker whose CLI never started did nothing, so its failure is a process
 // failure (another pool, D4) and the one retry an act step may get (D32).
 // classifyFailure keeps reading it as saved runs do.
-function workerNeverStarted(verdict) {
+export function workerNeverStarted(verdict) {
   return verdict?.meta?.workerNotStarted === true || Boolean(verdict?.meta?.spawnError);
 }
 

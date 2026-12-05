@@ -68,6 +68,7 @@ export async function runOneStep({ bullswarmDir, request, pools, parentEnv = pro
         resetWaitMaxSec: dependencies.resetWaitMaxSec ?? 0,
         ...(dependencies.now ? { now: dependencies.now } : {}),
         ...(dependencies.sleep ? { sleep: dependencies.sleep } : {}),
+        ...(dependencies.controlPollMs ? { controlPollMs: dependencies.controlPollMs } : {}),
         ...(dependencies.poolRefresher ? { poolRefresher: dependencies.poolRefresher } : {}),
         // The soft time box never outlasts the hard --timeout.
         ...(request.timeoutSec != null ? { timeBoxCapSec: request.timeoutSec } : {}),

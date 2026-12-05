@@ -914,9 +914,14 @@ export function notableWatchEvents({
       case 'action.cap_admitted':
         notable.push({ type: 'action.cap_admitted', actionId: payload.actionId ?? null, waitedMs: payload.waitedMs ?? null });
         break;
-      case 'action.reset_wait':
+      case 'action.reset_wait': {
+        // The usage-limit line just before it would read "back to you": the
+        // step waits for the reset instead.
+        const quota = notable.findLast((entry) => entry.type === 'attempt.quota' && entry.actionId === (payload.actionId ?? null));
+        if (quota) quota.resetWait = true;
         notable.push({ type: 'action.reset_wait', actionId: payload.actionId ?? null, until: payload.until ?? null });
         break;
+      }
       // The repair loop: one line per round start and outcome, one per repair.
       // A one-round run prints none, as before the loop existed.
       case 'workflow.verify-round':
@@ -1183,7 +1188,8 @@ export function renderWatchEvent(event, { now = Date.now(), terminal = false } =
         // When the pool is back, when that is known.
         + (event.backAt ? `back at ${event.backAt} · `
           : event.until ? `back at ${formatDeadline(event.until, now)} · ` : '')
-        + (event.failureRule ? markedQuotaTail(event)
+        + (event.resetWait ? 'waiting for the reset'
+          : event.failureRule ? markedQuotaTail(event)
           : (event.willRetry ? 'retrying on another pool' : 'no retry left'));
     case 'attempt.moved':
       return `${glyphs().reroute} ${event.actionId} now on ${event.pool ?? '?'} · ${event.model ?? '?'}`;
