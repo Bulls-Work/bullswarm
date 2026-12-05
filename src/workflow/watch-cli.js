@@ -643,12 +643,14 @@ export function notableWatchEvents({
       moving.set(actionId, true);
       return;
     }
+    let throttledLine = false;
     if (failureKind === 'throttle') {
       // A rate limit cools its pool (design 0.42 section 8): the line names
       // when the cool-off ends. Without one stored, the step keeps its
       // silent retry as before.
       const coolUntil = isoOrNull(payload.coolUntil ?? record?.coolUntil ?? null);
       if (coolUntil) {
+        throttledLine = true;
         notable.push({
           type: 'attempt.throttled', actionId,
           attemptId: payload.attemptId ?? record?.id ?? null,
@@ -685,7 +687,9 @@ export function notableWatchEvents({
       moving.set(actionId, true);
       return;
     }
-    retry.set(actionId, payload.failureKind ?? payload.status ?? 'unknown');
+    // The throttled line is the one line for this failure, so the next start
+    // adds no generic retrying line (as a quota failure adds none).
+    if (!throttledLine) retry.set(actionId, payload.failureKind ?? payload.status ?? 'unknown');
     rememberHandoff();
   };
 
