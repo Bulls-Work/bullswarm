@@ -95,6 +95,9 @@ export function requeueRestartedStep(state, request) {
   if (['cancelled', 'interrupted', 'failed', 'blocked'].includes(runtime.status)) {
     Object.assign(runtime, { status: 'pending', finishedAt: null, lastFailure: null });
   }
+  // An applied restart means "run now": a step waiting for its pool's reset
+  // drops its hold (its spent waits still count toward the horizon).
+  if (runtime.resetWait?.notBefore) Object.assign(runtime.resetWait, { notBefore: null, since: null });
   return { requeued: true, why: null, attemptId: stopped?.id ?? null, stoppedPool: stopped?.pool ?? null };
 }
 

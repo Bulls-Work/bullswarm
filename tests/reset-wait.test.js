@@ -310,7 +310,7 @@ test('reset slot: an expired hold is selected as usual', async () => {
 
 function savedState(alpha = {}) {
   return import('../src/workflow/v2-state.js').then(({ createV2DurableState, createV2GoalDocument }) => {
-    const goal = createV2GoalDocument({ goal: 'Acme', cwd: '/tmp/acme', requirements: [{ id: 'r1', text: 'Summarize the notes' }], settings: {} });
+    const goal = createV2GoalDocument({ goal: 'Acme', cwd: '/tmp/acme', requirements: [{ id: 'r1', text: 'Summarize the notes' }], settings: { executionMode: 'program' } });
     const state = createV2DurableState(goal, { runId: 'wf-slot', shortId: 'slt123' });
     state.program = {
       schemaVersion: 'bullswarm.workflow.program.v2', revision: 1,
@@ -462,28 +462,39 @@ test('reset slot: a restarted or rerun step drops its hold and runs now', async 
   assert.equal(state.actions[0].resetWait.since, null);
 });
 
-test('reset slot: a revision that reruns a waiting step drops its wait and runs it now; one that leaves it alone keeps it waiting', async () => {
-  const { createRevisionRequest, exportV2Plan, normalizeRevisionInput, queueRevisionRequest } = await import('../src/workflow/v2-revision.js');
+// A revision cannot rerun a pending step (v2-revision.js: "Rerunning a step
+// that is still waiting to start changes nothing") and a v3 run refuses
+// amends, so a waiting step is reset by amending it in a v2 plan.
+test('reset slot: a revision that amends a waiting step drops its wait and runs it now; one that leaves it alone keeps it waiting', async () => {
+  const { createRevisionRequest, exportV2Plan, normalizeRevisionInput, planV2Revision, commitV2Revision, queueRevisionRequest } = await import('../src/workflow/v2-revision.js');
+  const { deserializeV2DurableState, serializeV2DurableState } = await import('../src/workflow/v2-state.js');
+  const wait = { notBefore: new Date(T0 + 31 * 60_000).toISOString(), since: new Date(T0).toISOString(), waitedMs: 0, waits: 1, why: null };
+  const state = deserializeV2DurableState(JSON.stringify(await savedState({ resetWait: wait })));
+  state.actions[1].resetWait = { ...wait };
+  const plan = exportV2Plan(state);
+  plan.program.actions.find((action) => action.id === 'alpha').prompt = 'Read again.';
+  const request = createRevisionRequest(normalizeRevisionInput(plan, {}), { source: 'cli' });
+  const planned = planV2Revision(state, request);
+  assert.equal(planned.ok, true, JSON.stringify(planned.issues));
+  const runDir = realpathSync(mkdtempSync(join(tmpdir(), 'bs-reset-slot-rev-')));
+  try { commitV2Revision(state, planned, { request, runDir, at: new Date(T0).toISOString() }); } finally { rmSync(runDir, { recursive: true, force: true }); }
+  assert.equal(stepOf(state, 'alpha').resetWait, undefined, 'an amended step starts a fresh wait budget and runs now');
+  assert.deepEqual(stepOf(state, 'beta').resetWait, wait, 'an untouched waiting step keeps its wait');
+  serializeV2DurableState(state);
+  // In the kernel: a revision that reruns another step leaves the wait alone.
   const revise = (c, rerun) => {
-    const state = c.stateOf();
-    const body = normalizeRevisionInput(exportV2Plan(state), { rerun });
-    queueRevisionRequest(join(c.bullswarmDir, 'workflows', state.runId), createRevisionRequest({ ...body, baseRevision: state.program.revision }, { source: 'cli' }));
+    const live = c.stateOf();
+    const body = normalizeRevisionInput(exportV2Plan(live), { rerun });
+    queueRevisionRequest(join(c.bullswarmDir, 'workflows', live.runId), createRevisionRequest({ ...body, baseRevision: live.program.revision }, { source: 'cli' }));
   };
-  const notBefore = T0 + 31 * 60_000;
   let asked = false;
-  const rerun = await kernelWith(twoSteps, { alpha: ['quota:30', 'ok'], beta: ['ok'] }, { onSleep: (c) => { if (!asked) { asked = true; revise(c, ['alpha']); } } });
+  const other = await kernelWith(twoSteps, { alpha: ['quota:30', 'ok'], beta: ['ok', 'ok'] }, { onSleep: (c) => { if (!asked) { asked = true; revise(c, ['beta']); } } });
   try {
-    const alphaCalls = rerun.calls.filter((call) => call.id === 'alpha');
-    assert.equal(alphaCalls.length, 2);
-    assert.ok(alphaCalls[1].at < notBefore, 'a rerun step runs now, not at the reset');
-    assert.equal(rerun.run.state.lifecycle.status, 'completed');
-  } finally { rmSync(rerun.root, { recursive: true, force: true }); }
-  asked = false;
-  const other = await kernelWith(twoSteps, { alpha: ['quota:30', 'ok'], beta: ['ok', 'ok'] }, { concurrency: 2, onSleep: (c) => { if (!asked && c.calls.length >= 2) { asked = true; revise(c, ['beta']); } } });
-  try {
+    assert.equal(other.run.state.revisions?.[0]?.status, 'applied', JSON.stringify(other.run.state.revisions));
     const alphaCalls = other.calls.filter((call) => call.id === 'alpha');
     assert.equal(alphaCalls.length, 2);
-    assert.ok(alphaCalls[1].at >= notBefore, 'an untouched waiting step keeps its wait');
+    assert.ok(alphaCalls[1].at >= T0 + 31 * 60_000, 'an untouched waiting step keeps its wait');
+    assert.equal(other.calls.filter((call) => call.id === 'beta').length, 2, 'the rerun step ran again');
   } finally { rmSync(other.root, { recursive: true, force: true }); }
 });
 

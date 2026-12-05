@@ -165,13 +165,20 @@ export function scheduleV2Actions(input, states, options = {}) {
     memo.set(id, result);
     return result;
   };
+  // A step waiting for its pool's usage reset (holds: id -> notBefore ms)
+  // stays out until then, so it never takes a slot the next ready step could
+  // use. Only the run loop passes holds; every other reader is clock-free.
+  const holds = options.holds instanceof Map ? options.holds : null;
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
   const ready = [], waiting = [], blocked = [];
   for (const action of actions) {
     if (status.get(action.id) !== 'pending' && status.get(action.id) !== 'ready') continue;
     if (isControlNode(action)) continue;
     const dependencies = action.dependsOn.map((id) => outcome(id));
+    const until = holds?.get(action.id);
     if (dependencies.some((value) => UNSUCCESSFUL.has(value))) blocked.push({ id: action.id, reason: 'failed dependency' });
     else if (dependencies.some((value) => !succeeded(value))) waiting.push({ id: action.id, reason: 'pending dependency' });
+    else if (Number.isFinite(until) && until > nowMs) waiting.push({ id: action.id, reason: 'usage reset', until: new Date(until).toISOString() });
     else ready.push(action);
   }
   const selected = [];

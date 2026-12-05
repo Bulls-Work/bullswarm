@@ -485,6 +485,8 @@ export function applyV2Revision(state, planned, { request, at }) {
     delete runtime.answer;
     // So does a dry loop's skip (0.38.12): the step runs, or is skipped, anew.
     delete runtime.skipped;
+    // And a reset wait: a step reset here runs now, with a fresh wait budget.
+    delete runtime.resetWait;
     if (redefined.has(id)) runtime.programRevision = revision;
   }
   for (const entry of planned.acceptances ?? []) {
@@ -506,6 +508,7 @@ export function applyV2Revision(state, planned, { request, at }) {
     const runtime = runtimeById.get(id);
     if (previous.get(id)?.evidenceFor?.length) discardedEvidence.push(id);
     Object.assign(runtime, { status: 'removed', finishedAt: at, lastFailure: null, supersededAttempts: runtime.attempts });
+    delete runtime.resetWait;
   }
   for (const id of added) {
     state.actions.push({

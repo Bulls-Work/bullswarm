@@ -134,7 +134,6 @@ async function runV2Kernel({
   // of 70 named resets in the two weeks to 5 Dec were within it.
   const resetWaitMaxMs = resetWaitLimitMs(dependencies.resetWaitMaxSec, parentEnv?.BULLSWARM_RESET_WAIT_MAX_SEC, { underTest: Boolean(process.env.NODE_TEST_CONTEXT) });
   const resetSleep = dependencies.sleep ?? defaultResetSleep;
-  const resetWaited = new Map();
   const reconcileCurrentRun = dependencies.reconcileCurrentRun ?? reconcileRunState;
   // The soft time box reads this home's recorded attempts; tests pin both the
   // history and the zone the paragraph's clock is written in.
@@ -487,6 +486,14 @@ async function runV2Kernel({
     runtime.startedAt ??= now();
     runtime.finishedAt = null;
     runtime.lastFailure = null;
+    // A step back from a reset wait: the wait joins the spent totals, which
+    // stay for the horizon and the 3-wait cap; the hold is over.
+    if (runtime.resetWait?.since) {
+      const wait = runtime.resetWait;
+      const until = Math.min(Date.parse(now()), Date.parse(wait.notBefore ?? now()));
+      wait.waitedMs += Math.max(0, Math.round(until - Date.parse(wait.since)));
+      Object.assign(wait, { notBefore: null, since: null });
+    } else if (runtime.resetWait) runtime.resetWait.notBefore = null;
     if (!receipt && action.affects.length) {
       const revision = `work-${state.program.revision}-${state.events.sequence + 1}-${action.id}`;
       state.ledger = invalidateRequirements(state.ledger, action.affects, revision);
@@ -858,39 +865,22 @@ async function runV2Kernel({
         releaseWorkspace();
       };
       if (stop?.kind === 'restarted') { requeueRestarted(); return; }
-      const waited = resetWaited.get(action.id) ?? { ms: 0, times: 0 };
+      const spent = runtime.resetWait ?? { waitedMs: 0, waits: 0 };
       const resetAt = resetWaitAllowed({ action, result, interrupted, stop })
-        ? resetWaitTarget(result.retryAfter, { nowMs: Date.parse(now()), waitedMs: waited.ms, waits: waited.times, maxMs: resetWaitMaxMs })
+        ? resetWaitTarget(result.retryAfter, { nowMs: Date.parse(now()), waitedMs: spent.waitedMs, waits: spent.waits, maxMs: resetWaitMaxMs })
         : null;
       if (resetAt != null) {
+        // The task ends here: the step goes back in the queue held until the
+        // reset (runtime.resetWait.notBefore), so it holds no slot while it
+        // waits and its wait is in state.json, surviving a kernel restart.
+        // The run loop keeps it out of scheduling and wakes for it.
         const why = result.verdict?.why ?? null;
-        const startMs = Date.parse(now());
-        emit('action.reset_wait', { actionId: action.id, until: new Date(resetAt).toISOString(), why });
+        runtime.resetWait = { notBefore: new Date(resetAt).toISOString(), since: now(), waitedMs: spent.waitedMs, waits: spent.waits + 1, why };
+        Object.assign(runtime, { status: 'pending', finishedAt: null, lastFailure: null });
+        persist();
+        emit('action.reset_wait', { actionId: action.id, until: runtime.resetWait.notBefore, why });
         releaseWorkspace();
-        // Woken early by a cancellation or a stop, the step ends as before;
-        // by a pause, it goes back in the queue and runs after resume.
-        // Counted in time slept, not read off the clock, so a clock that
-        // does not move (a test's) cannot keep it waiting.
-        let ended = null;
-        let left = Math.max(0, resetAt - startMs);
-        while (left > 0) {
-          if (stopRequested.has(action.id) || refreshCancellation()) { ended = 'stopped'; break; }
-          if (state.pause) { ended = 'paused'; break; }
-          const slice = Math.min(RESET_WAIT_POLL_MS, left);
-          await resetSleep(slice);
-          left -= slice;
-        }
-        resetWaited.set(action.id, { ms: waited.ms + Math.max(0, resetAt - startMs - left), times: waited.times + 1 });
-        if (ended !== 'stopped') {
-          Object.assign(runtime, { status: 'pending', finishedAt: null, lastFailure: null });
-          persist();
-          return;
-        }
-        // Stopped while waiting: a pause --now, a plan revision or a restart
-        // ends it as that stop does for a running step, not as the quota
-        // failure it waited out.
-        stop = stopRequested.get(action.id) ?? null;
-        if (stop?.kind === 'restarted') { requeueRestarted(); return; }
+        return;
       }
       runtime.status = interrupted ? 'interrupted' : stop || result.status === 'cancelled' ? 'cancelled' : 'failed';
       runtime.lastFailure = interrupted
@@ -955,6 +945,7 @@ async function runV2Kernel({
       }
     }
     runtime.status = 'succeeded';
+    delete runtime.resetWait;
     runtime.artifactIds = clone(action.produces ?? []);
     // A run resumed from its completion receipt never saw the attempt
     // finish, so its report is read here instead.
@@ -1085,10 +1076,16 @@ async function runV2Kernel({
     } catch { /* the next poll retries */ }
     return false;
   };
-  // Wait until an active action settles or a control intent arrives.
-  const waitForProgress = () => new Promise((resolve) => {
+  // Steps waiting for their pool's usage reset: id -> the time they may run.
+  const currentHolds = () => resetHolds(state, { maxMs: resetWaitMaxMs });
+  // Wait until an active action settles, a control intent arrives, or a step
+  // waiting for its reset may run again. With nothing active, the reset
+  // sleep (ref'd, so the kernel stays alive) paces the wait in slices.
+  const waitForProgress = (holds = currentHolds()) => new Promise((resolve) => {
     let settled = false;
-    const timer = setInterval(() => { if (controlPending()) done(); }, controlPollMs);
+    const earliest = holds.size ? Math.min(...holds.values()) : null;
+    const holdExpired = () => earliest != null && Date.parse(now()) >= earliest;
+    const timer = setInterval(() => { if (controlPending() || holdExpired()) done(); }, controlPollMs);
     const done = () => {
       if (settled) return;
       settled = true;
@@ -1096,6 +1093,10 @@ async function runV2Kernel({
       resolve();
     };
     if (activeTasks.size) Promise.race(activeTasks.values()).then(done, done);
+    else if (earliest != null) {
+      const left = Math.max(0, earliest - Date.parse(now()));
+      Promise.resolve(left > 0 ? resetSleep(Math.min(RESET_WAIT_POLL_MS, left)) : null).then(done, done);
+    }
   });
 
   const announceSteering = (entries) => {
@@ -1268,6 +1269,7 @@ async function runV2Kernel({
           action.status = 'cancelled';
           action.finishedAt = now();
           action.lastFailure = { kind: 'cancelled', message: 'cancelled before dispatch' };
+          delete action.resetWait;
           emit('action.finished', { actionId: action.id, status: 'cancelled', why: action.lastFailure.message });
         }
         return finalize();
@@ -1297,6 +1299,7 @@ async function runV2Kernel({
           const runtime = actionState(state, blocked.id);
           if (runtime && !['succeeded', 'failed', 'blocked', 'cancelled', 'interrupted'].includes(runtime.status)) {
             runtime.status = 'blocked';
+            if (runtime.resetWait) Object.assign(runtime.resetWait, { notBefore: null, since: null });
             runtime.finishedAt = now();
             runtime.lastFailure = { kind: 'dependency', message: blocked.reason };
             startPresentationStage(blocked.id);
@@ -1307,7 +1310,10 @@ async function runV2Kernel({
       }
       // Program v3: gates and loops move, and a run where only waiting gates
       // or loops are left parks as waiting (gates-loops.js).
-      const control = kernelControlPass(state, { runDir, at: now(), emit, features, active: activeTasks.size, schedulingOptions });
+      // A step waiting for its reset counts as active: a v3 run with a
+      // waiting gate must not park while nobody would wake that step.
+      const holds = currentHolds();
+      const control = kernelControlPass(state, { runDir, at: now(), emit, features, active: activeTasks.size + holds.size, schedulingOptions });
       if (control?.changed) { persist(); continue; }
       if (control?.waiting) return { runId: id, shortId: state.shortId, runDir, state: clone(state), result: null, waiting: control.waiting };
       const pendingSteering = peekSteering(state, runDir);
@@ -1340,10 +1346,13 @@ async function runV2Kernel({
         continue;
       }
       const graph = schedulerView(state);
-      const schedule = scheduleV2Actions(graph.actions, graph.states, schedulingOptions);
+      const schedule = scheduleV2Actions(graph.actions, graph.states, { ...schedulingOptions, holds, nowMs: Date.parse(now()) });
       const selected = schedule.selected;
       if (!selected.length) {
-        if (activeTasks.size) { await waitForProgress(); continue; }
+        if (activeTasks.size) { await waitForProgress(holds); continue; }
+        // Only steps waiting for their reset are left: sleep until one may
+        // run, never end the run on them.
+        if (holds.size) { await waitForProgress(holds); continue; }
         limitsExhausted = true;
         terminalReason = 'the workflow has unfinished work but no dependency-ready action can run';
         continue;
@@ -1358,7 +1367,7 @@ async function runV2Kernel({
           });
           activeTasks.set(actionId, task);
         }
-        await waitForProgress();
+        await waitForProgress(currentHolds());
       } else {
         await Promise.all(selected.map((actionId) => runActionSafely(actionDefinition(state, actionId))));
       }
@@ -1420,6 +1429,25 @@ export function resetWaitTarget(retryAfter, { nowMs, waitedMs = 0, maxMs, waits 
   // lags, and a wait of nothing would dispatch again at once.
   const at = Math.max(nowMs, resetMs) + RESET_WAIT_MARGIN_MS;
   return waitedMs + (at - nowMs) <= maxMs ? at : null;
+}
+
+/**
+ * The steps held for their pool's usage reset: pending steps whose
+ * resetWait.notBefore is set, id -> ms. A hold never lasts past its start
+ * plus what is left of the horizon (`maxMs`), so a clock that jumps back
+ * cannot stretch it.
+ */
+export function resetHolds(state, { maxMs = RESET_WAIT_DEFAULT_SEC * 1000 } = {}) {
+  const holds = new Map();
+  for (const runtime of state?.actions ?? []) {
+    const wait = runtime.resetWait;
+    if (runtime.status !== 'pending' || !wait?.notBefore) continue;
+    let until = Date.parse(wait.notBefore);
+    const since = Date.parse(wait.since ?? '');
+    if (Number.isFinite(since)) until = Math.min(until, since + Math.max(0, maxMs - (wait.waitedMs ?? 0)));
+    if (Number.isFinite(until)) holds.set(runtime.id, until);
+  }
+  return holds;
 }
 
 /**

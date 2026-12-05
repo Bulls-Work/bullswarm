@@ -37,7 +37,14 @@ const ACTION_STATE_FIELDS = new Set([
   // because its review found nothing new to fix {loopId, round, why, at}.
   // Never proof; any reset of the step clears it.
   'skipped',
+  // 0.38.x: a step that ended on a usage limit waits for its pool's reset as
+  // a pending step held until notBefore, holding no slot; the wait survives a
+  // kernel restart. {notBefore, since, waitedMs, waits, why}; notBefore and
+  // since are null between waits, the totals stay for the horizon and the
+  // 3-wait cap. Old versions refuse a run saved mid-wait (as with skipped).
+  'resetWait',
 ]);
+const RESET_WAIT_FIELDS = new Set(['notBefore', 'since', 'waitedMs', 'waits', 'why']);
 const SKIPPED_FIELDS = new Set(['loopId', 'round', 'why', 'at']);
 const ACCEPTANCE_FIELDS = new Set(['evidence', 'reason', 'attemptId', 'failureKind', 'at', 'revision', 'requirements']);
 const ACCEPTANCE_REASON_MAX = 500;
@@ -693,6 +700,19 @@ function validateSkipped(value, at, status) {
   if (status !== 'succeeded') fail(`${at} is only for a succeeded step`);
 }
 
+// A step's reset wait (see RESET_WAIT_FIELDS): a hold (notBefore) only on a
+// pending step.
+function validateResetWait(value, at, status) {
+  object(value, at);
+  noUnknown(value, RESET_WAIT_FIELDS, at);
+  timestamp(value.notBefore, `${at}.notBefore`);
+  timestamp(value.since, `${at}.since`);
+  nonNegativeInteger(value.waitedMs, `${at}.waitedMs`);
+  nonNegativeInteger(value.waits, `${at}.waits`);
+  nullableString(value.why, `${at}.why`);
+  if (value.notBefore !== null && status !== 'pending') fail(`${at}.notBefore is only for a pending step`);
+}
+
 function validateWaitingForProgram(state) {
   const list = state.lifecycle.waitingFor;
   if (list === undefined) return;
@@ -979,6 +999,7 @@ function validateActionStates(actions, program, live = false) {
     if (action.acceptance !== undefined) validateAcceptance(action.acceptance, `state.actions[${index}].acceptance`);
     if (action.answer !== undefined) validateActionAnswer(action.answer, `state.actions[${index}].answer`);
     if (action.skipped !== undefined) validateSkipped(action.skipped, `state.actions[${index}].skipped`, action.status);
+    if (action.resetWait !== undefined) validateResetWait(action.resetWait, `state.actions[${index}].resetWait`, action.status);
     if (action.status === 'removed' && !live) fail(`state.actions[${index}] is removed, which requires an applied plan revision`);
   }
   for (const id of programIds) if (!ids.has(id)) fail(`state.actions is missing program action ${id}`);
