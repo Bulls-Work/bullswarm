@@ -323,3 +323,28 @@ test('restart: refusals of a superseded attempt, another step, or another kind a
   assert.deepEqual(stepVocabulary.refusedReasoningLevels(state, 'work'),
     [{ pool: 'command-code', model: DEEPSEEK, levels: ['high'] }]);
 });
+
+// The saved state's attempt keys are a closed set (v2-state.js ATTEMPT_FIELDS):
+// a refusal's listed levels must pass the real validator, or the first
+// refusal would leave the run with an invalid state.json.
+test('restart: an attempt carrying the refusal\'s listed levels passes the real state validator; a malformed list does not', async () => {
+  const { createV2DurableState, createV2GoalDocument, validateV2DurableState } = await import('../src/workflow/v2-state.js');
+  const { applyV2PlannerResponse } = await import('../src/workflow/v2-planner.js');
+  const { v2V3Fixtures } = await import('./fixtures/program-v3-fixtures.mjs');
+  const v2 = v2V3Fixtures();
+  const valid = applyV2PlannerResponse(createV2DurableState(createV2GoalDocument(v2.goal), { runId: 'wf-acme-000031', shortId: 'acme31' }), v2.response);
+  const stepId = valid.actions[0].id;
+  for (const levels of [['low', 'high', 'max'], []]) {
+    const kept = normalizeAttempt({
+      status: 'failed', startedAt: '2026-12-05T09:00:00.000Z', finishedAt: '2026-12-05T09:00:02.000Z',
+      pool: 'command-code', model: DEEPSEEK, failureKind: 'reasoning-refused', supportedLevels: levels,
+    }, { id: `${stepId}-1`, actionId: stepId, ordinal: 1 });
+    assert.deepEqual(kept.supportedLevels, levels);
+    const state = structuredClone(valid);
+    state.attempts.push(kept);
+    state.actions[0].attempts = 1;
+    assert.equal(validateV2DurableState(structuredClone(state)), true);
+    state.attempts.at(-1).supportedLevels = ['low', 7];
+    assert.throws(() => validateV2DurableState(structuredClone(state)), /supportedLevels/);
+  }
+});
