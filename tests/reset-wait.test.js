@@ -211,3 +211,314 @@ test('reset wait: watch does not show the attempt after a wait as a move to anot
   assert.ok(lines.some((line) => /waiting for its pool's usage reset/.test(line)), lines.join('\n'));
   assert.ok(!lines.some((line) => /now on/.test(line)), lines.join('\n'));
 });
+
+// --- reset slot: a waiting step gives its concurrency slot back and its wait
+// survives a kernel restart (design reset-slot-build, sections 1-3, 6) -------
+
+const V3 = 'bullswarm.workflow.program.v3';
+
+/**
+ * A v3 program run in a fresh home with concurrency 1 by default. `turns`
+ * maps a step id to its dispatch answers in order ('quota:<min>' or 'ok').
+ * `sleep` advances the clock; `onSleep(ctx)` may stop the kernel.
+ */
+async function kernelWith(program, turns, { concurrency = 1, onSleep = null, resetWaitMaxSec = 3 * 3600, home = null, resumeRunId = null, clockStart = T0 } = {}) {
+  const { execFileSync } = await import('node:child_process');
+  const { createV2GoalDocument } = await import('../src/workflow/v2-state.js');
+  const { implicitV3Requirements } = await import('../src/workflow/program-v3.js');
+  const { runV2AutonomousWorkflow } = await import('../src/workflow/v2-runtime.js');
+  let root = home;
+  if (!root) {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'bs-reset-slot-')));
+    const workspace = join(root, 'repo');
+    mkdirSync(workspace, { recursive: true });
+    mkdirSync(join(root, 'home'));
+    execFileSync('git', ['init', '-q', workspace]);
+    writeFileSync(join(workspace, 'README.md'), 'acme\n');
+    execFileSync('git', ['-C', workspace, 'add', '.']);
+    execFileSync('git', ['-C', workspace, '-c', 'user.name=Acme Dev', '-c', 'user.email=dev@example.com', 'commit', '-qm', 'seed']);
+  }
+  const bullswarmDir = join(root, 'home');
+  const ctx = { root, bullswarmDir, clock: clockStart, calls: [], sleeps: [], used: new Map() };
+  const goal = 'Deliver the acme brief';
+  const goalDocument = createV2GoalDocument({
+    goal, cwd: join(root, 'repo'), requirements: implicitV3Requirements(goal),
+    settings: { executionMode: 'program', workspaceMode: 'shared', scout: false, plannerMode: 'caller', concurrency },
+  });
+  const dependencies = {
+    refreshPools: async () => null, controlPollMs: 20, resetWaitMaxSec,
+    now: () => new Date(ctx.clock).toISOString(),
+    sleep: async (ms) => { ctx.sleeps.push(ms); ctx.clock += ms; await onSleep?.(ctx); },
+    dispatchV2Action: async (options) => {
+      const id = options.action.id;
+      const n = ctx.used.get(id) ?? 0;
+      ctx.used.set(id, n + 1);
+      const turn = turns[id]?.[n] ?? 'ok';
+      ctx.calls.push({ id, at: ctx.clock });
+      const files = options.paths(1);
+      writeFileSync(files.taskFile, options.taskText);
+      const startedAt = new Date(ctx.clock).toISOString();
+      if (turn === 'ok') {
+        writeFileSync(files.outFile, `done ${id}\n`);
+        const record = { ordinal: 1, pool: 'pool-a', model: 'm', status: 'succeeded', startedAt, finishedAt: startedAt, taskFile: files.taskFile, outFile: files.outFile, failureKind: null };
+        options.onAttempt?.('started', record);
+        options.onAttempt?.('finished', record);
+        return { ok: true, status: 'succeeded', attempts: [record], verdict: { ok: true, outFile: files.outFile } };
+      }
+      const minutes = Number(turn.split(':')[1]);
+      const retryAfter = new Date(ctx.clock + minutes * 60_000).toISOString();
+      const why = `usage window spent · back at ${retryAfter} (the reset it named)`;
+      writeFileSync(files.outFile, `${why}\n`);
+      const record = { ordinal: 1, pool: 'pool-a', model: 'm', status: 'failed', startedAt, finishedAt: startedAt, taskFile: files.taskFile, outFile: files.outFile, failureKind: 'quota', why, retryAfter };
+      options.onAttempt?.('started', record);
+      options.onAttempt?.('finished', record);
+      return { ok: false, status: 'failed', failureKind: 'quota', retryAfter, attempts: [record], verdict: { ok: false, failureKind: 'quota', why, outFile: files.outFile } };
+    },
+  };
+  ctx.stateOf = () => {
+    const [run] = readdirSync(join(bullswarmDir, 'workflows'));
+    return JSON.parse(readFileSync(join(bullswarmDir, 'workflows', run, 'state.json'), 'utf8'));
+  };
+  ctx.run = await runV2AutonomousWorkflow({
+    bullswarmDir, pools: [], parentEnv: {}, dependencies,
+    ...(resumeRunId ? { resumeRunId } : { goalDocument, initialPlannerResponse: { schemaVersion: 'bullswarm.workflow.planner-response.v2', kind: 'program', summary: 'Reset slot.', program } }),
+  });
+  return ctx;
+}
+
+const twoSteps = { schemaVersion: V3, steps: [{ id: 'alpha', prompt: 'Read the acme notes.' }, { id: 'beta', prompt: 'Read the acme plan.' }] };
+const oneStep = { schemaVersion: V3, steps: [{ id: 'alpha', prompt: 'Read the acme notes.' }] };
+const stepOf = (state, id) => state.actions.find((action) => action.id === id);
+const kernelSignal = () => process.listeners('SIGTERM').at(-1)();
+
+test('reset slot: scheduleV2Actions puts a held step in waiting (usage reset, until) and gives its slot to the next ready step', async () => {
+  const { scheduleV2Actions } = await import('../src/workflow/v2-scheduler.js');
+  const actions = [{ id: 'alpha', dependsOn: [], ownedFiles: [] }, { id: 'beta', dependsOn: [], ownedFiles: [] }];
+  const until = T0 + 30 * 60_000;
+  const schedule = scheduleV2Actions(actions, { alpha: 'pending', beta: 'pending' }, { concurrency: 1, holds: new Map([['alpha', until]]), nowMs: T0 });
+  assert.deepEqual(schedule.selected, ['beta']);
+  assert.deepEqual(schedule.waiting, [{ id: 'alpha', reason: 'usage reset', until: new Date(until).toISOString() }]);
+  assert.deepEqual(schedule.deferred, []);
+});
+
+test('reset slot: an expired hold is selected as usual', async () => {
+  const { scheduleV2Actions } = await import('../src/workflow/v2-scheduler.js');
+  const actions = [{ id: 'alpha', dependsOn: [], ownedFiles: [] }, { id: 'beta', dependsOn: [], ownedFiles: [] }];
+  const schedule = scheduleV2Actions(actions, { alpha: 'pending', beta: 'pending' }, { concurrency: 1, holds: new Map([['alpha', T0]]), nowMs: T0 });
+  assert.deepEqual(schedule.selected, ['alpha']);
+});
+
+function savedState(alpha = {}) {
+  return import('../src/workflow/v2-state.js').then(({ createV2DurableState, createV2GoalDocument }) => {
+    const goal = createV2GoalDocument({ goal: 'Acme', cwd: '/tmp/acme', requirements: [{ id: 'r1', text: 'Summarize the notes' }], settings: {} });
+    const state = createV2DurableState(goal, { runId: 'wf-slot', shortId: 'slt123' });
+    state.program = {
+      schemaVersion: 'bullswarm.workflow.program.v2', revision: 1,
+      actions: ['alpha', 'beta'].map((id) => ({ id, purpose: 'Summarize', dependsOn: [], affects: ['r1'], ownedFiles: [], prompt: 'Read.', lane: 'analyze', effort: 'low', evidenceFor: [], inputs: [], produces: [] })),
+    };
+    state.presentation = { stages: [{ id: 'r1-read', label: 'Read', revision: 1, actionIds: ['alpha', 'beta'], startedAt: null, completedAt: null }] };
+    state.actions = [{ id: 'alpha', status: 'pending', attempts: 0, programRevision: 1, ...alpha }, { id: 'beta', status: 'pending', attempts: 0, programRevision: 1 }];
+    return state;
+  });
+}
+
+test('reset slot: state with resetWait validates; a malformed one, or notBefore on a non-pending step, is refused', async () => {
+  const { deserializeV2DurableState } = await import('../src/workflow/v2-state.js');
+  const wait = { notBefore: '2026-12-01T03:31:00.000Z', since: '2026-12-01T03:00:00.000Z', waitedMs: 0, waits: 1, why: 'usage window spent' };
+  const ok = deserializeV2DurableState(JSON.stringify(await savedState({ resetWait: wait })));
+  assert.deepEqual(stepOf(ok, 'alpha').resetWait, wait);
+  // Spent totals with no hold are kept on a step of any status.
+  deserializeV2DurableState(JSON.stringify(await savedState({ status: 'failed', resetWait: { ...wait, notBefore: null, since: null } })));
+  for (const bad of [{ ...wait, waits: -1 }, { ...wait, waitedMs: 1.5 }, { ...wait, notBefore: 'soon' }, { ...wait, extra: 1 }, 'later']) {
+    const state = await savedState({ resetWait: bad });
+    assert.throws(() => deserializeV2DurableState(JSON.stringify(state)), /resetWait/, JSON.stringify(bad));
+  }
+  const running = await savedState({ status: 'running', resetWait: wait });
+  assert.throws(() => deserializeV2DurableState(JSON.stringify(running)), /resetWait/);
+});
+
+test('reset slot: a saved state without resetWait loads and schedules as before', async () => {
+  const { deserializeV2DurableState } = await import('../src/workflow/v2-state.js');
+  const { scheduleV2Actions } = await import('../src/workflow/v2-scheduler.js');
+  const state = deserializeV2DurableState(JSON.stringify(await savedState()));
+  assert.equal(stepOf(state, 'alpha').resetWait, undefined);
+  const schedule = scheduleV2Actions(state.program.actions, state.actions, { concurrency: 1, holds: new Map(), nowMs: T0 });
+  assert.deepEqual(schedule.selected, ['alpha']);
+});
+
+test('reset slot: with concurrency 1, another ready step runs while the first waits for its reset', async () => {
+  const ctx = await kernelWith(twoSteps, { alpha: ['quota:30', 'ok'] });
+  try {
+    assert.deepEqual(ctx.calls.map((call) => call.id), ['alpha', 'beta', 'alpha']);
+    const notBefore = T0 + 31 * 60_000;
+    assert.ok(ctx.calls[1].at < notBefore, 'beta ran during the wait');
+    assert.ok(ctx.calls[2].at >= notBefore, 'alpha ran again only at its reset');
+    assert.equal(ctx.run.state.lifecycle.status, 'completed', ctx.run.state.lifecycle.status);
+    assert.equal(stepOf(ctx.run.state, 'alpha').resetWait, undefined, 'a succeeded step keeps no wait');
+  } finally { rmSync(ctx.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: while it waits, state.json has the step pending with resetWait.notBefore and evaluateV2Progress says running', async () => {
+  const { evaluateV2Progress } = await import('../src/workflow/v2-outcome.js');
+  const { deserializeV2DurableState } = await import('../src/workflow/v2-state.js');
+  const seen = [];
+  const ctx = await kernelWith(oneStep, { alpha: ['quota:30', 'ok'] }, {
+    onSleep: (c) => { if (!seen.length) seen.push(c.stateOf()); },
+  });
+  try {
+    assert.equal(seen.length, 1, 'the kernel slept');
+    const step = stepOf(seen[0], 'alpha');
+    assert.equal(step.status, 'pending');
+    assert.equal(step.resetWait.notBefore, new Date(T0 + 31 * 60_000).toISOString());
+    assert.equal(step.resetWait.waits, 1);
+    assert.equal(evaluateV2Progress(deserializeV2DurableState(JSON.stringify(seen[0]))).status, 'running');
+  } finally { rmSync(ctx.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: a run whose only unfinished step waits sleeps until notBefore and ends completed, never partial', async () => {
+  const ctx = await kernelWith(oneStep, { alpha: ['quota:30', 'ok'] });
+  try {
+    assert.equal(ctx.run.state.lifecycle.status, 'completed');
+    assert.equal(ctx.calls.length, 2);
+    assert.ok(ctx.calls[1].at >= T0 + 31 * 60_000);
+    assert.ok(ctx.sleeps.every((ms) => ms <= 30_000), 'it sleeps in poll slices');
+  } finally { rmSync(ctx.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: a kernel restart mid-wait keeps notBefore and the spent waits', async () => {
+  let stopped = false;
+  const first = await kernelWith(oneStep, { alpha: ['quota:30'] }, { onSleep: () => { if (!stopped) { stopped = true; kernelSignal(); } } });
+  try {
+    const saved = first.stateOf();
+    const step = stepOf(saved, 'alpha');
+    assert.equal(step.status, 'pending', JSON.stringify(step));
+    const notBefore = T0 + 31 * 60_000;
+    assert.equal(step.resetWait.notBefore, new Date(notBefore).toISOString());
+    const second = await kernelWith(oneStep, { alpha: ['ok'] }, { home: first.root, resumeRunId: first.run.runId, clockStart: first.clock });
+    assert.equal(second.calls.length, 1);
+    assert.ok(second.calls[0].at >= notBefore, 'the resumed kernel still waits for the reset');
+    assert.equal(second.run.state.lifecycle.status, 'completed');
+  } finally { rmSync(first.root, { recursive: true, force: true }); }
+  // Three waits spent by earlier kernels: a fourth usage limit ends the step.
+  let stop2 = false;
+  const third = await kernelWith(oneStep, { alpha: ['quota:-10'] }, { onSleep: () => { if (!stop2) { stop2 = true; kernelSignal(); } } });
+  try {
+    const path = join(third.bullswarmDir, 'workflows', third.run.runId, 'state.json');
+    const saved = JSON.parse(readFileSync(path, 'utf8'));
+    stepOf(saved, 'alpha').resetWait.waits = 3;
+    stepOf(saved, 'alpha').resetWait.notBefore = new Date(third.clock).toISOString();
+    writeFileSync(path, JSON.stringify(saved));
+    const fourth = await kernelWith(oneStep, { alpha: ['quota:-10'] }, { home: third.root, resumeRunId: third.run.runId, clockStart: third.clock });
+    assert.equal(fourth.calls.length, 1);
+    assert.equal(stepOf(fourth.run.state, 'alpha').status, 'failed');
+  } finally { rmSync(third.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: the horizon counts waits made by earlier kernels', async () => {
+  let stopped = false;
+  const first = await kernelWith(oneStep, { alpha: ['quota:30'] }, { onSleep: () => { if (!stopped) { stopped = true; kernelSignal(); } } });
+  try {
+    const path = join(first.bullswarmDir, 'workflows', first.run.runId, 'state.json');
+    const saved = JSON.parse(readFileSync(path, 'utf8'));
+    Object.assign(stepOf(saved, 'alpha').resetWait, { waitedMs: 3 * 3600_000 - 10 * 60_000, notBefore: new Date(first.clock).toISOString(), since: new Date(first.clock).toISOString() });
+    writeFileSync(path, JSON.stringify(saved));
+    const second = await kernelWith(oneStep, { alpha: ['quota:30'] }, { home: first.root, resumeRunId: first.run.runId, clockStart: first.clock });
+    assert.equal(second.calls.length, 1, 'a 31-minute wait would pass the 3-hour horizon');
+    assert.equal(stepOf(second.run.state, 'alpha').status, 'failed');
+  } finally { rmSync(first.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: a hold never lasts past since + the horizon, even if the clock jumps back', async () => {
+  const { resetHolds } = await import('../src/workflow/v2-runtime.js');
+  const since = new Date(T0).toISOString();
+  const state = { actions: [
+    { id: 'alpha', status: 'pending', resetWait: { notBefore: new Date(T0 + 10 * 3600_000).toISOString(), since, waitedMs: 0, waits: 1, why: null } },
+    { id: 'beta', status: 'failed', resetWait: { notBefore: null, since: null, waitedMs: 5, waits: 1, why: null } },
+  ] };
+  const holds = resetHolds(state, { maxMs: 3 * 3600_000 });
+  assert.deepEqual([...holds], [['alpha', T0 + 3 * 3600_000]]);
+});
+
+test('reset slot: cancel while waiting ends the step cancelled with one dispatch and drops its hold', async () => {
+  const cancel = (c) => {
+    const [run] = readdirSync(join(c.bullswarmDir, 'workflows'));
+    writeFileSync(join(c.bullswarmDir, 'workflows', run, 'cancellation.json'), JSON.stringify({ requested: true, requestedAt: new Date(T0).toISOString(), reason: 'operator requested stop', source: 'test', requesterPid: process.pid }));
+  };
+  const ctx = await kernelWith(oneStep, { alpha: ['quota:30', 'ok'] }, { onSleep: cancel });
+  try {
+    assert.equal(ctx.calls.length, 1);
+    const step = stepOf(ctx.run.state, 'alpha');
+    assert.equal(step.status, 'cancelled');
+    assert.equal(step.resetWait?.notBefore ?? null, null);
+  } finally { rmSync(ctx.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: a restarted or rerun step drops its hold and runs now', async () => {
+  const { requeueRestartedStep } = await import('../src/workflow/dispatch-restart.js');
+  const wait = { notBefore: new Date(T0 + 31 * 60_000).toISOString(), since: new Date(T0).toISOString(), waitedMs: 0, waits: 1, why: null };
+  const state = { actions: [{ id: 'alpha', status: 'pending', resetWait: { ...wait } }], attempts: [] };
+  assert.equal(requeueRestartedStep(state, { actionId: 'alpha' }).requeued, true);
+  assert.equal(state.actions[0].resetWait.notBefore, null);
+  assert.equal(state.actions[0].resetWait.since, null);
+});
+
+test('reset slot: a revision that reruns a waiting step drops its wait and runs it now; one that leaves it alone keeps it waiting', async () => {
+  const { createRevisionRequest, exportV2Plan, normalizeRevisionInput, queueRevisionRequest } = await import('../src/workflow/v2-revision.js');
+  const revise = (c, rerun) => {
+    const state = c.stateOf();
+    const body = normalizeRevisionInput(exportV2Plan(state), { rerun });
+    queueRevisionRequest(join(c.bullswarmDir, 'workflows', state.runId), createRevisionRequest({ ...body, baseRevision: state.program.revision }, { source: 'cli' }));
+  };
+  const notBefore = T0 + 31 * 60_000;
+  let asked = false;
+  const rerun = await kernelWith(twoSteps, { alpha: ['quota:30', 'ok'], beta: ['ok'] }, { onSleep: (c) => { if (!asked) { asked = true; revise(c, ['alpha']); } } });
+  try {
+    const alphaCalls = rerun.calls.filter((call) => call.id === 'alpha');
+    assert.equal(alphaCalls.length, 2);
+    assert.ok(alphaCalls[1].at < notBefore, 'a rerun step runs now, not at the reset');
+    assert.equal(rerun.run.state.lifecycle.status, 'completed');
+  } finally { rmSync(rerun.root, { recursive: true, force: true }); }
+  asked = false;
+  const other = await kernelWith(twoSteps, { alpha: ['quota:30', 'ok'], beta: ['ok', 'ok'] }, { concurrency: 2, onSleep: (c) => { if (!asked && c.calls.length >= 2) { asked = true; revise(c, ['beta']); } } });
+  try {
+    const alphaCalls = other.calls.filter((call) => call.id === 'alpha');
+    assert.equal(alphaCalls.length, 2);
+    assert.ok(alphaCalls[1].at >= notBefore, 'an untouched waiting step keeps its wait');
+  } finally { rmSync(other.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: pause while waiting parks at once; resume still waits until notBefore', async () => {
+  const { unpauseV2Run } = await import('../src/workflow/run-control.js');
+  let paused = false;
+  const first = await kernelWith(oneStep, { alpha: ['quota:30'] }, {
+    onSleep: async (c) => { if (!paused) { paused = true; await pauseV2Run({ bullswarmDir: c.bullswarmDir, runId: c.stateOf().runId }); } },
+  });
+  try {
+    assert.equal(first.calls.length, 1);
+    assert.equal(first.run.state.lifecycle.status, 'paused');
+    assert.ok(first.clock < T0 + 31 * 60_000, 'the pause took effect before the reset');
+    unpauseV2Run({ bullswarmDir: first.bullswarmDir, runId: first.run.runId });
+    const second = await kernelWith(oneStep, { alpha: ['ok'] }, { home: first.root, resumeRunId: first.run.runId, clockStart: first.clock });
+    assert.equal(second.calls.length, 1);
+    assert.ok(second.calls[0].at >= T0 + 31 * 60_000, 'resume waits out what is left');
+    assert.equal(second.run.state.lifecycle.status, 'completed');
+  } finally { rmSync(first.root, { recursive: true, force: true }); }
+});
+
+test('reset slot: a v3 run with a waiting gate does not park while a step waits for its reset', async () => {
+  const program = {
+    schemaVersion: V3,
+    steps: [
+      { id: 'draft', prompt: 'Draft the acme brief.' },
+      { id: 'notes', prompt: 'Read the acme notes.' },
+      { id: 'publish', dependsOn: ['approve'], prompt: 'Publish the acme brief.' },
+    ],
+    gates: [{ id: 'approve', dependsOn: ['draft'], note: 'Read the draft and decide' }],
+  };
+  const ctx = await kernelWith(program, { notes: ['quota:30', 'ok'] }, { concurrency: 2 });
+  try {
+    assert.deepEqual(ctx.calls.filter((call) => call.id === 'notes').length, 2, 'the held step ran again before the run parked');
+    assert.equal(stepOf(ctx.run.state, 'notes').status, 'succeeded');
+    assert.equal(ctx.run.state.lifecycle.status, 'waiting');
+  } finally { rmSync(ctx.root, { recursive: true, force: true }); }
+});
