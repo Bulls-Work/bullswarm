@@ -23,6 +23,8 @@ const URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
 // letter (not 127.0.0.1:80, not 12:30), may have directories and may be absolute.
 const CITE = /(?<![\w./~@+-])((?:~?\/)?(?:[\w.@+-]+\/)*[\w@+-][\w.@+-]*\.([A-Za-z0-9]{1,8})):(\d+)(?:-(\d+))?(?![\w:/])/g;
 // host:port with a domain name: example.com:8080. A bare `name.tld` only.
+// A web address with no scheme: github.com/o/r/blob/main/a.js:3 (host's last label in TLDS).
+const SCHEMELESS = /(?<![\w./@~-])(?:[a-z0-9-]+\.)+([a-z]{2,})\/[^\s"'<>`]*/gi;
 const TLDS = new Set(['com', 'org', 'net', 'io', 'dev', 'ai', 'app', 'co', 'edu', 'gov', 'local', 'internal', 'localhost', 'cloud', 'site', 'xyz', 'me', 'us', 'uk', 'de']);
 
 function strings(value, out = []) {
@@ -35,17 +37,37 @@ function strings(value, out = []) {
 /** Every distinct `path:LINE[-LINE]` in the strings of `value`, in order: `[{ cite, path, start, end }]`. */
 export function findCitations(value) {
   const seen = new Map();
-  for (const text of strings(value)) {
-    for (const match of text.replace(URL, ' ').matchAll(CITE)) {
+  for (const raw of strings(value)) {
+    const text = raw.replace(URL, ' ').replace(SCHEMELESS, (url, tld) => (TLDS.has(tld.toLowerCase()) ? ' ' : url));
+    for (const match of text.matchAll(CITE)) {
       const [cite, path, ext, a, b] = match;
       if (!/[A-Za-z]/.test(ext)) continue;
       if (!path.includes('/') && TLDS.has(ext.toLowerCase())) continue;
+      // `C:/repo/a.js:3` is a Windows drive path, never the posix `/repo/a.js`.
+      if (/(?:^|[^\w])[A-Za-z]:$/.test(text.slice(Math.max(0, match.index - 3), match.index))) continue;
       if (seen.has(cite)) continue;
       const start = Number(a);
-      seen.set(cite, { cite, path, start, end: b === undefined ? start : Number(b) });
+      const item = { cite, path, start, end: b === undefined ? start : Number(b) };
+      // `"dir with space/a.js:3"`: the regex stops at the space, so the quoted
+      // whole is kept as another path to try.
+      const quoted = spacedQuote(text, match.index);
+      if (quoted) item.alt = `${quoted}${path}`;
+      seen.set(cite, item);
     }
   }
   return [...seen.values()];
+}
+
+// The text from an opening quote on the same line up to `index`, when it holds a space.
+function spacedQuote(text, index) {
+  const before = text.slice(0, index);
+  const open = Math.max(before.lastIndexOf('"'), before.lastIndexOf("'"), before.lastIndexOf('`'));
+  if (open < 0) return null;
+  const inside = before.slice(open + 1);
+  // Only when the cite starts right after a space inside the quote; an extra
+  // candidate that resolves nowhere changes nothing.
+  if (inside.includes('\n') || !/ $/.test(inside)) return null;
+  return inside;
 }
 
 const statOf = (path) => { try { return statSync(path); } catch { return null; } };
@@ -100,27 +122,33 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
   const files = [...new Set([...readPaths(calls ?? [], base), ...shellRoots])];
   // A command naming no path (`ls`, relative reads) is not a read we can follow.
   const readSomething = files.length > 0;
+  // Folders the worker searched (Grep/Glob `path`, `cd` targets) are roots.
+  const roots = files.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
   const linesOf = counter();
   let resolved = 0;
   let unresolvedByDirs = 0;
+  let dropped = 0;
   const bad = [];
   for (const item of cites.slice(0, CITATIONS_MAX_CHECKED)) {
-    const path = expandHome(item.path);
-    const direct = isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path));
-    const fromReads = isAbsolute(path) ? [] : [
+    const paths = [item.path, item.alt].filter(Boolean).map(expandHome);
+    const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
+    const fromReads = paths.flatMap((path) => (isAbsolute(path) ? [] : [
       ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
-      ...shellRoots.map((dir) => join(dir, path)),
-    ];
+      ...roots.map((dir) => join(dir, path)),
+    ]));
     const fits = (candidate) => { const known = linesOf(candidate); return known && item.end <= known.lines && item.start >= 1; };
-    if (direct.some(fits)) { resolved += 1; continue; }
-    unresolvedByDirs += 1;
-    if (fromReads.some(fits)) { resolved += 1; unresolvedByDirs -= 1; continue; }
+    if (direct.some(fits) || fromReads.some(fits)) { resolved += 1; continue; }
     const existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
+    // A bare dotted name that is no file anywhere (`redis.svc:6379`,
+    // `api.myhost:8080`) is a host:port, not a cite.
+    if (!existing && !item.path.includes('/')) { dropped += 1; continue; }
+    unresolvedByDirs += 1;
     const past = item.start < 1 ? item.start : item.end;
     bad.push({ cite: item.cite, why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' });
   }
-  if (unresolvedByDirs > 0 && !readSomething) return { checked: false, total: cites.length, resolved, bad: [], why: NO_READS };
-  return { checked: true, total: cites.length, resolved, bad: bad.slice(0, CITATIONS_BAD_KEPT) };
+  const total = cites.length - dropped;
+  if (unresolvedByDirs > 0 && !readSomething) return { checked: false, total, resolved, bad: [], why: NO_READS };
+  return { checked: true, total, resolved, bad: bad.slice(0, CITATIONS_BAD_KEPT) };
 }
 
 /** The failure `why` for a record with bad cites: up to 3 named, then `and N others`. */

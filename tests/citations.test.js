@@ -75,7 +75,7 @@ test('with no reads recorded an unresolved cite is not checkable, never a failur
 test('no citations: total 0; at most 200 are checked; bad lists at most 10', () => {
   const { cwd } = tree();
   assert.deepEqual(checkCitations({ value: { a: 'no refs here' }, dirs: [cwd], calls: [] }), { checked: true, total: 0, resolved: 0, bad: [] });
-  const value = Array.from({ length: 250 }, (_, i) => `missing${i}.js:1`);
+  const value = Array.from({ length: 250 }, (_, i) => `src/missing${i}.js:1`);
   const record = checkCitations({ value, dirs: [cwd], calls: [readCall(join(cwd, 'notes.md'))] });
   assert.equal(record.total, 250);
   assert.equal(record.resolved, 0);
