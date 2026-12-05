@@ -348,3 +348,29 @@ test('restart: an attempt carrying the refusal\'s listed levels passes the real 
     assert.throws(() => validateV2DurableState(structuredClone(state)), /supportedLevels/);
   }
 });
+
+// Review mmtnr2 on #158: a pool running its connector's default model (no
+// model assignment) records that model on the attempt while dispatch picked
+// none; the read-back must still clamp the pick the resolver makes.
+test('restart: a pool on its connector default model keeps the clamp across a restart', async () => {
+  const bare = { ...agy, lanes: ['analyze', 'build', 'chore'], enabled: true };
+  const first = await dispatch({ pools: [bare], watches: [refused(null, 'high'), good] });
+  assert.equal(first.argvs[1].includes('--effort'), false, first.argvs[1].join(' '));
+  const state = stateOf(first.result);
+  const resumed = await dispatch({
+    pools: [bare], watches: [good],
+    refusedLevelsAlready: stepVocabulary.refusedReasoningLevels(state, 'work'),
+  });
+  assert.equal(resumed.argvs[0].includes('--effort'), false, resumed.argvs[0].join(' '));
+});
+
+// An attempt a kernel stored before refused levels were kept has no list: it
+// sets nothing (the step may send the refused level once more), rather than
+// being read as "listed none" and dropping the flag.
+test('restart: a stored refusal with no supportedLevels field (written before this change) sets no level', () => {
+  const state = {
+    actions: [{ id: 'work' }],
+    attempts: [{ actionId: 'work', ordinal: 1, pool: 'command-code', model: DEEPSEEK, failureKind: 'reasoning-refused' }],
+  };
+  assert.deepEqual(stepVocabulary.refusedReasoningLevels(state, 'work'), []);
+});
