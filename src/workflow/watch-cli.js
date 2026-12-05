@@ -643,6 +643,20 @@ export function notableWatchEvents({
       moving.set(actionId, true);
       return;
     }
+    if (failureKind === 'throttle') {
+      // A rate limit cools its pool (design 0.42 section 8): the line names
+      // when the cool-off ends. Without one stored, the step keeps its
+      // silent retry as before.
+      const coolUntil = isoOrNull(payload.coolUntil ?? record?.coolUntil ?? null);
+      if (coolUntil) {
+        notable.push({
+          type: 'attempt.throttled', actionId,
+          attemptId: payload.attemptId ?? record?.id ?? null,
+          pool: record?.pool ?? payload.pool ?? null,
+          coolUntil, willRetry: payload.willRetry === true,
+        });
+      }
+    }
     if (failureKind === 'quota') {
       const pool = record?.pool ?? payload.pool ?? null;
       const why = payload.why ?? record?.why ?? null;
@@ -1180,6 +1194,9 @@ export function renderWatchEvent(event, { now = Date.now(), terminal = false } =
         + (event.resetWait ? 'waiting for the reset'
           : event.failureRule ? markedQuotaTail(event)
           : (event.willRetry ? 'retrying on another pool' : 'no retry left'));
+    case 'attempt.throttled':
+      return `${glyphs().warn} ${event.actionId} throttle on ${event.pool ?? '?'} · pool cooling until ${formatDeadline(event.coolUntil, now, { seconds: true })} · `
+        + (event.willRetry ? 'retrying' : 'no retry left');
     case 'attempt.moved':
       return `${glyphs().reroute} ${event.actionId} now on ${event.pool ?? '?'} · ${event.model ?? '?'}`;
     case 'attempt.handoff': {

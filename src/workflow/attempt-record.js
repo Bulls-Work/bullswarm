@@ -62,6 +62,8 @@ export function normalizeAttempt(record, { id, actionId, ordinal }) {
     ...(record.handoff !== undefined ? { handoff: clone(record.handoff) } : {}),
     // D3: the attempt the dispatcher started because of an earlier one, and how.
     ...(record.retryOf !== undefined ? { retryOf: clone(record.retryOf) } : {}),
+    // The end of the pool cool-off a throttle wrote or extended (ISO time).
+    ...(typeof record.coolUntil === 'string' ? { coolUntil: record.coolUntil } : {}),
     ...(record.outputTruncated !== undefined ? { outputTruncated: record.outputTruncated } : {}),
     ...(record.outputSource !== undefined ? { outputSource: record.outputSource } : {}),
     // What the provider reported at worker exit (recordAttemptCapture).

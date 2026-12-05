@@ -1065,14 +1065,20 @@ test('a throttled attempt keeps coolUntil through the state validator and normal
   const kept = normalizeAttempt({ status: 'failed', startedAt: '2026-09-24T00:50:00.000Z', coolUntil }, { id: 'verify-9', actionId: 'verify', ordinal: 9 });
   assert.equal(kept.coolUntil, coolUntil);
   assert.equal('coolUntil' in normalizeAttempt({ status: 'failed', startedAt: 'x' }, { id: 'a', actionId: 'verify', ordinal: 1 }), false);
+  const { createV2DurableState, createV2GoalDocument } = await import('../src/workflow/v2-state.js');
+  const { applyV2PlannerResponse } = await import('../src/workflow/v2-planner.js');
+  const { v2V3Fixtures } = await import('./fixtures/program-v3-fixtures.mjs');
+  const v2 = v2V3Fixtures();
+  const valid = applyV2PlannerResponse(createV2DurableState(createV2GoalDocument(v2.goal), { runId: 'wf-acme-000021', shortId: 'acme21' }), v2.response);
+  valid.attempts.push({ ...kept, actionId: valid.actions[0].id, id: `${valid.actions[0].id}-1`, ordinal: 1, status: 'failed', failureKind: 'throttle', finishedAt: '2026-09-24T00:50:30.000Z' });
+  valid.actions[0].attempts = 1;
+  assert.equal(validateV2DurableState(structuredClone(valid)), true);
+  valid.attempts.at(-1).coolUntil = 'not a time';
+  assert.throws(() => validateV2DurableState(structuredClone(valid)), /coolUntil/);
   const state = JSON.parse(readFileSync(join(SOURCE, 'state.json'), 'utf8'));
-  state.attempts.push({ ...kept, status: 'failed', failureKind: 'throttle', finishedAt: '2026-09-24T00:50:30.000Z' });
-  assert.equal(validateV2DurableState(structuredClone(state)), true);
-  state.attempts.at(-1).coolUntil = 'not a time';
-  assert.throws(() => validateV2DurableState(structuredClone(state)), /coolUntil/);
   const [notable] = notableWatchEvents({
     events: [{ type: 'attempt.finished', payload: { actionId: 'verify', attemptId: 'verify-9', status: 'failed', failureKind: 'throttle', pool: 'pool-a', willRetry: true, quotaNext: 'wait', coolUntil } }],
-    state: { ...state, attempts: state.attempts.slice(0, -1) },
+    state,
   }).notable;
   const at = new Date(coolUntil);
   const clock = [at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');

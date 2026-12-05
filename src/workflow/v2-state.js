@@ -130,6 +130,9 @@ const ATTEMPT_FIELDS = new Set([
   // what the worker wrote even when it breaks the schema (null when there was
   // nothing to parse). Absent on every v2 attempt.
   'answer',
+  // The end of the pool cool-off a throttle wrote or extended (ISO time).
+  // Absent on every attempt that was not throttled.
+  'coolUntil',
 ]);
 const ATTEMPT_ANSWER_FIELDS = new Set(['file', 'ok', 'value', 'errors']);
 const ACTION_ANSWER_FIELDS = new Set(['attemptId', 'value']);
@@ -1213,6 +1216,9 @@ function validateAttempts(attempts, program) {
     if (attempt.wallSec !== undefined && attempt.wallSec !== null && (!Number.isFinite(attempt.wallSec) || attempt.wallSec < 0)) fail(`state.attempts[${index}].wallSec must be null or a non-negative finite number`);
     if (attempt.lastAgentEvent !== undefined && attempt.lastAgentEvent !== null && !isObject(attempt.lastAgentEvent)) fail(`state.attempts[${index}].lastAgentEvent must be null or an object`);
     if (attempt.retryOf !== undefined) validateRetryOf(attempt.retryOf, `state.attempts[${index}].retryOf`);
+    if (attempt.coolUntil !== undefined) {
+      if (typeof attempt.coolUntil !== 'string' || Number.isNaN(Date.parse(attempt.coolUntil))) fail(`state.attempts[${index}].coolUntil must be an ISO-compatible timestamp`);
+    }
     if (attempt.answer !== undefined) validateAttemptAnswer(attempt.answer, `state.attempts[${index}].answer`);
   }
   // A retry follows an earlier attempt of the same step.

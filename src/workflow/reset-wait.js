@@ -19,7 +19,7 @@ export function resetWaitingSteps(state) {
 
 // Human deadline: HH:MM local when the deadline falls on the same calendar
 // day as `now`, else the full ISO timestamp so the date is never ambiguous.
-export function formatDeadline(untilIso, now) {
+export function formatDeadline(untilIso, now, { seconds = false } = {}) {
   if (!untilIso) return 'unknown';
   const until = new Date(untilIso);
   if (Number.isNaN(until.getTime())) return 'unknown';
@@ -28,7 +28,8 @@ export function formatDeadline(untilIso, now) {
     && until.getMonth() === reference.getMonth()
     && until.getDate() === reference.getDate();
   if (!sameDay) return untilIso;
-  return `${String(until.getHours()).padStart(2, '0')}:${String(until.getMinutes()).padStart(2, '0')}`;
+  const clock = `${String(until.getHours()).padStart(2, '0')}:${String(until.getMinutes()).padStart(2, '0')}`;
+  return seconds ? `${clock}:${String(until.getSeconds()).padStart(2, '0')}` : clock;
 }
 
 /** `<step> waiting for its pool's usage reset · runs again at <time>` */
