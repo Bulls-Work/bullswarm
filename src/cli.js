@@ -24,9 +24,9 @@ import { UsageFault, reportUsageError } from './lib/json-usage-error.js';
 import { describeAssignment, listAssignments } from './lib/assignments.js';
 import { attachForecast } from './lib/forecast.js';
 import {
-  clearPoolLabel, poolLabel, poolLabelEntries, resolvePoolId, setPoolLabel, withPoolLabels,
+  clearPoolLabel, loadPoolLabels, poolLabel, poolLabelEntries, resolvePoolId, setPoolLabel, withPoolLabels,
 } from './lib/pool-labels.js';
-import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
+import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, resolveAvoidPoolLabels, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
 import { normaliseProgramV3 } from './workflow/program-v3.js';
 import { meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
 import { previewStepPick } from './workflow/pick-preview.js';
@@ -480,7 +480,7 @@ export async function cmdRun(opts, dependencies = {}) {
     }
     return 2;
   }
-  const { request } = parsed;
+  let { request } = parsed;
   if (!existsSync(request.targetDir) || !statSync(request.targetDir).isDirectory()) {
     console.error(`--add-dir is not an existing directory: ${request.targetDir}`);
     return 2;
@@ -513,6 +513,7 @@ export async function cmdRun(opts, dependencies = {}) {
     // A preview is a pure read (D3): no strategy refresh, no ledger entry, no
     // decision log, no run folder. It dispatches nothing, so no --check hint.
     const { pools } = await buildPools();
+    request = withAvoidLabelsResolved(request, pools, home);
     for (const line of unknownAvoidWarnings(request, pools)) console.error(line);
     const [action] = normaliseProgramV3(runStepProgram(request)).steps;
     verdict = await previewStepPick({
@@ -528,6 +529,7 @@ export async function cmdRun(opts, dependencies = {}) {
     // Only an explicitly approved strategy policy may change assignments.
     await (dependencies.refreshStrategy ?? maybeRefreshStrategy)(home);
     const { pools } = await buildPools();
+    request = withAvoidLabelsResolved(request, pools, home);
     for (const line of unknownAvoidWarnings(request, pools)) console.error(line);
     verdict = await (dependencies.runOneStep ?? runOneStep)({
       bullswarmDir: home, request, pools,
@@ -537,6 +539,13 @@ export async function cmdRun(opts, dependencies = {}) {
   }
   emitRun(verdict, opts);
   return verdict.ok ? 0 : 1;
+}
+
+// --avoid-pool takes a label too: resolve it to the pool id, note it on stderr.
+function withAvoidLabelsResolved(request, pools, home) {
+  const resolved = resolveAvoidPoolLabels(request, pools, loadPoolLabels(home));
+  for (const line of resolved.notes) console.error(line);
+  return resolved.request;
 }
 
 function emitRun(verdict, opts) {
