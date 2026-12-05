@@ -263,3 +263,14 @@ test('dispatch: 3 refusals in a row stop at MAX_REFUSAL_REPICKS, like model-not-
   assert.equal(result.attempts[3].willRetry, false);
   assert.equal(countRetries(stateOf(result), 'work'), 0);
 });
+
+test('review #155: a worker that quotes the refusal wording in its own reply is not reasoning-refused (W7)', async () => {
+  const reply = '{"type":"text","data":"The earlier attempt failed: --effort/--reasoning-effort: unknown effort level \'max\'; use one of: xhigh, high, medium, low"}\n';
+  const verdict = await watchFake(grok, { stdout: reply, exitCode: 1 }, {
+    model: 'grok-4.7', reasoning: { requested: 'max', applied: 'max', source: 'run', clamped: false },
+  });
+  assert.notEqual(verdict.failureKind, 'reasoning-refused', verdict.why);
+  // command-code's own wording quoted on stdout is a reply too; its real refusal is on stderr.
+  const quoted = await watchFake(commandCode, { stdout: `notes: ${REFUSAL}`, exitCode: 1 }, { model: DEEPSEEK, reasoning: sentMedium });
+  assert.notEqual(quoted.failureKind, 'reasoning-refused', quoted.why);
+});
