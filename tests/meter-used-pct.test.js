@@ -16,7 +16,8 @@ const five = (utilization) => ({ five_hour: { utilization, resets_at: FIVE_RESET
 
 const GARBAGE = [['empty string', ''], ['whitespace', '  '], ['true', true], ['false', false],
   ['array', []], ['object', {}], ['NaN', NaN], ['Infinity', Infinity], ['negative', -30],
-  ['negative string', '-30'], ['hex string', '0x10'], ['word', 'abc']];
+  ['negative string', '-30'], ['hex string', '0x10'], ['word', 'abc'],
+  ['leading plus', '+80'], ['trailing dot', '5.']];
 
 for (const [name, raw] of GARBAGE) {
   test(`${name} is no reading in every path`, () => {
