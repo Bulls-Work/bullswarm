@@ -68,7 +68,7 @@ test('dry-run: a capped pool refused only for its in-flight reserve projection p
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test('dry-run: a capped pool that is also held still previews as no pool free, as dispatch fails at once', async () => {
+test('dry-run: a capped pool that is also held still previews as no pool free (a hold does not end when a slot frees)', async () => {
   const home = mkdtempSync(join(tmpdir(), 'bs-dry-caps-held-'));
   try {
     writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 1 } }));

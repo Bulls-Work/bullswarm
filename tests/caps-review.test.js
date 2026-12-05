@@ -1136,3 +1136,30 @@ test('F2: a capped pool the router refuses only because of the work holding its 
     assert.ok(polls >= 1);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Review th5dka on #157: dispatch and the dry-run preview judge a capped pool
+// the same way, as it will be once a slot frees. A refusal that a freed slot
+// does not lift (a reserve its current reading already reached) fails at
+// once, as the preview says "no pool free", instead of waiting and failing.
+test('F2: a capped pool the router refuses even with its slot freed is not waited for (review th5dka on #157)', async () => {
+  const root = home('bs-caps-f2-stays-');
+  try {
+    writeCaps(root, caps({}, { 'luna-1': 1 }));
+    registerAssignment(root, { pool: 'luna-1', lane: 'analyze', effort: 'low', source: 'run' });
+    let polls = 0;
+    let started = false;
+    const stillRefused = () => ({ pick: null, why: 'luna-1 at its 40% reserve (5h 70% now); luna-2 refused (test router)', candidates: [] });
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'stays', { pools: [connector('luna-1'), connector('luna-2')] }),
+      shouldCancel: () => polls > 50,
+      dependencies: deps(async () => { started = true; return good; }, {
+        pickPool: stillRefused,
+        sleep: async () => { polls += 1; await tick(); },
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(started, false);
+    assert.equal(polls, 0, 'no wait for a slot that would not help');
+    assert.match(result.verdict?.why ?? '', /reserve/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
