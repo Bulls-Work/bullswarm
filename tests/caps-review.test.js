@@ -1086,3 +1086,26 @@ test('a gate retry with every pool closed names each closed pool once, the pinne
     assert.equal(result.verdict?.why, why);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('F2: a capped pool that is also held is not waited for; the step fails at once naming the hold', async () => {
+  const root = home('bs-caps-f2-held-');
+  try {
+    writeCaps(root, caps({}, { 'luna-1': 1 }));
+    registerAssignment(root, { pool: 'luna-1', lane: 'analyze', effort: 'low', source: 'run' });
+    const heldLuna1 = { ...connector('luna-1'), hold: { reason: 'operator hold', until: '2027-12-31T00:00:00.000Z', setAt: '2026-12-01T00:00:00.000Z' } };
+    let polls = 0;
+    let started = false;
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'held', { pools: [heldLuna1, connector('luna-2')] }),
+      shouldCancel: () => polls > 50,
+      dependencies: deps(async () => { started = true; return good; }, {
+        pickPool: refusesLuna2,
+        sleep: async () => { polls += 1; await tick(); },
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(started, false);
+    assert.equal(polls, 0, 'no wait for a slot on a held pool (review ru5wfi on #154)');
+    assert.match(result.why, /luna-1 held/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
