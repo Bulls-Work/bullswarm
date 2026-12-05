@@ -52,6 +52,7 @@ import { apiMoney, formatMoney } from '../lib/usage-basis.js';
 import { honestApiTotalText, recordSpendFacts, spendFacts } from './spend-facts.js';
 import { taskKey } from '../lib/tasks.js';
 import { waitingFacts } from './v3-display.js';
+import { formatDeadline, resetWaitingSteps } from './reset-wait.js';
 
 const BUDGET_WEEK_POOLS = 4;
 // From this width up the Today band and the period band are each two halves
@@ -1068,6 +1069,11 @@ function activeRunLines(model, opts, body, title = 'running') {
       parts.push({ text: ' '.repeat(Math.max(1, width - used - visibleLength(cost) - 1)) });
       parts.push({ text: cost });
       body.parts(parts);
+    }
+    // A step waiting for its pool's reset is no live bar: one dim line names it
+    // so the run does not read as idle.
+    for (const step of resetWaitingSteps(run.state)) {
+      body.push(dimText(`   ${step.id} · waiting for usage reset until ${formatDeadline(step.until, new Date(nowMs))}`, width));
     }
     for (const command of waiting?.commands ?? []) body.push(cut(`   ${dimText('next:', 5)} ${command}`, width));
   });

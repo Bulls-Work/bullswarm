@@ -40,7 +40,7 @@ import { loopVerdictText } from './legacy-verification.js';
 import { NEEDS_YOU_LABELS } from './step-vocabulary.js';
 import { attemptAnswerLine, controlRowLines, roundTag, v3TimelineFacts } from './v3-timeline.js';
 import { waitingFacts } from './v3-display.js';
-import { resetWaitingSteps, resetWaitText } from './reset-wait.js';
+import { isResetHeld, resetWaitingSteps, resetWaitText } from './reset-wait.js';
 import { isOneStepRun } from './v3-phases.js';
 import { readRunFeatures, runFeatureFlags } from './run-features.js';
 
@@ -1345,6 +1345,8 @@ function runPlanGlyphStrip(row) {
     // done, and an untouched or mixed phase remains pending.
     if (actions.some((action) => action.status === 'running')) return tint(glyphs().started, 'amber');
     if (actions.some((action) => ['failed', 'blocked', 'cancelled', 'interrupted'].includes(action.status))) return tint(glyphs().fail, 'red');
+    // A stage whose step waits for its pool's reset reads as waiting, not untouched.
+    if (actions.some(isResetHeld)) return tint(glyphs().waiting, 'amber');
     if (actions.length > 0 && actions.every((action) => action.status === 'succeeded')) return tint(glyphs().ok, 'green');
     return dimCell(glyphs().pending);
   }).join('');
