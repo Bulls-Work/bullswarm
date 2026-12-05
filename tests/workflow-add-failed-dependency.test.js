@@ -13,6 +13,7 @@ import { runV2AutonomousWorkflow } from '../src/workflow/v2-runtime.js';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
 import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 import { wfAdd } from '../src/workflow/cli-steps.js';
+import { acquireKernelLease } from '../src/workflow/v2-process.js';
 
 const V3 = 'bullswarm.workflow.program.v3';
 const statusOf = (state, id) => state.actions.find((action) => action.id === id)?.status;
@@ -194,6 +195,28 @@ test('a step added behind a blocked step names the failed step at the root, sinc
   assert.deepEqual(JSON.parse(json.text).waitsOnFinished, [
     { step: 'g', dependency: 'c', status: 'blocked', blockedBy: { step: 'b', status: 'failed' } },
   ]);
+});
+
+// Pins existing behaviour (cli-steps.js queuedWaits): a held kernel lease is a
+// live kernel that has not taken the request, so the add stays queued.
+test('a queued add (live kernel, not yet applied) still warns about a step behind a failed one, in text and --json', async (t) => {
+  const { f, run } = await partialRun(t);
+  const lease = acquireKernelLease(join(f.bullswarmDir, 'workflows', run.runId));
+  t.after(() => lease.release());
+  const rerun = `bullswarm workflow step rerun ${run.shortId} b`;
+  const steps = [{ id: 'after-b', dependsOn: ['b'], prompt: 'Follow the initech part.' }];
+  const printed = await add(f, run, steps);
+  assert.equal(printed.code, 0, printed.text);
+  assert.match(printed.text, /✓ add queued for /);
+  assert.doesNotMatch(printed.text, /✓ added to /);
+  assert.ok(printed.text.split('\n').includes(`⚠ after-b waits on b, which failed: it stays blocked until you run \`${rerun}\``), printed.text);
+  const json = JSON.parse((await add(f, run, [{ id: 'after-b-2', dependsOn: ['b'], prompt: 'Follow the initech part again.' }], true)).text);
+  assert.equal(json.status, 'queued');
+  assert.deepEqual(json.waitsOnFinished, [{ step: 'after-b-2', dependency: 'b', status: 'failed' }]);
+  // Behind a succeeded step: queued with no waitsOnFinished.
+  const clean = JSON.parse((await add(f, run, [{ id: 'after-a', dependsOn: ['a'], prompt: 'Follow the acme part.' }], true)).text);
+  assert.equal(clean.status, 'queued');
+  assert.equal(Object.hasOwn(clean, 'waitsOnFinished'), false);
 });
 
 test('waitsOnFinishedSteps: one entry per dead dependency, cancelled counts, a blocked step with nothing failed above it does not', async () => {
