@@ -254,6 +254,7 @@ export const NEEDS_YOU_LABELS = Object.freeze({
   'not-produced': 'deliverable not produced',
   schema: 'report format failed',
   semantic: 'output check failed',
+  'bad-citation': 'answer cites a missing file or line',
   process: 'worker exited with an error',
   provider: 'provider error',
   stalled: 'worker went silent',
