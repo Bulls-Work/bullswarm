@@ -510,13 +510,15 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
   // Supported: off, low, high, max.`, or a connector's refusalPatterns),
   // exited non-zero, and did no work: a refusal at start the dispatcher
   // corrects at once (v2-dispatch.js), without spending the step's retry.
-  // Read after the sign-in, limit and plan gates; on the provider's error
-  // channel, stderr and stdout, since a CLI may print it on any of them.
+  // Read after the sign-in, limit and plan gates, and like the plan refusal
+  // only on what the provider wrote as a failure (`planChannel`: stderr, and
+  // on an event stream the records it flags as errors), never the agent's
+  // reply (W7): a worker that quotes the wording in its report is not a
+  // refusal (review qr3bes on #155).
   const exitedNonZero = obs.exitCode != null && obs.exitCode !== 0;
   const reasoningRefusal = exitedNonZero && !upstreamAuth && !quotaFailure && !modelPlanHit && !authHit
     && !obs.cancelled && !obs.stalled && !obs.timedOut && !obs.spawnError
-    ? matchReasoningRefusal(connector, [obs.stderr, errorChannel, obs.stdout].filter((part) => typeof part === 'string' && part).join('\n'),
-      opts.reasoning?.applied ?? null)
+    ? matchReasoningRefusal(connector, planChannel, opts.reasoning?.applied ?? null)
     : null;
   const reasoningRefusedAtStart = reasoningRefusal != null
     && streamShowsWork(obs.streamFile ?? null, poolName) === false;
