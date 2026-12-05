@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- A meter window whose `utilization` is the text `+80` or `5.` is now no reading, like other text that is not a plain decimal; before it read as 80 and 5. Numbers and plain decimal text (`80`, ` 80 `, `.5`) read as before; `-0` is no longer taken for a reading. The built-in providers report numbers, so none of them changed.
+- The log of an evidence check whose working directory is missing now ends `working directory not found after <n>s`, matching the result's reason; it used to end `could not start after <n>s`.
+- `bullswarm run --avoid-pool <label>` for a pool that is no longer configured now prints `note: --avoid-pool label "<name>" is pool <id>, which is not configured` and no longer also warns `matches no pool`; the run still avoids that id.
+- A meter window whose `utilization` is the text `+80` or `5.` is now no reading, like other text that is not a plain decimal; before it read as 80 and 5. Numbers and plain decimal text (`80`, ` 80 `, `.5`) read as before; the text `-0` is no longer taken for a reading (a numeric -0 is unchanged). The built-in providers report numbers, so none of them changed.
 - The overview panel of the Run page now works out the `until HH:MM` of its Next line (a step waiting for its pool's usage reset) from the panel's own clock, not the wall clock, so a snapshot or replay shows the same time as the live-bar line above it.
 - The pool-rename migration no longer renames a pool still defined by a connector file (such as `opencode2:acct`) inside the decision-log archive (`decision-log-archive.jsonl`); it already left it alone in `state.json`, routing, providers and meters, so the archive's rows named a pool that no longer matched.
 - `bullswarm run --avoid-pool` now accepts a pool's label (from `bullswarm pools label`) as well as its id. It used to treat the label as an unknown pool, so `--avoid-pool=claude-code:w` did not keep a run off `claude-code:wati`. A label is read as its pool id and noted on stderr (`note: --avoid-pool label "claude-code:w" is pool claude-code:wati`); a name that is neither an id nor a label still only warns.
