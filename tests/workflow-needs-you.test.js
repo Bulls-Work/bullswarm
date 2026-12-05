@@ -755,3 +755,16 @@ test('a step that backed off reads `backed off once` or `backed off twice`, neve
   assert.equal(head(once), '✗ variants needs you · rate limited · not retried');
   assert.equal(Object.hasOwn(needsYouJson(once), 'backoffs'), false);
 });
+
+test('a step waiting for its pool\'s usage reset (pending with a hold) still reads as running beside a failure', () => {
+  // It runs again at the reset: the caller must not read the run as idle
+  // (audit 9ursdi on fix/reset-wait-slot; on main the waiting step was running).
+  const state = designState();
+  const copy = state.actions.find((entry) => entry.id === 'copy');
+  Object.assign(copy, { status: 'pending', resetWait: { notBefore: '2026-12-01T03:31:00.000Z', since: '2026-12-01T03:00:00.000Z', waitedMs: 0, waits: 1, why: 'usage window spent' } });
+  const facts = needsYouFacts(state, failedEvent('variants', { failureKind: 'failed-evidence', retries: 1 }), { features: MARKED });
+  assert.deepEqual(facts.stillRunning, ['copy']);
+  // A plain pending step (no hold, or a hold already over) is not running.
+  copy.resetWait.notBefore = null;
+  assert.deepEqual(needsYouFacts(state, failedEvent('variants', { failureKind: 'failed-evidence', retries: 1 }), { features: MARKED }).stillRunning, []);
+});
