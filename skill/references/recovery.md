@@ -76,8 +76,11 @@ A usage limit ends the step: a spent 5-hour, weekly or monthly window, or no
 credit left. The step comes straight back to you in a needs-you block (`✗
 <step> needs you · out of quota …`, failure kind `quota`), even when the notice
 names no reset (its block then prints `back at` only when every pool that can
-run the step is out and one of them has a known return). Nothing waits, moves
-to another pool or retries by itself, and the rest of the run keeps going.
+run the step is out and one of them has a known return). Nothing moves
+to another pool or retries by itself, and the rest of the run keeps going. The
+one wait: in a workflow, a step whose pool named a reset within 3 hours waits
+for it and runs again, at most 3 times (watch: `<step> waiting for its pool's
+usage reset · runs again at <time>`); `bullswarm run` never waits.
 Bullswarm never remembers a spent or dead pool from one step to the next:
 nothing pauses or benches a pool. The pool's meter is read again at once (when
 it cannot be read, the pool counts as full until its reset only when the
@@ -115,7 +118,8 @@ plan`) retries on another pool, and that pool never gets that model again
 until `strategy include-model <model>`.
 
 After a usage limit a full watch prints `⚠ <step> usage limit on <pool> · back
-to you` (the attempt carries no return time, so the line names none), then the
+to you` (the attempt carries no return time, so the line names none; it ends
+`waiting for the reset` instead when a reset wait follows in the same read), then the
 needs-you block, which carries the return time as `back at <time>` when it is
 known. When a return time is known, for this or any other failure, the block
 prints `back at <time>`: the failed pool's reset, the end of a rate limit's

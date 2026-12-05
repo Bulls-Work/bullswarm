@@ -1599,8 +1599,9 @@ const workflowWatchText = rich({
     + 'A usage-limit failure always '
     + 'prints, verbose or not: an `⚠ ... usage limit on <pool>` line, with `back at <time>` in it when the '
     + 'watch knows when the pool is back. In a run started by this version it ends `back to you` and a '
-    + 'needs-you block follows: nothing waits for the pool or moves the step, and the block carries '
-    + '`back at <time>` and a `wait for it` rerun when the reset is known. '
+    + 'needs-you block follows: nothing moves the step, and the block carries '
+    + '`back at <time>` and a `wait for it` rerun when the reset is known.'
+    + " When the pool named a reset within 3 hours the line ends `waiting for the reset` instead, and the step waits for it and runs again, at most 3 times (`<step> waiting for its pool's usage reset · runs again at <time>`). "
     + 'A run saved by an earlier version replays its own lines, which this version no longer produces for '
     + 'new work: its usage-limit line may end `retrying on another pool`, then an `↺ ... now on <pool> · '
     + '<model>` line; a preflight '

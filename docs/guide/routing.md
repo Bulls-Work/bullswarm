@@ -180,7 +180,10 @@ nothing pauses or benches a pool. Every pick reads the live meters instead, so
 a window at its limit (5-hour at 99% or more, weekly or monthly at 100%) keeps a pool out until that window resets, and nothing else
 does.
 
-In a workflow started by this version, nothing waits for a pool. A usage limit
+In a workflow started by this version, nothing waits for a pool, with one
+exception: when the pool named a reset within 3 hours, the step waits for that
+reset plus a minute and runs again, at most 3 times (`BULLSWARM_RESET_WAIT_MAX_SEC`,
+`0` turns it off; never a started `act` step, never `bullswarm run`). Otherwise a usage limit
 ends the step and sends it back to you at once: a limit notice that says a
 usage window, a quota or a balance is spent (with or without a reset named), or
 the pool's meter showing its window full. There is no wait, no move to another

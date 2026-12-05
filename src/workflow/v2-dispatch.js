@@ -531,8 +531,8 @@ async function dispatchUncapped({
   // retry never goes back to them. `gatePin` is a gate retry's pool until an
   // attempt starts: the pick is forced onto it whenever it can take work (D5,
   // decided at the pick that starts the retry); `gateBlocked` is set when the
-  // router refused it. A step never waits for a pool except the pool-cap
-  // backstop (C6): a usage limit, or a refusal with no pool sat out for its
+  // router refused it. A step never waits for a pool here except the pool-cap
+  // backstop (C6; the runtime's reset wait, v2-runtime.js, comes after): a usage limit, or a refusal with no pool sat out for its
   // cap, sends it to the caller (owner decision, 2026-09-25); only a transient
   // rate limit backs off, on the same pool and only while that pool can take
   // the step. `backoffBlocked` names the pool

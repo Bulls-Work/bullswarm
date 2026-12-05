@@ -113,7 +113,7 @@ first, and a failure that recorded no model stays with that provider
    a reset the provider named or a reading measured, never a guessed one), so
    a window at its limit (5-hour at 99% or more, weekly or monthly at 100%) keeps that pool out of later steps. Finding no capable pool
    free at the pick sends the step to the caller too. Nothing waits for a
-   pool inside a run; only a transient rate limit backs off on the same pool,
+   pool inside a run, except a workflow step whose pool named a reset within 3 hours: it waits for that reset and runs again, at most 3 times (`BULLSWARM_RESET_WAIT_MAX_SEC`; never a started `act` step, never `bullswarm run`); otherwise only a transient rate limit backs off on the same pool,
    at most twice (20 s, then 60 s, or a named wait of at most 2 minutes), then
    goes to the caller.
    Only a failed step's dependents wait.

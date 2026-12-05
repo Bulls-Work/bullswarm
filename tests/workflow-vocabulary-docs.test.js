@@ -732,7 +732,7 @@ test('the skill says a usage limit or no free pool comes back to you, with the b
   assert.match(lines[0], / <step> needs you · out of quota · not retried$/);
   assert.ok(whole.includes('`✗ <step> needs you · out of quota …`'));
   assert.ok(skill.includes('The step comes straight back to you'));
-  assert.ok(skill.includes('Nothing waits, moves to another pool or retries by itself, and the rest of the run keeps going.'));
+  assert.ok(skill.includes('Nothing moves to another pool or retries by itself, and the rest of the run keeps going. The one wait: in a workflow, a step whose pool named a reset within 3 hours waits for it and runs again, at most 3 times'));
   assert.ok(lines.includes(`  back at   ${BACK_AT}`));
   assert.ok(skill.includes('`back at <time>`'));
   // Every option the block prints is named, and the new ones give the printed command.
@@ -838,9 +838,9 @@ test('the watch pages give the usage-limit line and the needs-you JSONL fields t
   const stepFinished = stepEvents.find((event) => event.type === 'action.finished');
   assert.equal(stepFinished.payload.retryAfter, BACK_AT);
   assert.ok(renderNeedsYou(needsYouFacts(run.state, stepFinished, { token: '<id>', features: STAGE3_RUN_FEATURES })).includes(`  back at   ${BACK_AT}`));
-  assert.ok(flat('skill/references/recovery.md').includes('After a usage limit a full watch prints `⚠ <step> usage limit on <pool> · back to you` (the attempt carries no return time, so the line names none), then the needs-you block, which carries the return time as `back at <time>` when it is known.'));
+  assert.ok(flat('skill/references/recovery.md').includes('After a usage limit a full watch prints `⚠ <step> usage limit on <pool> · back to you` (the attempt carries no return time, so the line names none; it ends `waiting for the reset` instead when a reset wait follows in the same read), then the needs-you block, which carries the return time as `back at <time>` when it is known.'));
   assert.ok(flat('docs/guide/observing.md').includes('The attempt\'s event carries no return time, so the line reads `⚠ <actionId> usage limit on <pool> · back to you`; the needs-you block that follows carries the time instead, as its `back at <time>` line, when it is known.'));
-  assert.ok(helpText(['workflow', 'watch']).replace(/\s+/g, ' ').includes('an `⚠ ... usage limit on <pool>` line, with `back at <time>` in it when the watch knows when the pool is back. In a run started by this version it ends `back to you` and a needs-you block follows: nothing waits for the pool or moves the step, and the block carries `back at <time>` and a `wait for it` rerun when the reset is known.'));
+  assert.ok(helpText(['workflow', 'watch']).replace(/\s+/g, ' ').includes('an `⚠ ... usage limit on <pool>` line, with `back at <time>` in it when the watch knows when the pool is back. In a run started by this version it ends `back to you` and a needs-you block follows: nothing moves the step, and the block carries `back at <time>` and a `wait for it` rerun when the reset is known. When the pool named a reset within 3 hours the line ends `waiting for the reset` instead, and the step waits for it and runs again, at most 3 times (`<step> waiting for its pool\'s usage reset · runs again at <time>`).'));
   for (const text of [flat('skill/references/operations.md'), flat('skill/references/recovery.md'), flat('docs/guide/observing.md'), helpText(['workflow', 'watch'])]) {
     assert.ok(!text.includes('not paused') && !text.includes('pause deadline'), 'no page names a pause on the usage-limit line');
   }
@@ -909,7 +909,7 @@ test('workflow capabilities states the failure rule the docs give', { timeout: 6
     // The guides say the same: a draining pool is never fed, not even last.
     assert.ok(flat('docs/guide/workflows.md').includes('The dispatched planner and the preflight scout are never given such a pool either; only a pool you pinned is exempt (`--orchestrator <pool> --orchestrator-strict` for the planner, `--worker-pool` for the scout).'));
     assert.ok(flat('docs/guide/routing.md').includes('In a workflow started by this version a `draining` pool does not go last: it is never given a step, the dispatched planner or the preflight scout, even as the only pool left, unless you pinned it.'));
-    assert.match(rule.quota, /ends the step and goes to the caller at once, never waited out, moved or retried; retryAfter is the reset when it is known, else the earliest known return when no capable pool is free$/);
+    assert.match(rule.quota, /ends the step and goes to the caller at once, never moved or retried; retryAfter is the reset when it is known, else the earliest known return when no capable pool is free; the one exception: a workflow step whose pool named a reset within 3 hours \(BULLSWARM_RESET_WAIT_MAX_SEC\) waits for it plus a minute and runs again, at most 3 times, never an act step whose worker started and never bullswarm run$/);
     assert.ok(!Object.values(rule).some((text) => /paus|bench/.test(String(text))), 'the failure rule names no pause or bench');
     assert.match(rule.quota, /with or without a reset, or a full meter/);
     assert.match(rule.throttle, /backs off on the same pool at most twice without spending the retry \(20-30 s, then 60-90 s with random jitter, or a named wait of at most 2 minutes\), then goes to the caller/);
@@ -1193,7 +1193,7 @@ test('docs do not overstate the failure rule: not-produced gets its gate retry e
   // No step waits inside a run for a pool (owner decision, 2026-09-25).
   assert.ok(!operations.includes('A step may wait inside the run for a pool whose return time is known'));
   // A v3 run waits for its caller only at a gate or loop the caller declared (0.37.0).
-  assert.ok(operations.includes('A run never waits for a silent worker or for a pool to come back, and a v2 run never waits for its caller either; a v3 run waits for you only at a gate you declared, or at a loop out of rounds in a run whose saved setting is `wait`.'));
+  assert.ok(operations.includes('A run never waits for a silent worker, and for a pool to come back only when a workflow step\'s pool named a reset within 3 hours (at most 3 times); a v2 run never waits for its caller either; a v3 run waits for you only at a gate you declared, or at a loop out of rounds in a run whose saved setting is `wait`.'));
   assert.ok(operations.includes('retryable, noPool?, retries?}'));
   // The same-pool process retry is never used after a sign-in failure.
   assert.match(read('src/workflow/v2-dispatch.js'), /soleCandidate && kind !== 'auth'\) next = \{ how: 'same-pool'/);

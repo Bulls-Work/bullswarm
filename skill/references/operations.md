@@ -266,8 +266,8 @@ agent. A usage-limit failure always prints, verbose or not: `⚠ ... usage
 limit on <pool>`, with `back at <time>` in it when the watch knows when the
 pool is back. In a run started by this version it ends `back to you` and a
 needs-you block follows (see "Retries, usage limits and the needs-you
-block"); nothing waits for the pool or moves the step, and the block carries
-the return time as `back at <time>` when it is known. In a run from an
+block"); nothing moves the step, and the block carries
+the return time as `back at <time>` when it is known. When the pool named a reset within 3 hours the line ends `waiting for the reset` instead, and the step waits for it and runs again, at most 3 times (`<step> waiting for its pool's usage reset · runs again at <time>`). In a run from an
 earlier version it ends `retrying on another pool`,
 then `↺ ... now on <pool> · <model>` prints once the mechanical retry lands on
 another pool. Use `--verbose` only for diagnosis. `--classic` forces the older
@@ -521,7 +521,7 @@ pool and rate-limit backoff are in [recovery.md](recovery.md).
 
 ## When a run finishes: the handback
 
-A run never waits for a silent worker or for a pool to come back, and a v2
+A run never waits for a silent worker, and for a pool to come back only when a workflow step's pool named a reset within 3 hours (at most 3 times); a v2
 run never waits for its caller either; a v3 run waits for you only at a gate you
 declared, or at a loop out of rounds in a run whose saved setting is `wait`. A loop out of rounds ends by itself by
 default (a dry loop's findings are in the result); launch with `--out-of-rounds wait` to
