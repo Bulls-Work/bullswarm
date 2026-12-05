@@ -716,6 +716,23 @@ async function dispatchUncapped({
     // that sat pools out for their cap waits too when the router refuses every
     // pool left (F2), so the 0.40.0 promise holds: a step no other pool can
     // take waits.
+    const routeOptions = {
+      preferredPool: effectivePreferredPool,
+      // `routingPools` is already filtered to the pin; the router needs the
+      // name so routeWhy says the pick was pinned, not compared.
+      strictPool: pickStrictPool,
+      effortTier: effort,
+      now: pickAt,
+      candidateMinutes: expected.expectedMinutes,
+      inflightPenaltyPct,
+      evidence,
+      pinSource: gatePick ? GATE_RETRY_PIN_SOURCE : pinSource,
+      routeNote: routeFilter?.summary || null,
+      // An allow-pinned hold lets the caller's own pins through (R14): the
+      // run or step pin and the route's use lists, never a gate retry's
+      // same-pool pick, which routing chose.
+      pins: holdPinsHere,
+    };
     const capsNow = readCaps(bullswarmDir);
     let cappedPools = [];
     // The pools sat out for their cap at this pick, as candidates (F2 asks
@@ -764,7 +781,17 @@ async function dispatchUncapped({
       if (full.size) {
         cappedPools = [...full].map(([name, view]) => ({ pool: name, running: view.count, max: view.max }));
         const open = routingPools.filter((candidate) => !full.has(candidate.name));
-        if (!open.length && routingPools.length) {
+        // With no open pool, the same rule as F2 below: wait only when the
+        // router would take a capped pool once a slot frees (a backoff keeps
+        // its pool and waits). A pool a freed slot would not open (a hold its
+        // pins do not lift, a reserve its current reading reached) is routed
+        // as it will be, so the refusal below names why, and the step fails
+        // at once (reviews th5dka and 4e39mi on #157).
+        const freed = !open.length && routingPools.length && !backoffReplay
+          ? poolsWithSlotFreed(routingPools, { historyDir: poolMetersDir(bullswarmDir), decisionLog: coreDecisionLog(), nowMs: pickAt })
+          : null;
+        const freedRefused = Boolean(freed) && !choosePool(action.lane ?? 'chore', freed, routeOptions).pick;
+        if (!freedRefused && !open.length && routingPools.length) {
           try { onQueued?.({ kind: 'pool', pools: cappedPools }); } catch { /* display only */ }
           if (shouldCancel?.()) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts, verdict: last };
           await (dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); })))(dependencies.capsPollMs ?? CAPS_POLL_MS);
@@ -778,26 +805,11 @@ async function dispatchUncapped({
         const note = `at pool cap, sat out: ${[...full].map(([name, view]) => `${name} ${view.count}/${view.max}`).join(', ')}`;
         if (!fallbackWhy?.includes(note)) fallbackWhy = fallbackWhy ? `${fallbackWhy} · ${note}` : note;
         fullCandidates = routingPools.filter((candidate) => full.has(candidate.name));
-        routingPools = open;
+        // A refused freed pick is routed over the freed pools, so the router's
+        // refusal names their reasons; F2 below then fails it at once.
+        routingPools = freedRefused ? freed : open;
       }
     }
-    const routeOptions = {
-      preferredPool: effectivePreferredPool,
-      // `routingPools` is already filtered to the pin; the router needs the
-      // name so routeWhy says the pick was pinned, not compared.
-      strictPool: pickStrictPool,
-      effortTier: effort,
-      now: pickAt,
-      candidateMinutes: expected.expectedMinutes,
-      inflightPenaltyPct,
-      evidence,
-      pinSource: gatePick ? GATE_RETRY_PIN_SOURCE : pinSource,
-      routeNote: routeFilter?.summary || null,
-      // An allow-pinned hold lets the caller's own pins through (R14): the
-      // run or step pin and the route's use lists, never a gate retry's
-      // same-pool pick, which routing chose.
-      pins: holdPinsHere,
-    };
     // A retry that moves pools (after a sign-in failure or any other) tries
     // the pools running the failed attempt's model first, then its model
     // family, then the rest. A failure that recorded no model uses the model
@@ -862,7 +874,7 @@ async function dispatchUncapped({
       const opensWithSlot = () => Boolean(choosePool(action.lane ?? 'chore', poolsWithSlotFreed(fullCandidates, {
         historyDir: poolMetersDir(bullswarmDir), decisionLog: coreDecisionLog(), nowMs: pickAt,
       }), routeOptions).pick);
-      if (!backoffReplay && cappedPools.length && (!fullCandidates.length || opensWithSlot())) {
+      if (!backoffReplay && cappedPools.length && opensWithSlot()) {
         try { onQueued?.({ kind: 'pool', pools: cappedPools }); } catch { /* display only */ }
         if (shouldCancel?.()) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts, verdict: last };
         await (dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); })))(dependencies.capsPollMs ?? CAPS_POLL_MS);
