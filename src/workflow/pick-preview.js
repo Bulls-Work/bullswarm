@@ -62,7 +62,9 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
 /**
  * `action` is a normalised v3 step (program-v3.js). `coreState` is the loaded
  * state.json (decision log, strategy, config); `runReasoning` the run-wide level. Returns the preview document:
- * `{ ok, why, routeWhy, routeCandidates, candidates, forecast, pick, reasoning }`,
+ * `{ ok, why, routeWhy, routeCandidates, candidates, forecast, pick, reasoning }`
+ * (plus `waitsForSlot: [{pool, running, max}]` when only pools at their cap
+ * could take the step, so a real run waits for a slot first),
  * with no `pick` and a `failureKind` (quota or unavailable) when no pool can
  * take the step now.
  */
@@ -149,12 +151,12 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
     runOverride: runReasoning,
     actionOverride: isReasoningLevel(action.reasoning) ? action.reasoning : null,
   });
-  const closedNote = `${closed.length ? ` · ${closed.join(', ')} closed (pool cap 0)` : ''}${capNote}`;
+  const notes = `${closed.length ? ` · ${closed.join(', ')} closed (pool cap 0)` : ''}${capNote}`;
   return {
     ok: true,
     dryRun: true,
-    why: `${route.why}${closedNote}`,
-    routeWhy: `${route.why}${closedNote}`,
+    why: `${route.why}${notes}`,
+    routeWhy: `${route.why}${notes}`,
     ...(waitsForSlot ? { waitsForSlot } : {}),
     routeCandidates: route.candidates,
     forecast: forecastRecord(route, connector.name),
