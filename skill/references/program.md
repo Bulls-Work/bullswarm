@@ -46,6 +46,7 @@ Steps, gates and loops share one id space: an id is kebab-case and used once.
 | `route` | no | `{pools: {use, avoid}, providers: {use, avoid}, independentOf: [step ids]}`: a hard filter applied before quota pacing |
 | `blindTo` | no | step ids this step depends on (directly or through others) whose output file and checked answer it is not handed; see "Reviews" |
 | `answer` | no | a JSON schema; see "Answers" |
+| `citations` | no | `false` turns off the check of the answer's `path:LINE` citations; see "Answers" |
 | `evidence` | no | up to 5 checks Bullswarm runs after the worker; see "Evidence" |
 | `deliverable` | no | `files`, `report`, `data`, `media`, `outward`, or `{type, paths}`; see "Deliverables" |
 | `files` | no | exact relative paths the step may change (no directory, no glob); steps whose files overlap run one after the other |
@@ -139,6 +140,21 @@ steps (their task names the answer file beside the dependency's output,
 unless the dependent is `blindTo` that step), read
 by conditions, and printed by `workflow wait`, `watch` and `runs result`. An
 `analyze` step with an answer has no deliverable unless you declare one.
+
+An answer that passes its schema also gets its citations checked: every
+`path:LINE` or `path:LINE-LINE` in its strings (a path with a file extension;
+not URLs, times or `host:port`; a bare path with no line is not checked) must
+name a file and a line inside it. A cite resolves against the step's cwd and
+add-dirs first, then against the files the worker read or wrote in this
+attempt (a read path that ends with the cited path, or the same file name).
+One that does not resolve fails the attempt as `bad-citation`, a gate failure
+like `schema`: the retry runs on the same pool with the bad cites named. If
+every cite resolves, the step reads `citations checked` instead of `answer
+checked`; neither counts as proven. When the worker's stream recorded no file
+reads, a cite the cwd cannot resolve is not checked and the step stays
+`answer checked`. At most 200 cites are checked; a file over 5 MB counts when
+it exists. `"citations": false` on the step turns the check off, for an
+answer that quotes other people's references on purpose.
 
 ## Reviews
 
