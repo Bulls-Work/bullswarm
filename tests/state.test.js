@@ -418,3 +418,20 @@ test('the pause, bench and strike helpers stay deleted', async () => {
   const route = await import('../src/lib/route.js');
   for (const name of ['isQuarantined', 'isBenched']) assert.equal(Object.hasOwn(route, name), false, name);
 });
+
+test('the pool rename leaves a preserved connector name alone in the decision-log archive too', () => {
+  const { dir, cleanup } = tmpDir();
+  try {
+    // A live connector keeps `opencode2:acct` a real pool: its references stay.
+    mkdirSync(join(dir, 'connectors'));
+    writeFileSync(join(dir, 'connectors', 'opencode2:acct.json'), JSON.stringify({ name: 'opencode2:acct' }));
+    // A plain `opencode2` entry in state.json is what starts the migration.
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ pools: { opencode2: { enabled: true } } }));
+    const archive = join(dir, 'decision-log-archive.jsonl');
+    const row = JSON.stringify({ ts: 1, lane: 'analyze', picked: 'opencode2:acct', ok: true });
+    writeFileSync(archive, `${row}\n`);
+    assert.equal(migratePoolNameHome(dir), true);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).pools), ['opencode']);
+    assert.equal(readFileSync(archive, 'utf8'), `${row}\n`, 'the archive still names the preserved pool');
+  } finally { cleanup(); }
+});
