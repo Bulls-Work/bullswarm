@@ -175,3 +175,14 @@ test('reset wait: a reset already past still waits at least a minute, and a step
   const { calls } = await runWith(['quota:-10', 'quota:-10', 'quota:-10', 'quota:-10', 'ok'], { resetWaitMaxSec: 3 * 3600 });
   assert.equal(calls.length, 4, 'one first try and three waits, then back to the caller');
 });
+
+test('reset wait: watch does not say "back to you" on the usage limit a wait follows', async () => {
+  const { notableWatchEvents, renderWatchEvent } = await import('../src/workflow/watch-cli.js');
+  const { events, state } = await runWith(['quota:30', 'ok'], { resetWaitMaxSec: 3 * 3600 });
+  const out = notableWatchEvents({ events, state, nowMs: T0 });
+  const lines = (out.notable ?? out).map((event) => renderWatchEvent(event, T0)).filter(Boolean);
+  const quota = lines.find((line) => /usage limit on/.test(line));
+  assert.ok(quota, lines.join('\n'));
+  assert.doesNotMatch(quota, /back to you/);
+  assert.match(quota, /waiting for the reset/);
+});
