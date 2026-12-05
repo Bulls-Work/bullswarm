@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runStepEvidence } from '../src/workflow/evidence-runner.js';
+
+// A machine's test-slot wrapper would stretch the deadline; these tests want none.
+delete process.env.BULLSWARM_EVIDENCE_WRAP;
+delete process.env.BULLSWARM_EVIDENCE_SLOT_WAIT_SEC;
+
+// A fake spawn: each call takes the next scripted behaviour. 'timeout' never
+// exits on its own (the 1 s deadline stops it; the fake then exits on the
+// signal's timer); a number exits with that code at once. The pid is one no
+// process group has, so the runner's group kill is a no-op.
+function fakeSpawn(script) {
+  const calls = [];
+  const spawn = (command, args, options) => {
+    const behaviour = script[calls.length] ?? 0;
+    calls.push({ command, args, options });
+    const child = new EventEmitter();
+    child.pid = 2_147_000_000 + calls.length;
+    child.stdout = new EventEmitter(); child.stdout.setEncoding = () => {}; child.stdout.destroy = () => {};
+    child.stderr = new EventEmitter(); child.stderr.setEncoding = () => {}; child.stderr.destroy = () => {};
+    const end = (code, signal) => setTimeout(() => { child.emit('exit', code, signal); child.emit('close', code, signal); }, 0);
+    if (behaviour === 'timeout') setTimeout(() => { child.emit('exit', null, 'SIGTERM'); child.emit('close', null, 'SIGTERM'); }, 1100);
+    else end(behaviour, null);
+    return child;
+  };
+  return { spawn, calls };
+}
+
+function setup(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'acme-rerun-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const outFile = join(dir, 'out.md');
+  writeFileSync(outFile, 'done\n');
+  return { dir, outFile, logFileFor: (k) => join(dir, `evidence-step-attempt-1-${k}.log`) };
+}
+
+const item = { type: 'command', cmd: 'npm test', timeoutSec: 1 };
+
+test('a check that times out and then passes on a rerun is passed, marked rerunAfterTimeout', async (t) => {
+  const { dir, outFile, logFileFor } = setup(t);
+  const { spawn, calls } = fakeSpawn(['timeout', 0]);
+  const events = [];
+  const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn, onEvidence: (e) => events.push(e) });
+  assert.equal(calls.length, 2);
+  const [entry] = run.results;
+  assert.equal(entry.status, 'passed');
+  assert.equal(entry.rerunAfterTimeout, true);
+  assert.equal(typeof entry.firstDurationMs, 'number');
+  assert.equal(typeof entry.durationMs, 'number');
+  assert.match(entry.notes.join('\n'), /passed on a rerun after the first run timed out after 1s/);
+  assert.equal(run.failed, false);
+  assert.ok(events.filter((e) => e.stage === 'started').length >= 2, 'the rerun shows as started again');
+});
+
+test('a check that times out twice fails, and says so', async (t) => {
+  const { dir, outFile, logFileFor } = setup(t);
+  const { spawn, calls } = fakeSpawn(['timeout', 'timeout', 0]);
+  const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn });
+  assert.equal(calls.length, 2, 'at most one rerun');
+  const [entry] = run.results;
+  assert.equal(entry.status, 'failed');
+  assert.equal(entry.rerunAfterTimeout, true);
+  assert.equal(entry.why, 'timed out after 1s, and again on a rerun');
+  assert.equal(run.why, 'npm test → timed out after 1s, and again on a rerun');
+});
+
+test('a non-zero exit is never rerun', async (t) => {
+  const { dir, outFile, logFileFor } = setup(t);
+  const { spawn, calls } = fakeSpawn([3, 0]);
+  const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn });
+  assert.equal(calls.length, 1);
+  assert.equal(run.results[0].why, 'exit 3');
+  assert.equal(run.results[0].rerunAfterTimeout, undefined);
+});
+
+test('a cancelled check is never rerun', async (t) => {
+  const { dir, outFile, logFileFor } = setup(t);
+  const { spawn, calls } = fakeSpawn(['timeout', 0]);
+  const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn, pollMs: 20, shouldCancel: () => calls.length >= 1 });
+  assert.equal(calls.length, 1);
+  assert.equal(run.stopped, true);
+  assert.equal(run.results[0].status, 'not-run');
+});
+
+test('the rerun writes its own log file and the first log stays', async (t) => {
+  const { dir, outFile, logFileFor } = setup(t);
+  const { spawn } = fakeSpawn(['timeout', 0]);
+  const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn });
+  const first = logFileFor(1);
+  const rerun = join(dir, 'evidence-step-attempt-1-1-rerun.log');
+  assert.ok(existsSync(first), 'first log kept');
+  assert.ok(existsSync(rerun), 'rerun log written');
+  assert.equal(run.results[0].log, rerun);
+});
