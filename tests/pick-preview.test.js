@@ -86,3 +86,12 @@ test('a route that leaves no pool keeps the route reason, with kind unavailable'
   assert.equal(result.failureKind, 'unavailable');
   assert.match(result.why, /avoid acme-1/);
 });
+
+test('a cooling pool is held with its rate-limit cool-off and its end', async (t) => {
+  const until = new Date(NOW + 60_000).toISOString();
+  const pools = [connector('acme-1', { throttleCool: { at: new Date(NOW - 20_000).toISOString(), until, via: 'acme-1' } })];
+  const result = await preview(t, pools);
+  assert.equal(result.ok, false);
+  assert.equal(result.failureKind, 'unavailable');
+  assert.match(result.why, new RegExp(`acme-1 rate-limited 20s ago, cooling until ${until.replace(/\./g, '\\.')}`));
+});
