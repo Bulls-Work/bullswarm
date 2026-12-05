@@ -22,6 +22,9 @@ import {
   countRefusalRepicks, countRetries, failureClassOf, NEEDS_YOU_LABELS, REFUSAL_TEXT,
 } from '../src/workflow/step-vocabulary.js';
 import * as stepVocabulary from '../src/workflow/step-vocabulary.js';
+import { createV2GoalDocument } from '../src/workflow/v2-state.js';
+import { runV2AutonomousWorkflow } from '../src/workflow/v2-runtime.js';
+import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 import { V2_RETRYABLE_FAILURE_KINDS } from '../src/workflow/v2-outcome.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -373,4 +376,71 @@ test('restart: a stored refusal with no supportedLevels field (written before th
     attempts: [{ actionId: 'work', ordinal: 1, pool: 'command-code', model: DEEPSEEK, failureKind: 'reasoning-refused' }],
   };
   assert.deepEqual(stepVocabulary.refusedReasoningLevels(state, 'work'), []);
+});
+
+// Review 36r992 on #158: the kernel itself rebuilds the clamp on resume. A
+// first kernel stores a refusal of --effort medium (listing low, high, max),
+// then the step fails; the kernel dies with those attempts stored, and the
+// resumed kernel's first pick on the same pool+model sends --effort low.
+test('restart: a resumed kernel reads the stored refusal and sends a listed level on its first pick', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'bs-refused-kernel-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const workspace = gitWorkspace(root);
+  const bullswarmDir = join(root, 'home');
+  mkdirSync(bullswarmDir);
+  const goalDocument = createV2GoalDocument({
+    goal: 'Deliver owned.txt', cwd: workspace, requirements: implicitV3Requirements('Deliver owned.txt'),
+    settings: { executionMode: 'program', workspaceMode: 'shared', scout: false, plannerMode: 'caller', concurrency: 1 },
+  });
+  const pools = [pool(commandCode, DEEPSEEK)];
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const sent = [];
+  let script = [];
+  const dispatch = (options) => dispatchV2Action({
+    ...options, pools,
+    dependencies: {
+      watchOnce: async (_pool, task, _dir, files, opts) => {
+        writeFileSync(files.taskFile, task);
+        sent.push(opts.reasoning?.applied ?? null);
+        const verdict = script.shift();
+        if (verdict === undefined) throw new Error('unexpected extra attempt');
+        const streamFile = files.outFile.replace(/\.md$/, '.stream.jsonl');
+        writeFileSync(streamFile, `${JSON.stringify({ seq: 1, source: 'stdout', providerType: 'result', kind: 'response', status: verdict.ok ? 'ok' : 'failed', summary: verdict.why })}\n`);
+        if (verdict.ok) { writeFileSync(join(workspace, 'owned.txt'), 'done\n'); writeFileSync(files.outFile, 'done'); }
+        return { ...verdict, meta: { ...verdict.meta, streamFile } };
+      },
+      loadState: () => structuredClone(core),
+      saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+      now: () => Date.now(),
+      uuid: () => 'session-fixed',
+    },
+  });
+  const runId = 'wf-refkern-abcdef';
+  const steps = [{ id: 'work', files: ['owned.txt'], prompt: 'Write owned.txt.', lane: 'build', effort: 'medium' }];
+  // First kernel: refused at medium, then two process failures (the re-pick
+  // at low, then the step's one retry) end the step failed.
+  script = [refused(['low', 'high', 'max']), crashed, crashed];
+  await runV2AutonomousWorkflow({
+    bullswarmDir, goalDocument, pools: [], runId,
+    initialPlannerResponse: { schemaVersion: 'bullswarm.workflow.planner-response.v2', kind: 'program', summary: 'Initial plan.', program: { schemaVersion: 'bullswarm.workflow.program.v3', steps } },
+    dependencies: { savedRunTwin: true, dispatchV2Action: dispatch, controlPollMs: 10 },
+  });
+  const runDir = join(bullswarmDir, 'workflows', runId);
+  const read = () => JSON.parse(readFileSync(join(runDir, 'state.json'), 'utf8'));
+  let state = read();
+  assert.deepEqual(sent, ['medium', 'low', 'low'], 'within one kernel the clamp held');
+  const refusedAttempt = state.attempts.find((attempt) => attempt.failureKind === 'reasoning-refused');
+  assert.deepEqual(refusedAttempt?.supportedLevels, ['low', 'high', 'max'], 'the listed levels are in state.json');
+  // The kernel died with those attempts stored; the resumed kernel picks again.
+  Object.assign(state.lifecycle, { status: 'running', finishedAt: null, resultFile: null });
+  Object.assign(state.actions[0], { status: 'interrupted', finishedAt: null, lastFailure: { kind: 'interrupted', message: 'kernel interrupted; work retained for resume' } });
+  writeFileSync(join(runDir, 'state.json'), JSON.stringify(state));
+  rmSync(join(runDir, 'result.json'), { force: true });
+  rmSync(join(runDir, 'completion-work.json'), { force: true });
+  sent.length = 0;
+  script = [good];
+  await runV2AutonomousWorkflow({ bullswarmDir, resumeRunId: runId, pools: [], dependencies: { dispatchV2Action: dispatch, controlPollMs: 10 } });
+  assert.deepEqual(sent, ['low'], 'the resumed kernel sent a listed level, not medium');
+  state = read();
+  assert.equal(state.actions[0].status, 'succeeded');
 });
