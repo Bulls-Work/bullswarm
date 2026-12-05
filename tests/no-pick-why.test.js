@@ -1,0 +1,89 @@
+// A step the router refuses on every open pool, with no hold to explain it,
+// says the router's own reason (weekly review 2026-12-05: 259 runs read
+// "no pool free: <unrelated held pool>" while the pools that could take the
+// step read "capable, but no pick was made"). `run --dry-run` leaves out a
+// pool closed by a cap of 0, as dispatch does (grok and cowcow, 5 Dec).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
+import { previewStepPick } from '../src/workflow/pick-preview.js';
+
+const connector = (name, extra = {}) => ({
+  name, lanes: ['analyze', 'build', 'chore'], enabled: true, spawn: { cmd: ['fake'] },
+  modelSelection: { flag: '--model' }, strategyAssignments: { low: { pool: name, model: 'model-a' } },
+  ...extra,
+});
+const held = (name) => connector(name, {
+  hold: { reason: 'trial failed', until: '2027-12-31T00:00:00.000Z', setAt: '2026-11-24T10:16:30.821Z' },
+});
+const step = { id: 'work', role: 'produce', lane: 'analyze', effort: 'low' };
+const ROUTER_WHY = 'router said: every pool past its forecast';
+
+function withHome(fn) {
+  const home = mkdtempSync(join(tmpdir(), 'bs-no-pick-why-'));
+  return Promise.resolve(fn(home)).finally(() => rmSync(home, { recursive: true, force: true }));
+}
+
+async function dispatch(pools, home) {
+  const work = join(home, 'work');
+  mkdirSync(work, { recursive: true });
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  return dispatchV2Action({
+    action: step, taskText: 'do the step', targetDir: work,
+    paths: (n) => ({ taskFile: join(home, `task-${n}.md`), outFile: join(home, `out-${n}.md`) }),
+    pools, bullswarmDir: home, maxMechanicalRetries: 1,
+    dependencies: {
+      pickPool: (_lane, candidates) => ({ pick: null, why: ROUTER_WHY, candidates: candidates.map((p) => ({ pool: p.name })) }),
+      watchOnce: async () => { throw new Error('no attempt expected'); },
+      loadState: () => structuredClone(core),
+      saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+      now: (() => { let value = Date.parse('2026-11-28T22:04:21Z'); return () => (value += 1000); })(),
+      uuid: () => 'session-fixed',
+    },
+  });
+}
+
+test('no pick: a router refusal with no hold says the router\'s reason, not "no eligible pool"', () => withHome(async (home) => {
+  const result = await dispatch([connector('pool-a'), connector('pool-b')], home);
+  assert.equal(result.ok, false);
+  assert.equal(result.attempts.length, 0);
+  assert.match(result.verdict.why, /router said: every pool past its forecast/);
+  const text = JSON.stringify(result);
+  assert.doesNotMatch(text, /capable, but no pick was made/);
+  assert.match(text, /"pool":"pool-a","provider":"[^"]*","excluded":"not picked: router said: every pool past its forecast"/);
+}));
+
+test('no pick: a held pool beside pools the router refused names both, the held pool and the router\'s reason', () => withHome(async (home) => {
+  const result = await dispatch([connector('pool-a'), held('pool-c'), connector('pool-b')], home);
+  assert.equal(result.ok, false);
+  assert.match(result.verdict.why, /pool-c held \(trial failed\)/);
+  assert.match(result.verdict.why, /pool-a, pool-b not picked: router said: every pool past its forecast/);
+  assert.doesNotMatch(JSON.stringify(result), /capable, but no pick was made/);
+}));
+
+test('no pick: when every capable pool is held the why stays as before, with no router note', () => withHome(async (home) => {
+  const result = await dispatch([held('pool-c')], home);
+  assert.equal(result.ok, false);
+  assert.doesNotMatch(result.verdict.why, /not picked/);
+  assert.match(result.verdict.why, /^no pool free: pool-c held \(trial failed\)/);
+}));
+
+test('dry-run: a pool closed by a cap of 0 is left out of the pick, as dispatch leaves it out', () => withHome(async (home) => {
+  writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 0 } }));
+  const preview = await previewStepPick({ action: step, pools: [connector('pool-a'), connector('pool-b')], bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.pick.pool, 'pool-b');
+  assert.match(preview.routeWhy ?? preview.why, /pool-a closed \(pool cap 0\)/);
+}));
+
+test('dry-run: every capable pool closed by a cap of 0 fails the preview with the dispatch wording', () => withHome(async (home) => {
+  writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 0, 'pool-b': 0 } }));
+  const preview = await previewStepPick({ action: step, pools: [connector('pool-a'), connector('pool-b')], bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home });
+  assert.equal(preview.ok, false);
+  assert.equal(preview.failureKind, 'unavailable');
+  assert.equal(preview.why, 'no pool can take this step: pool-a, pool-b closed (pool cap 0) (bullswarm caps show)');
+}));
