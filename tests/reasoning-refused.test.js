@@ -1,0 +1,265 @@
+// A CLI that refuses the reasoning level it was sent, before any work, is a
+// refusal at start: the step picks again at once with the refused level
+// corrected, and its one retry stays for a real failure.
+// Measured 28 Nov - 5 Dec (Bullswarm weekly review 2026-12-05): command-code
+// with deepseek/deepseek-v4.1-flash refused `--effort medium` with
+// `Unknown effort "medium". Supported: off, low, high, max.` (exit 1, ~1.6 s),
+// and 4 steps spent their one retry on the identical refusal. grok (`max`,
+// 24 Nov) and agy (`conflicts with --effort=medium`, 5 Dec) did the same.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { watchOnce } from '../src/lib/watch.js';
+import { resolveReasoningLevel } from '../src/lib/reasoning.js';
+import { argvWithModel } from '../src/lib/worker-argv.js';
+import { dispatchV2Action, MAX_REFUSAL_REPICKS } from '../src/workflow/v2-dispatch.js';
+import { normalizeAttempt } from '../src/workflow/attempt-record.js';
+import {
+  countRefusalRepicks, countRetries, failureClassOf, NEEDS_YOU_LABELS, REFUSAL_TEXT,
+} from '../src/workflow/step-vocabulary.js';
+import { V2_RETRYABLE_FAILURE_KINDS } from '../src/workflow/v2-outcome.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const readConnector = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'));
+const commandCode = readConnector('providers/contrib/command-code/connector.json');
+const agy = readConnector('src/providers/agy/connector.json');
+const grok = readConnector('src/providers/grok/connector.json');
+
+const REFUSAL = 'Unknown effort "medium". Supported: off, low, high, max.\n';
+const DEEPSEEK = 'deepseek/deepseek-v4.1-flash';
+
+// --- watch -------------------------------------------------------------------
+
+// A fake worker: optional stdout, optional stderr, an exit code. Never a live CLI.
+function fakeWorker(base, { stdout = '', stderr = '', exitCode = 1 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-reasoning-refused-'));
+  const worker = join(dir, 'worker.mjs');
+  writeFileSync(worker, `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)}); process.exit(${exitCode});\n`);
+  return {
+    dir,
+    connector: { ...base, configDirs: [], spawn: { cmd: [process.execPath, worker, '{taskFile}'], cwdMode: 'cwd' } },
+    paths: { taskFile: join(dir, 'task-1.md'), outFile: join(dir, 'out-1.md') },
+  };
+}
+
+async function watchFake(base, worker, opts = {}) {
+  const f = fakeWorker(base, worker);
+  try {
+    return await watchOnce(f.connector, 'do the step', f.dir, f.paths, {
+      poolName: base.name, bullswarmDir: join(f.dir, 'home'), ...opts,
+    });
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
+}
+
+const sentMedium = { requested: 'medium', applied: 'medium', source: 'connector', clamped: false };
+
+test('watch: command-code refusing --effort medium before any work is reasoning-refused with its supported levels', async () => {
+  const verdict = await watchFake(commandCode, { stderr: REFUSAL, exitCode: 1 }, { model: DEEPSEEK, reasoning: sentMedium });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.failureKind, 'reasoning-refused', verdict.why);
+  assert.deepEqual(verdict.supportedLevels, ['low', 'high', 'max']);
+  assert.equal(verdict.refusedLevel, 'medium');
+  assert.match(verdict.why, /^command-code refused reasoning level medium \(provider said "Unknown effort "medium"\. Supported: off, low, high, max\."\)$/);
+});
+
+test('watch: a connector refusal pattern with no list gives supportedLevels null and the level sent', async () => {
+  const verdict = await watchFake(agy, {
+    stderr: 'Error: --model claude-opus-5-5-high conflicts with --effort=medium\n', exitCode: 1,
+  }, { model: 'gemini-3-pro', reasoning: sentMedium });
+  assert.equal(verdict.failureKind, 'reasoning-refused', verdict.why);
+  assert.equal(verdict.supportedLevels, null);
+  assert.equal(verdict.refusedLevel, 'medium');
+  assert.match(verdict.why, /^agy refused reasoning level medium \(provider said "/);
+});
+
+test('watch: grok\'s recorded refusal of max reads as reasoning-refused', async () => {
+  const line = '{"type":"error","message":"--effort/--reasoning-effort: unknown effort level \'max\'; use one of: xhigh, high, medium, low"}\n';
+  const verdict = await watchFake(grok, { stdout: line, exitCode: 1 }, {
+    model: 'grok-4.7', reasoning: { requested: 'max', applied: 'max', source: 'run', clamped: false },
+  });
+  assert.equal(verdict.failureKind, 'reasoning-refused', verdict.why);
+  assert.equal(verdict.refusedLevel, 'max');
+});
+
+test('watch: a non-zero exit without the refusal text, or a refusal after the stream shows work, is not reasoning-refused', async () => {
+  const crash = await watchFake(commandCode, { stderr: 'Error: something broke\n', exitCode: 1 }, { model: DEEPSEEK, reasoning: sentMedium });
+  assert.equal(crash.ok, false);
+  assert.notEqual(crash.failureKind, 'reasoning-refused');
+  const tool = `${JSON.stringify({ type: 'event', event: { type: 'tool_queued', toolCallId: 't1', toolName: 'read_file', input: { file_path: 'a.txt' } } })}\n`;
+  const late = await watchFake(commandCode, { stdout: tool, stderr: REFUSAL, exitCode: 1 }, { model: DEEPSEEK, reasoning: sentMedium });
+  assert.equal(late.ok, false);
+  assert.notEqual(late.failureKind, 'reasoning-refused', late.why);
+  const clean = await watchFake(commandCode, { stderr: REFUSAL, exitCode: 0 }, { model: DEEPSEEK, reasoning: sentMedium });
+  assert.notEqual(clean.failureKind, 'reasoning-refused', 'an exit 0 is never a refusal');
+});
+
+// --- resolveReasoningLevel ---------------------------------------------------
+
+test('resolveReasoningLevel: refused levels clamp the request; none left means no flag', () => {
+  const base = { connector: commandCode, tier: 'medium', model: DEEPSEEK };
+  assert.deepEqual(resolveReasoningLevel(base), { requested: 'medium', applied: 'medium', source: 'connector', clamped: false });
+  assert.deepEqual(resolveReasoningLevel({ ...base, refusedLevels: undefined }), resolveReasoningLevel(base));
+  assert.deepEqual(resolveReasoningLevel({ ...base, refusedLevels: ['low', 'high', 'max'] }), { requested: 'medium', applied: 'low', source: 'connector', clamped: true });
+  assert.deepEqual(resolveReasoningLevel({ ...base, refusedLevels: null }), { requested: 'medium', applied: null, source: 'refused', clamped: false });
+  assert.deepEqual(resolveReasoningLevel({ ...base, refusedLevels: [] }), { requested: 'medium', applied: null, source: 'refused', clamped: false });
+});
+
+// --- vocabulary ----------------------------------------------------------------
+
+test('vocabulary: reasoning-refused sits wherever model-not-in-plan does', () => {
+  assert.equal(failureClassOf('reasoning-refused'), failureClassOf('model-not-in-plan'));
+  assert.ok(V2_RETRYABLE_FAILURE_KINDS.includes('reasoning-refused'));
+  assert.equal(typeof NEEDS_YOU_LABELS['reasoning-refused'], 'string');
+  assert.equal(typeof REFUSAL_TEXT['reasoning-refused'], 'string');
+});
+
+// --- dispatch ------------------------------------------------------------------
+
+function gitWorkspace(dir) {
+  const repo = join(dir, 'repo');
+  mkdirSync(repo);
+  writeFileSync(join(repo, 'owned.txt'), 'base\n');
+  execFileSync('git', ['init', '-q', repo]);
+  execFileSync('git', ['-C', repo, 'config', 'user.email', 'test@example.com']);
+  execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test']);
+  execFileSync('git', ['-C', repo, 'add', 'owned.txt']);
+  execFileSync('git', ['-C', repo, 'commit', '-qm', 'base']);
+  return repo;
+}
+
+const pool = (connector, model) => ({
+  ...connector, lanes: ['analyze', 'build', 'chore'], enabled: true,
+  strategyAssignments: { medium: { pool: connector.name, model } },
+});
+
+const action = { id: 'work', role: 'produce', lane: 'build', effort: 'medium', deliverable: { type: 'files' }, ownedFiles: ['owned.txt'] };
+const good = { ok: true, why: 'ok', meta: { exitCode: 0, wallSec: 1 } };
+const refused = (supportedLevels, refusedLevel = 'medium') => ({
+  ok: false, failureKind: 'reasoning-refused', supportedLevels, refusedLevel,
+  why: `refused reasoning level ${refusedLevel}`, meta: { exitCode: 1, wallSec: 1.6 },
+});
+const crashed = { ok: false, failureKind: 'process', why: 'process exited 1', meta: { exitCode: 1, wallSec: 2 } };
+
+// `watches`: each attempt's verdict, or a function of { repo, files } that may
+// write a tool call or a file first. Every attempt's argv is built from the
+// level the dispatcher resolved, as watch.js builds it.
+async function dispatch({ pools, watches, refusalsAlready = 0 }) {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-reasoning-refused-dispatch-'));
+  const repo = gitWorkspace(dir);
+  const home = join(dir, 'home');
+  mkdirSync(home);
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const argvs = [];
+  let index = 0;
+  try {
+    const result = await dispatchV2Action({
+      action, taskText: 'do the step', targetDir: repo,
+      paths: (ordinal) => ({ taskFile: join(home, `task-${ordinal}.md`), outFile: join(home, `out-${ordinal}.md`) }),
+      pools, bullswarmDir: home, maxMechanicalRetries: 1, refusalsAlready,
+      dependencies: {
+        watchOnce: async (connector, _task, _dir, files, opts) => {
+          argvs.push(argvWithModel(connector, files, opts.model, null, opts.reasoning));
+          const item = watches[index++];
+          if (item === undefined) throw new Error('unexpected extra attempt');
+          let verdict = typeof item === 'function' ? item({ repo, files }) : item;
+          if (!verdict.meta?.streamFile) {
+            const file = files.outFile.replace(/\.md$/, '.stream.jsonl');
+            writeFileSync(file, `${JSON.stringify({ seq: 1, source: 'stdout', providerType: 'result', kind: 'response', status: 'failed', summary: verdict.why })}\n`);
+            verdict = { ...verdict, meta: { ...verdict.meta, streamFile: file } };
+          }
+          if (verdict.ok) writeFileSync(join(repo, 'owned.txt'), `done ${index}\n`);
+          return verdict;
+        },
+        loadState: () => structuredClone(core),
+        saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+        now: (() => { let value = Date.parse('2026-12-05T09:00:00Z'); return () => (value += 1000); })(),
+        uuid: () => 'session-fixed',
+      },
+    });
+    return { result, argvs };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const how = (result) => result.attempts.map((attempt) => attempt.retryOf?.how ?? null);
+const effortOf = (argv) => (argv.includes('--effort') ? argv[argv.indexOf('--effort') + 1] : null);
+const stateOf = (result) => ({
+  actions: [{ id: 'work' }],
+  attempts: result.attempts.map((record) => normalizeAttempt(record, { id: `work-${record.ordinal}`, actionId: 'work', ordinal: record.ordinal })),
+});
+
+test('dispatch: a refused --effort medium is picked again at once on the same pool with --effort low, and keeps the retry', async () => {
+  const { result, argvs } = await dispatch({
+    pools: [pool(commandCode, DEEPSEEK)],
+    watches: [refused(['low', 'high', 'max']), good],
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.attempts.map((a) => a.why)));
+  assert.deepEqual(result.attempts.map((attempt) => attempt.pool), ['command-code', 'command-code']);
+  assert.equal(effortOf(argvs[0]), 'medium');
+  assert.equal(effortOf(argvs[1]), 'low', argvs[1].join(' '));
+  assert.deepEqual(how(result), [null, 'refused']);
+  assert.equal(result.attempts[0].failureKind, 'reasoning-refused');
+  assert.equal(result.attempts[0].refusedAtStart, true);
+  assert.equal(result.attempts[1].reasoning.applied, 'low');
+  const state = stateOf(result);
+  assert.equal(countRetries(state, 'work'), 0);
+  assert.equal(countRefusalRepicks(state, 'work'), 1);
+});
+
+test('dispatch: an agy-style refusal with no list is picked again with no --effort flag at all', async () => {
+  const { result, argvs } = await dispatch({
+    pools: [pool(agy, 'gemini-3-pro')],
+    watches: [refused(null, 'high'), good],
+  });
+  assert.equal(result.ok, true);
+  assert.equal(effortOf(argvs[0]), 'high');
+  assert.equal(argvs[1].includes('--effort'), false, argvs[1].join(' '));
+  assert.equal(result.attempts[1].reasoning.applied, null);
+  assert.equal(result.attempts[1].reasoning.source, 'refused');
+  assert.deepEqual(how(result), [null, 'refused']);
+});
+
+test('dispatch: a plain non-zero exit stays process, and a refusal after the stream shows work is a process failure with the normal retry', async () => {
+  const plain = await dispatch({ pools: [pool(commandCode, DEEPSEEK)], watches: [crashed, good] });
+  assert.equal(plain.result.attempts[0].failureKind, 'process');
+  assert.deepEqual(how(plain.result), [null, 'same-pool']);
+  const late = await dispatch({
+    pools: [pool(commandCode, DEEPSEEK)],
+    watches: [({ files }) => {
+      const stream = files.outFile.replace(/\.md$/, '.stream.jsonl');
+      writeFileSync(stream, `${JSON.stringify({ kind: 'tool', toolName: 'shell' })}\n`);
+      const verdict = refused(['low', 'high', 'max']);
+      return { ...verdict, meta: { ...verdict.meta, streamFile: stream } };
+    }, good],
+  });
+  assert.equal(late.result.attempts[0].failureKind, 'process');
+  assert.equal(late.result.attempts[0].refusedAtStart, undefined);
+  assert.deepEqual(how(late.result), [null, 'same-pool']);
+  const changed = await dispatch({
+    pools: [pool(commandCode, DEEPSEEK)],
+    watches: [({ repo }) => { writeFileSync(join(repo, 'owned.txt'), 'half\n'); return refused(['low', 'high', 'max']); }, good],
+  });
+  assert.equal(changed.result.attempts[0].failureKind, 'process');
+  assert.deepEqual(how(changed.result), [null, 'same-pool']);
+});
+
+test('dispatch: 3 refusals in a row stop at MAX_REFUSAL_REPICKS, like model-not-in-plan', async () => {
+  const { result } = await dispatch({
+    pools: [pool(commandCode, DEEPSEEK)],
+    watches: [refused(['low', 'high', 'max']), refused(['high', 'max'], 'low'), refused(['max'], 'high'), refused([], 'max'), good],
+  });
+  assert.equal(MAX_REFUSAL_REPICKS, 3);
+  assert.equal(result.ok, false);
+  assert.equal(result.failureKind, 'reasoning-refused');
+  assert.equal(result.attempts.length, 4);
+  assert.deepEqual(how(result), [null, 'refused', 'refused', 'refused']);
+  assert.equal(result.attempts[3].willRetry, false);
+  assert.equal(countRetries(stateOf(result), 'work'), 0);
+});
