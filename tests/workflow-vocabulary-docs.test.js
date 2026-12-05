@@ -1177,16 +1177,16 @@ test('docs do not overstate the failure rule: not-produced gets its gate retry e
     assert.ok(text.includes('A build or chore step that changed no file comes back to you at once with no automatic retry. Every other `not-produced` (an empty report, a declared path missing or not written) gets one retry on the same pool in a fresh session with the failure attached, then comes back to you.'), path);
     assert.ok(!text.includes('Quota never fails only because it is exhausted'), path);
     // A usage limit, or no free pool, goes to the caller; only a rate limit backs off.
-    assert.ok(text.includes('`quota`: none. A usage limit (a spent 5-hour or weekly window, or no credit left) ends the step at once. `throttle`: at most two short backoffs on the same pool (20-30 s, then 60-90 s with random jitter, or a named wait of at most 2 minutes), without spending the retry'), path);
-    assert.ok(text.includes('Nothing waits for a pool, and nothing about a failed pool is remembered. A limit notice is `quota` when it says a usage window, a quota or a balance is spent, with or without a reset named, or when the pool\'s meter shows the window full'), path);
+    assert.ok(text.includes('`quota`: none. A usage limit (a spent 5-hour or weekly window, or no credit left) ends the step at once, unless its pool named a reset within 3 hours: then a workflow step waits for that reset plus a minute and runs again, at most 3 times (`BULLSWARM_RESET_WAIT_MAX_SEC`; never an `act` step whose worker started, never `bullswarm run`). `throttle`: at most two short backoffs on the same pool (20-30 s, then 60-90 s with random jitter, or a named wait of at most 2 minutes), without spending the retry'), path);
+    assert.ok(text.includes('Apart from that reset wait, nothing waits for a pool, and nothing about a failed pool is remembered. A limit notice is `quota` when it says a usage window, a quota or a balance is spent, with or without a reset named, or when the pool\'s meter shows the window full'), path);
     assert.ok(text.includes('the step comes back to you as `quota` when every reason is a usage limit, else as `unavailable`'), path);
     assert.ok(text.includes('If a route leaves no free pool, the step comes back to you at once'), path);
   }
   // The planner contract says the same (program mode, either planner).
   for (const plannerMode of ['caller', 'dispatched']) {
     const rules = v2PlannerContractRules({ executionMode: 'program', plannerMode }).join(' ');
-    assert.ok(rules.includes('A usage limit (a spent 5-hour or weekly window, or no credit left), or no free pool that can run the step, sends it back to you at once, with the time its pool is back when that is known; no step waits for a pool, and a usage limit never moves a step to another pool by itself. A transient rate limit (too many requests) backs off on the same pool at most twice, then comes back to you.'), plannerMode);
-    assert.ok(rules.includes('a step it leaves without a free pool comes back to you at once (no eligible pool, or each pool\'s reason) and never waits for one.'), plannerMode);
+    assert.ok(rules.includes('A usage limit (a spent 5-hour or weekly window, or no credit left), or no free pool that can run the step, sends it back to you at once, with the time its pool is back when that is known, unless its pools named a reset within 3 hours: then the step waits for that reset and runs again, at most 3 times (never an act step whose worker started); a usage limit never moves a step to another pool by itself. A transient rate limit (too many requests) backs off on the same pool at most twice, then comes back to you.'), plannerMode);
+    assert.ok(rules.includes('a step it leaves without a free pool comes back to you at once (no eligible pool, or each pool\'s reason) and never waits for one, except for a reset named within 3 hours when every pool is at a usage limit.'), plannerMode);
   }
   const operations = flat('skill/references/operations.md');
   assert.ok(!operations.includes('A run never waits: not for its caller, not for a paused pool'));

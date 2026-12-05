@@ -201,11 +201,11 @@ Any other field is rejected. Resolution per field: the action's own `lane` or `e
 |---|---|---|
 | `process` | `auth`, `provider`, `process`, `interrupted`, `stalled`, `model-not-in-plan`: one retry on another eligible pool; the same pool if it is the only candidate (except `auth`, whose retry also skips every pool that shares its credential, and `model-not-in-plan`, whose retry never goes back to the pool whose plan refused the model) | You decide |
 | `gate` | `not-produced`, `failed-evidence`, `schema`, `semantic`: one retry on the same pool with the failure attached, except `not-produced` on a build or chore step (no file changed), which gets no automatic retry | You decide |
-| `wait` | `quota`: none. A usage limit (a spent 5-hour or weekly window, or no credit left) ends the step at once. `throttle`: at most two short backoffs on the same pool (20-30 s, then 60-90 s with random jitter, or a named wait of at most 2 minutes), without spending the retry | You decide; the block shows `back at <time>` when the pool's return time is known |
+| `wait` | `quota`: none. A usage limit (a spent 5-hour or weekly window, or no credit left) ends the step at once, unless its pool named a reset within 3 hours: then a workflow step waits for that reset plus a minute and runs again, at most 3 times (`BULLSWARM_RESET_WAIT_MAX_SEC`; never an `act` step whose worker started, never `bullswarm run`). `throttle`: at most two short backoffs on the same pool (20-30 s, then 60-90 s with random jitter, or a named wait of at most 2 minutes), without spending the retry | You decide; the block shows `back at <time>` when the pool's return time is known |
 | `caller` | `ownership`, `ownership-conflict`, `runtime`, `unavailable`, or any unknown kind: no automatic retry | You decide |
 | `stop` | `cancelled`, `paused`, `restarted`, `superseded`: no failure retry | The caller controls what runs next |
 
-Nothing waits for a pool, and nothing about a failed pool is remembered. A
+Apart from that reset wait, nothing waits for a pool, and nothing about a failed pool is remembered. A
 limit notice is `quota` when it says a usage window, a quota or a balance is
 spent, with or without a reset named, or when the pool's meter shows the
 window full; a `too many requests` notice is `throttle`. After a `quota` the
@@ -240,7 +240,8 @@ the model family; relay pools from one provider count as one. These are hard
 filters before pacing. `route.lane` is not allowed: set the step's own `lane`.
 If a route leaves no free pool, the step comes back to you at once: as no
 eligible pool when no pool passes the route, else with each pool's reason. It
-never waits for one.
+never waits for one, except for a reset named within 3 hours when every pool is
+at a usage limit (the `wait` row above).
 
 `independentOf` is an opt-in, not the default for a review: add it only for
 your own reason (you want a different model family's view, the owner asked, a

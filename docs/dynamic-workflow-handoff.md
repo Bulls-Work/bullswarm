@@ -696,6 +696,7 @@ action.started
 action.observed
 action.completed
 action.failed
+action.reset_wait
 decision.created
 attempt.started
 attempt.completed
