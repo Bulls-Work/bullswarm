@@ -23,12 +23,13 @@ import {
 } from '../lib/assignments.js';
 import { readGoalCaller } from './goal.js';
 import { acquireCallerSlot, DEFAULT_POLL_MS as CAPS_POLL_MS, poolsAtCap, readCaps } from '../lib/caps.js';
-import { attachForecast, forecastRecord, inflightPenaltyFrom } from '../lib/forecast.js';
+import { attachForecast, forecastRecord, inflightPenaltyFrom, poolMetersDir } from '../lib/forecast.js';
+import { poolsWithSlotFreed } from '../lib/spend.js';
 import { probeFreeModel, shouldProbeFreeModel } from '../lib/probe.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { REFUSAL_TEXT, declaredDeliverable, declaredEvidence, deliverableTypeOf, failureClassOf, roleOf } from './step-vocabulary.js';
 import { poolPassesRoute, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
-import { activeHold, holdPins, poolIsPinned } from '../lib/pool-limits.js';
+import { holdPins } from '../lib/pool-limits.js';
 import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 import { isV3Step } from './program-v3.js';
 import {
@@ -851,17 +852,17 @@ async function dispatchUncapped({
       // F2: this pick sat out pools for their cap and the router refuses every
       // pool left. Wait for a capped pool, as when no pool was open. The no-cap
       // path keeps failing at once.
-      // Not when every capped pool is under an operator hold that this step's
-      // pins do not lift: a hold does not end when a slot frees, so waiting
-      // only delayed the failure (review ru5wfi on #154). Any other refusal
-      // of a capped pool may come from the work holding its slot (a reserve
-      // reached by its in-flight projection), so the step still waits for it
-      // (review w8jcza on #156).
-      const heldForGood = (candidate) => {
-        const hold = activeHold(candidate, pickAt);
-        return hold != null && !(hold.allowPinned && poolIsPinned(candidate, holdPinsHere));
-      };
-      if (!backoffReplay && cappedPools.length && !(fullCandidates.length && fullCandidates.every(heldForGood))) {
+      // Only when the router would take a capped pool once a slot frees: each
+      // asked as it will be then (spend.js poolsWithSlotFreed), so a refusal
+      // that comes from the work holding its slot (a reserve reached by its
+      // in-flight projection) still waits (review w8jcza on #156), while one a
+      // freed slot does not lift (an operator hold its pins do not lift, a
+      // reserve its current reading reached, off its lane) fails at once, as
+      // the dry-run preview says (reviews ru5wfi on #154, th5dka on #157).
+      const opensWithSlot = () => Boolean(choosePool(action.lane ?? 'chore', poolsWithSlotFreed(fullCandidates, {
+        historyDir: poolMetersDir(bullswarmDir), decisionLog: coreDecisionLog(), nowMs: pickAt,
+      }), routeOptions).pick);
+      if (!backoffReplay && cappedPools.length && (!fullCandidates.length || opensWithSlot())) {
         try { onQueued?.({ kind: 'pool', pools: cappedPools }); } catch { /* display only */ }
         if (shouldCancel?.()) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts, verdict: last };
         await (dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); })))(dependencies.capsPollMs ?? CAPS_POLL_MS);

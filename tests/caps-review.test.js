@@ -499,9 +499,11 @@ test('F2: a capped pool that frees after the router refused every other pool is 
     assert.equal(result.failureKind, 'unavailable');
     assert.deepEqual(result.attempts, []);
     assert.equal(started, false, 'no worker started');
-    assert.ok(polls >= 1, 'it waited through the first cap wait');
-    assert.ok(polls <= 3, `it stopped waiting once the freed pool was refused too (${polls} polls)`);
-    assert.deepEqual(queued[0], { kind: 'pool', pools: [{ pool: 'luna-1', running: 1, max: 1 }] });
+    // Since review th5dka on #157 the router is asked about luna-1 as it will
+    // be once its slot frees; it refuses that too, so the step fails at once
+    // instead of waiting one poll first.
+    assert.equal(polls, 0, `no wait for a slot the router would refuse (${polls} polls)`);
+    assert.deepEqual(queued, []);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

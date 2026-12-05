@@ -14,7 +14,7 @@ import { poolsAtCap, readCaps } from '../lib/caps.js';
 import { argvWithModel } from '../lib/worker-argv.js';
 import { expiringSoonView, pickPool } from '../lib/route.js';
 import { attachForecast, forecastRecord, inflightPenaltyFrom, poolMetersDir } from '../lib/forecast.js';
-import { attachSpend, remainingMinutesOf } from '../lib/spend.js';
+import { poolsWithSlotFreed } from '../lib/spend.js';
 import { resolveDecisionLog } from '../lib/state.js';
 import { expectedMinutesFromSpendModel } from '../lib/assignments.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
@@ -58,21 +58,6 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
     return { why: routeUnavailableWhy(routeFilter, { lane, effort, offTier }), failureKind };
   }
   return { why: noPoolWhy({ capableCount: 0, held, failureKind, lane, effort, offTier }), failureKind };
-}
-
-// Copies of `pools` as they will be once one slot frees: the in-flight
-// attempt that ends soonest is gone and the spend projections are read again
-// (spend.js reads `inflight.records`). Best effort: a failed read keeps the
-// copy's current view.
-function withSlotFreed(pools, { bullswarmDir, decisionLog, now }) {
-  const copies = pools.map((pool) => {
-    const records = [...(pool.inflight?.records ?? [])]
-      .sort((a, b) => (remainingMinutesOf(a, now) ?? Infinity) - (remainingMinutesOf(b, now) ?? Infinity))
-      .slice(1);
-    return { ...pool, inflight: { ...(pool.inflight ?? {}), count: Math.max(0, (pool.inflight?.count ?? 0) - 1), records } };
-  });
-  try { attachSpend(copies, { historyDir: poolMetersDir(bullswarmDir), decisionLog, nowMs: now }); } catch { /* the copies keep their view */ }
-  return copies;
 }
 
 /**
@@ -142,13 +127,12 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   let waitsForSlot = null;
   let capNote = '';
   if (full.size && !route?.pick) {
-    // The router is asked over the full pools as they will be once a slot
-    // frees: each without its soonest-ending in-flight attempt, its spend
-    // projections recomputed. Their current view counts the work holding the
-    // slot, so a pool refused only for a reserve that work projects past
-    // would read as refused, while dispatch waits for it and runs it (review
-    // n4bcia on #156). A hold still refuses it, as dispatch fails at once.
-    const waiting = routeOn(withSlotFreed(routingPools.filter((pool) => full.has(pool.name)), { bullswarmDir, decisionLog, now }));
+    // As dispatch F2: the router is asked over the full pools as they will
+    // be once a slot frees (spend.js poolsWithSlotFreed). A pool refused only
+    // for what the work holding its slot projects waits; one a freed slot
+    // would not open (a hold, a reserve already reached) is no pool free
+    // (reviews n4bcia on #156, th5dka on #157).
+    const waiting = routeOn(poolsWithSlotFreed(routingPools.filter((pool) => full.has(pool.name)), { historyDir: poolMetersDir(bullswarmDir), decisionLog, nowMs: now }));
     if (waiting.pick) {
       route = waiting;
       waitsForSlot = [...full].map(([pool, view]) => ({ pool, running: view.count, max: view.max }));

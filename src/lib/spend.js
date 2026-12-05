@@ -698,3 +698,22 @@ export function attachSpend(pools, opts = {}) {
   }
   return list;
 }
+
+/**
+ * Copies of `pools` as they will be once one slot frees: each without its
+ * in-flight record that ends soonest, its count one lower, and its spend
+ * projections read again (attachSpend reads `inflight.records`). The caller's
+ * pool objects are never changed. Best effort: a failed read keeps a copy's
+ * current view. Used by dispatch's cap wait (v2-dispatch.js F2) and the
+ * dry-run preview (pick-preview.js), so both judge a capped pool the same way.
+ */
+export function poolsWithSlotFreed(pools, { historyDir, decisionLog, nowMs = Date.now() } = {}) {
+  const copies = pools.map((pool) => {
+    const records = [...(pool.inflight?.records ?? [])]
+      .sort((a, b) => (remainingMinutesOf(a, nowMs) ?? Infinity) - (remainingMinutesOf(b, nowMs) ?? Infinity))
+      .slice(1);
+    return { ...pool, inflight: { ...(pool.inflight ?? {}), count: Math.max(0, (pool.inflight?.count ?? 0) - 1), records } };
+  });
+  try { attachSpend(copies, { historyDir, decisionLog, nowMs }); } catch { /* the copies keep their view */ }
+  return copies;
+}
