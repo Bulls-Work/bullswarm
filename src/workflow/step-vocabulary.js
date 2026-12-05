@@ -116,7 +116,7 @@ export const EVIDENCE_RESULT_FIELDS = Object.freeze([
   'type', 'cmd', 'file', 'schema', 'format', 'timeoutSec',
   'status', 'exit', 'durationMs', 'tail', 'log', 'why',
   'timedOut', 'signal', 'changed', 'touched', 'headMoved', 'schemaChanged',
-  'fault', 'errorCount', 'errors', 'notes',
+  'fault', 'errorCount', 'errors', 'notes', 'rerunAfterTimeout', 'firstDurationMs',
 ]);
 const EVIDENCE_RESULT_FIELD_SET = new Set(EVIDENCE_RESULT_FIELDS);
 const SCHEMA_ONLY_RESULT_FIELDS = Object.freeze(['file', 'schema', 'format', 'fault', 'errorCount', 'errors', 'notes']);
@@ -179,7 +179,8 @@ export function evidenceResultsIssues(value, name) {
     if (item.log !== undefined) text(item, 'log', at);
     if (item.why !== undefined) text(item, 'why', at, { nullable: true });
     if (item.signal !== undefined) text(item, 'signal', at);
-    for (const key of ['timedOut', 'headMoved', 'schemaChanged']) flag(item, key, at);
+    for (const key of ['timedOut', 'headMoved', 'schemaChanged', 'rerunAfterTimeout']) flag(item, key, at);
+    if (item.firstDurationMs !== undefined && !(Number.isFinite(item.firstDurationMs) && item.firstDurationMs >= 0)) issues.push(`${at}.firstDurationMs must be a non-negative number`);
     for (const key of ['changed', 'touched']) if (item[key] !== undefined) strings(item, key, at, 20);
   }
   return issues;

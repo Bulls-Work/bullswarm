@@ -119,8 +119,8 @@ test('evidence type lists, statuses and the result key set are the exact lists',
   assert.deepEqual([...EVIDENCE_ITEM_STATUSES], ['passed', 'failed', 'not-run']);
   assert.equal(VALIDATOR_STEP_EVIDENCE_TYPES, STEP_EVIDENCE_TYPES);
   assert.deepEqual([...EVIDENCE_RESULT_FIELDS].sort(), [
-    'changed', 'cmd', 'durationMs', 'errorCount', 'errors', 'exit', 'fault', 'file', 'format', 'headMoved',
-    'log', 'notes', 'schema', 'schemaChanged', 'signal', 'status', 'tail', 'timedOut', 'timeoutSec', 'touched', 'type', 'why',
+    'changed', 'cmd', 'durationMs', 'errorCount', 'errors', 'exit', 'fault', 'file', 'firstDurationMs', 'format', 'headMoved',
+    'log', 'notes', 'rerunAfterTimeout', 'schema', 'schemaChanged', 'signal', 'status', 'tail', 'timedOut', 'timeoutSec', 'touched', 'type', 'why',
   ]);
   for (const list of [STEP_EVIDENCE_TYPES, USABLE_EVIDENCE_TYPES, EVIDENCE_ITEM_STATUSES, EVIDENCE_RESULT_FIELDS]) assert.ok(Object.isFrozen(list));
   // No legacy name the state validator rejects anywhere.

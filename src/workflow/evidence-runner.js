@@ -761,9 +761,9 @@ export async function runStepEvidence(items, {
       entry.rerunAfterTimeout = true;
       entry.firstDurationMs = firstRun.durationMs;
       if (run.status === 'passed') {
-        const note = `passed on a rerun after the first run timed out after ${evidenceItemTimeoutSec(item)}s`;
-        entry.notes = [...(entry.notes ?? []), note];
-        facts.push(note);
+        // A command item carries no notes (schema-only, step-vocabulary.js):
+        // rerunAfterTimeout says it, and the note goes to the rerun's log.
+        facts.push(`passed on a rerun after the first run timed out after ${firstRun.deadlineSec ?? evidenceItemTimeoutSec(item)}s`);
       } else if (run.timedOut) {
         why = `${firstRun.why}, and again on a rerun`;
       } else if (run.status === 'failed') {
