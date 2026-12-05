@@ -47,8 +47,11 @@ const CLAUDE_POOL = {
   // agy is still sent none for them. The 5h window of this group is small
   // (one Opus 4.6 benchmark spent all of it, 18 Nov), so each tier thinks
   // at its own level, not one above as on the Gemini pool.
+  // An id that already names its effort (claude-opus-5-5-high, kept as
+  // listed by a discovery from before ids were folded) takes no --effort:
+  // agy 1.5.24 refuses the pair ("conflicts with --effort=medium", 5 Dec).
   reasoning: {
-    skipModels: ['^gpt-oss-', '^claude-[a-z]+-4-6(?:-thinking)?$'],
+    skipModels: ['^gpt-oss-', '^claude-[a-z]+-4-6(?:-thinking)?$', '^claude-.+-(?:minimal|low|medium|high|xhigh|max)$'],
     defaults: { high: 'high', medium: 'medium', low: 'low' },
   },
 };
@@ -75,7 +78,10 @@ function poolKeeps(pool, id) {
  */
 function foldsEffort(pool, id) {
   if (!pool?.reasoning) return false;
-  return !(pool.reasoning.skipModels ?? []).some((pattern) => regex(pattern)?.test(id));
+  // The base id decides: a rule that skips only suffixed ids (they name their
+  // effort) must not stop them folding into a base id that takes --effort.
+  const base = id.match(EFFORT_SUFFIX)?.[1] ?? id;
+  return !(pool.reasoning.skipModels ?? []).some((pattern) => regex(pattern)?.test(base));
 }
 
 /** The pool's spawn with its default model pinned behind the model flag. */
