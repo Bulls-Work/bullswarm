@@ -9,7 +9,7 @@
 
 import { join } from 'node:path';
 
-import { readCaps } from '../lib/caps.js';
+import { poolsAtCap, readCaps } from '../lib/caps.js';
 
 import { argvWithModel } from '../lib/worker-argv.js';
 import { expiringSoonView, pickPool } from '../lib/route.js';
@@ -101,7 +101,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   }
   attachForecast(routingPools, bullswarmDir, { now, decisionLog });
   const configuredAssignment = pools.find((pool) => pool.strategyAssignments?.[effort])?.strategyAssignments?.[effort] ?? null;
-  const route = pickPool(lane, routingPools, {
+  const routeOn = (list) => pickPool(lane, list, {
     preferredPool: configuredAssignment?.pool ?? null,
     effortTier: effort,
     now,
@@ -111,6 +111,29 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
     // The route's use lists are pins an allow-pinned hold lets through (R14).
     routeFilter,
   });
+  // As dispatch (caps.js C6, F2): a pool running its cap of attempts sits out
+  // the pick. When the step could go only to full pools (none open, or the
+  // router refuses the open ones), dispatch waits for a slot and picks again:
+  // the preview names the pick it would make among the full pools and says
+  // it waits first.
+  const names = new Set(routingPools.map((pool) => pool.name));
+  const full = new Map([...poolsAtCap(capsNow, new Map(routingPools.map((pool) => [pool.name, pool.inflight?.count ?? 0])))]
+    .filter(([name]) => names.has(name)));
+  const open = routingPools.filter((pool) => !full.has(pool.name));
+  let route = open.length ? routeOn(open) : null;
+  let waitsForSlot = null;
+  let capNote = '';
+  if (full.size && !route?.pick) {
+    const waiting = routeOn(routingPools.filter((pool) => full.has(pool.name)));
+    if (waiting.pick) {
+      route = waiting;
+      waitsForSlot = [...full].map(([pool, view]) => ({ pool, running: view.count, max: view.max }));
+      capNote = ` · waits for a slot first: ${waitsForSlot.map((item) => `${item.pool} ${item.running}/${item.max}`).join(', ')} (pool cap)`;
+    }
+  } else if (full.size) {
+    capNote = ` · at pool cap, sat out: ${[...full].map(([name, view]) => `${name} ${view.count}/${view.max}`).join(', ')}`;
+  }
+  route ??= routeOn(routingPools);
   if (!route.pick) {
     const { why, failureKind } = noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy: route.why });
     return { ok: false, dryRun: true, why, failureKind, routeWhy: route.why, routeCandidates: route.candidates, candidates: route.candidates };
@@ -126,12 +149,13 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
     runOverride: runReasoning,
     actionOverride: isReasoningLevel(action.reasoning) ? action.reasoning : null,
   });
-  const closedNote = closed.length ? ` · ${closed.join(', ')} closed (pool cap 0)` : '';
+  const closedNote = `${closed.length ? ` · ${closed.join(', ')} closed (pool cap 0)` : ''}${capNote}`;
   return {
     ok: true,
     dryRun: true,
     why: `${route.why}${closedNote}`,
     routeWhy: `${route.why}${closedNote}`,
+    ...(waitsForSlot ? { waitsForSlot } : {}),
     routeCandidates: route.candidates,
     forecast: forecastRecord(route, connector.name),
     candidates: route.candidates,
