@@ -386,7 +386,7 @@ function renderWorkflowOverviewPanel(model, width, height, spinnerFrame, timelin
   const inner = Math.max(1, width - 2);
   const timeline = workflowTimelineLines(model, inner, spinnerFrame, { nowMs, foldHint: false });
   const live = workflowLiveLines(model, inner, spinnerFrame, nowMs);
-  const next = workflowNextLines(model, inner);
+  const next = workflowNextLines(model, inner, nowMs);
   const contentRows = Math.max(3, height - 4); // outer border + two section dividers
   const nextRows = Math.min(next.length, 2);
   const liveRows = Math.min(live.lines.length, Math.max(2, Math.floor(contentRows * 0.42)));
