@@ -44,3 +44,13 @@ test('E2: a missing or non-directory working directory names the path', async (t
     assert.equal(result.why, `working directory not found: ${cwd}`);
   }
 });
+
+test('E2: the log footer for a missing working directory says "working directory not found"', async (t) => {
+  const root = tempDir(t);
+  const logFile = join(root, 'log.txt');
+  const result = await runEvidenceItem({ type: 'command', cmd: 'true' }, { cwd: join(root, 'gone'), outFile: join(root, 'out.md'), logFile });
+  assert.match(result.why, /^working directory not found: /);
+  const log = readFileSync(logFile, 'utf8');
+  assert.match(log, /working directory not found after /);
+  assert.doesNotMatch(log, /could not start/);
+});
