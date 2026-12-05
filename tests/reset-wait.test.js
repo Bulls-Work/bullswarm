@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runStepRequest } from '../src/lib/run-step.js';
 import { runOneStep } from '../src/workflow/run-one-step.js';
+import { pauseV2Run } from '../src/workflow/run-control.js';
 
 const T0 = Date.parse('2026-12-01T03:00:00Z');
 
@@ -20,7 +21,7 @@ const T0 = Date.parse('2026-12-01T03:00:00Z');
  * 'quota:<minutes>' is a usage limit naming a reset that far ahead, 'ok' a
  * success. Returns what the dispatcher saw, the sleeps and the run's events.
  */
-async function runWith(turns, { resetWaitMaxSec, onSleep = null } = {}) {
+async function runWith(turns, { resetWaitMaxSec, onSleep = null, realSleepMs = 0 } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'bs-reset-wait-')));
   try {
     const repo = join(root, 'repo');
@@ -35,7 +36,11 @@ async function runWith(turns, { resetWaitMaxSec, onSleep = null } = {}) {
       dependencies: {
         ...(resetWaitMaxSec != null ? { resetWaitMaxSec } : {}),
         now: () => new Date(clock).toISOString(),
-        sleep: async (ms) => { sleeps.push(ms); clock += ms; onSleep?.(root); },
+        sleep: async (ms) => {
+          sleeps.push(ms); clock += ms; await onSleep?.(root);
+          if (realSleepMs) await new Promise((resolve) => setTimeout(resolve, realSleepMs));
+        },
+        ...(realSleepMs ? { controlPollMs: 5 } : {}),
         dispatchV2Action: async (options) => {
           const turn = turns[calls.length];
           if (turn === undefined) throw new Error('unexpected extra dispatch');
@@ -63,7 +68,8 @@ async function runWith(turns, { resetWaitMaxSec, onSleep = null } = {}) {
     });
     const runs = readdirSync(join(root, 'workflows'));
     const events = readFileSync(join(root, 'workflows', runs[0], 'events.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
-    return { verdict, calls, sleeps, events };
+    const state = JSON.parse(readFileSync(join(root, 'workflows', runs[0], 'state.json'), 'utf8'));
+    return { verdict, calls, sleeps, events, state };
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -131,4 +137,41 @@ test('reset wait: the horizon is 3 hours by default, off under node --test unles
   assert.equal(resetWaitLimitMs(undefined, '600', { underTest: true }), 600_000);
   assert.equal(resetWaitLimitMs(0, '600'), 0);
   assert.equal(resetWaitLimitMs(undefined, 'soon'), 3 * 3600 * 1000);
+});
+
+test('reset wait: pause --now while waiting stops the step as paused, so resume runs it again (not a quota failure)', async () => {
+  let paused = false;
+  const pause = async (root) => {
+    if (paused) return;
+    paused = true;
+    const [run] = readdirSync(join(root, 'workflows'));
+    await pauseV2Run({ bullswarmDir: root, runId: run, mode: 'now' });
+  };
+  const { calls, state } = await runWith(['quota:30', 'ok'], { resetWaitMaxSec: 3 * 3600, onSleep: pause, realSleepMs: 40 });
+  assert.equal(calls.length, 1);
+  const step = state.actions.find((action) => action.id === 'task');
+  assert.notEqual(step.lastFailure?.kind, 'quota', JSON.stringify(step));
+  assert.ok(step.status === 'pending' || (step.status === 'cancelled' && step.lastFailure?.kind === 'paused'), JSON.stringify(step));
+});
+
+test('reset wait: an act step whose worker started never waits; one whose worker never started may', async () => {
+  const { resetWaitAllowed } = await import('../src/workflow/v2-runtime.js');
+  const quota = { ok: false, status: 'failed', failureKind: 'quota', verdict: { meta: {} } };
+  assert.equal(resetWaitAllowed({ action: { role: 'act' }, result: quota }), false);
+  assert.equal(resetWaitAllowed({ action: { role: 'act' }, result: { ...quota, verdict: { meta: { workerNotStarted: true } } } }), true);
+  assert.equal(resetWaitAllowed({ action: { role: 'analyze' }, result: quota }), true);
+  assert.equal(resetWaitAllowed({ action: {}, result: quota, interrupted: true }), false);
+  assert.equal(resetWaitAllowed({ action: {}, result: quota, stop: { kind: 'paused' } }), false);
+  assert.equal(resetWaitAllowed({ action: {}, result: { ...quota, status: 'cancelled' } }), false);
+  assert.equal(resetWaitAllowed({ action: {}, result: { ...quota, failureKind: 'rate-limit' } }), false);
+});
+
+test('reset wait: a reset already past still waits at least a minute, and a step waits at most 3 times', async () => {
+  const { resetWaitTarget } = await import('../src/workflow/v2-runtime.js');
+  const nowMs = T0;
+  const past = new Date(T0 - 10 * 60_000).toISOString();
+  assert.equal(resetWaitTarget(past, { nowMs, maxMs: 3 * 3600_000 }), T0 + 60_000);
+  assert.equal(resetWaitTarget(past, { nowMs, maxMs: 3 * 3600_000, waits: 3 }), null);
+  const { calls } = await runWith(['quota:-10', 'quota:-10', 'quota:-10', 'quota:-10', 'ok'], { resetWaitMaxSec: 3 * 3600 });
+  assert.equal(calls.length, 4, 'one first try and three waits, then back to the caller');
 });
