@@ -1084,3 +1084,23 @@ test('a throttled attempt keeps coolUntil through the state validator and normal
   const clock = [at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
   assert.equal(renderWatchEvent(notable, { now: at.getTime() - 60_000 }), `⚠ verify throttle on pool-a · pool cooling until ${clock} · retrying`);
 });
+
+// One throttle, one line: with --verbose the next attempt's start must not add
+// the generic retrying line beside the throttled one (as the quota branch does).
+test('a throttled attempt then its retry prints one throttle line and no retrying line; without coolUntil the retrying line stays', () => {
+  const state = JSON.parse(readFileSync(join(SOURCE, 'state.json'), 'utf8'));
+  const coolUntil = '2026-09-24T00:51:05.000Z';
+  const run = (extra) => notableWatchEvents({
+    events: [
+      { type: 'attempt.finished', payload: { actionId: 'verify', attemptId: 'verify-1', status: 'failed', failureKind: 'throttle', pool: 'pool-a', willRetry: true, ...extra } },
+      { type: 'attempt.started', payload: { actionId: 'verify', attemptId: 'verify-2', pool: 'pool-a', model: 'example-model' } },
+    ],
+    state, verbose: true,
+  }).notable;
+  const withCool = run({ coolUntil });
+  assert.equal(withCool.filter((event) => event.type === 'attempt.throttled').length, 1);
+  assert.equal(withCool.some((event) => event.type === 'attempt.retrying'), false);
+  const without = run({});
+  assert.equal(without.some((event) => event.type === 'attempt.throttled'), false);
+  assert.equal(without.filter((event) => event.type === 'attempt.retrying').length, 1);
+});
