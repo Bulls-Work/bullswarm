@@ -63,6 +63,11 @@ export async function runOneStep({ bullswarmDir, request, pools, parentEnv = pro
       },
       dependencies: {
         dispatchV2Action: dispatch,
+        // A usage limit comes straight back to the caller, who is waiting on
+        // this run (no reset wait, v2-runtime.js), unless a test names one.
+        resetWaitMaxSec: dependencies.resetWaitMaxSec ?? 0,
+        ...(dependencies.now ? { now: dependencies.now } : {}),
+        ...(dependencies.sleep ? { sleep: dependencies.sleep } : {}),
         ...(dependencies.poolRefresher ? { poolRefresher: dependencies.poolRefresher } : {}),
         // The soft time box never outlasts the hard --timeout.
         ...(request.timeoutSec != null ? { timeBoxCapSec: request.timeoutSec } : {}),

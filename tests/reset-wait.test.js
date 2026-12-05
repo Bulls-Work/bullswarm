@@ -20,7 +20,7 @@ const T0 = Date.parse('2026-12-01T03:00:00Z');
  * 'quota:<minutes>' is a usage limit naming a reset that far ahead, 'ok' a
  * success. Returns what the dispatcher saw, the sleeps and the run's events.
  */
-async function runWith(turns, { resetWaitMaxSec } = {}) {
+async function runWith(turns, { resetWaitMaxSec, onSleep = null } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'bs-reset-wait-')));
   try {
     const repo = join(root, 'repo');
@@ -35,7 +35,7 @@ async function runWith(turns, { resetWaitMaxSec } = {}) {
       dependencies: {
         ...(resetWaitMaxSec != null ? { resetWaitMaxSec } : {}),
         now: () => new Date(clock).toISOString(),
-        sleep: async (ms) => { sleeps.push(ms); clock += ms; },
+        sleep: async (ms) => { sleeps.push(ms); clock += ms; onSleep?.(root); },
         dispatchV2Action: async (options) => {
           const turn = turns[calls.length];
           if (turn === undefined) throw new Error('unexpected extra dispatch');
@@ -79,7 +79,8 @@ test('reset wait: a usage limit with a reset 30 minutes ahead waits for it and t
   const wait = events.find((event) => event.type === 'action.reset_wait');
   assert.ok(wait, events.map((event) => event.type).join(' '));
   assert.equal(wait.payload.actionId, 'task');
-  assert.equal(wait.payload.until, new Date(T0 + 30 * 60_000).toISOString());
+  // It runs again a minute after the named reset: meters and providers lag it.
+  assert.equal(wait.payload.until, new Date(T0 + 31 * 60_000).toISOString());
   assert.match(wait.payload.why, /usage window spent/);
 });
 
@@ -104,4 +105,30 @@ test('reset wait: bullswarm run answers at once by default, as before', async ()
   assert.equal(verdict.failureKind, 'quota');
   assert.equal(calls.length, 1);
   assert.equal(sleeps.length, 0);
+});
+
+test('reset wait: a cancellation while waiting ends the step at once, with no second dispatch', async () => {
+  const cancel = (root) => {
+    const [run] = readdirSync(join(root, 'workflows'));
+    writeFileSync(join(root, 'workflows', run, 'cancellation.json'), JSON.stringify({ requested: true, requestedAt: new Date(T0).toISOString(), reason: 'operator requested stop', source: 'test', requesterPid: process.pid }));
+  };
+  const { verdict, calls, sleeps } = await runWith(['quota:30', 'ok'], { resetWaitMaxSec: 3 * 3600, onSleep: cancel });
+  assert.equal(verdict.ok, false);
+  assert.equal(calls.length, 1);
+  assert.equal(sleeps.length, 1, 'stops at the first poll after the cancellation');
+});
+
+test('reset wait: watch prints the wait with the time the step runs again', async () => {
+  const { renderWatchEvent } = await import('../src/workflow/watch-cli.js');
+  const line = renderWatchEvent({ type: 'action.reset_wait', actionId: 'task', until: '2026-12-01T03:31:00.000Z' });
+  assert.match(line, /task waiting for its pool's usage reset · runs again at 2026-12-01T03:31:00.000Z/);
+});
+
+test('reset wait: the horizon is 3 hours by default, off under node --test unless named, and set by BULLSWARM_RESET_WAIT_MAX_SEC', async () => {
+  const { resetWaitLimitMs } = await import('../src/workflow/v2-runtime.js');
+  assert.equal(resetWaitLimitMs(undefined, undefined), 3 * 3600 * 1000);
+  assert.equal(resetWaitLimitMs(undefined, undefined, { underTest: true }), 0);
+  assert.equal(resetWaitLimitMs(undefined, '600', { underTest: true }), 600_000);
+  assert.equal(resetWaitLimitMs(0, '600'), 0);
+  assert.equal(resetWaitLimitMs(undefined, 'soon'), 3 * 3600 * 1000);
 });

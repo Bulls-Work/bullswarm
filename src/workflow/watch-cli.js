@@ -914,6 +914,9 @@ export function notableWatchEvents({
       case 'action.cap_admitted':
         notable.push({ type: 'action.cap_admitted', actionId: payload.actionId ?? null, waitedMs: payload.waitedMs ?? null });
         break;
+      case 'action.reset_wait':
+        notable.push({ type: 'action.reset_wait', actionId: payload.actionId ?? null, until: payload.until ?? null });
+        break;
       // The repair loop: one line per round start and outcome, one per repair.
       // A one-round run prints none, as before the loop existed.
       case 'workflow.verify-round':
@@ -1158,6 +1161,8 @@ export function renderWatchEvent(event, { now = Date.now(), terminal = false } =
         + `${event.ahead ? ` · ${event.ahead} waiting ahead of it` : ''}; starts when a slot frees`;
     case 'action.cap_admitted':
       return `${glyphs().started} ${event.actionId} left the queue after ${formatDuration(Math.round((event.waitedMs ?? 0) / 1000))}`;
+    case 'action.reset_wait':
+      return `${glyphs().waiting} ${event.actionId} waiting for its pool's usage reset · runs again at ${event.until ?? '?'}`;
     case 'cancellation.requested':
       return `${glyphs().waiting} cancellation requested`;
     case 'action.started':

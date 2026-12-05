@@ -127,6 +127,14 @@ async function runV2Kernel({
   const writeResultAtomic = dependencies.writeResultAtomic ?? writeJsonAtomic;
   const writeCompletionReceipt = dependencies.writeCompletionReceipt ?? writeJsonAtomic;
   const now = dependencies.now ?? (() => new Date().toISOString());
+  // Reset wait: a step that ended on a usage limit whose reset the provider
+  // named waits for it and runs again, while all its waits together stay
+  // within this many seconds (BULLSWARM_RESET_WAIT_MAX_SEC; 0 turns it off;
+  // `bullswarm run` passes 0, its caller is waiting on it). Default 3 h: 37
+  // of 70 named resets in the two weeks to 5 Dec were within it.
+  const resetWaitMaxMs = resetWaitLimitMs(dependencies.resetWaitMaxSec, parentEnv?.BULLSWARM_RESET_WAIT_MAX_SEC, { underTest: Boolean(process.env.NODE_TEST_CONTEXT) });
+  const resetSleep = dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); }));
+  const resetWaited = new Map();
   const reconcileCurrentRun = dependencies.reconcileCurrentRun ?? reconcileRunState;
   // The soft time box reads this home's recorded attempts; tests pin both the
   // history and the zone the paragraph's clock is written in.
@@ -850,6 +858,34 @@ async function runV2Kernel({
         releaseWorkspace();
         return;
       }
+      const resetAt = !interrupted && !stop && result.status !== 'cancelled' && result.failureKind === 'quota'
+        ? resetWaitTarget(result.retryAfter, { nowMs: Date.parse(now()), waitedMs: resetWaited.get(action.id) ?? 0, maxMs: resetWaitMaxMs })
+        : null;
+      if (resetAt != null) {
+        const why = result.verdict?.why ?? null;
+        const startMs = Date.parse(now());
+        emit('action.reset_wait', { actionId: action.id, until: new Date(resetAt).toISOString(), why });
+        releaseWorkspace();
+        // Woken early by a cancellation or a stop, the step ends as before;
+        // by a pause, it goes back in the queue and runs after resume.
+        // Counted in time slept, not read off the clock, so a clock that
+        // does not move (a test's) cannot keep it waiting.
+        let ended = null;
+        let left = Math.max(0, resetAt - startMs);
+        while (left > 0) {
+          if (stopRequested.has(action.id) || refreshCancellation()) { ended = 'stopped'; break; }
+          if (state.pause) { ended = 'paused'; break; }
+          const slice = Math.min(RESET_WAIT_POLL_MS, left);
+          await resetSleep(slice);
+          left -= slice;
+        }
+        resetWaited.set(action.id, (resetWaited.get(action.id) ?? 0) + Math.max(0, resetAt - startMs - left));
+        if (ended !== 'stopped') {
+          Object.assign(runtime, { status: 'pending', finishedAt: null, lastFailure: null });
+          persist();
+          return;
+        }
+      }
       runtime.status = interrupted ? 'interrupted' : stop || result.status === 'cancelled' ? 'cancelled' : 'failed';
       runtime.lastFailure = interrupted
         ? { kind: 'interrupted', message: 'kernel interrupted; work retained for resume' }
@@ -1331,6 +1367,40 @@ async function runV2Kernel({
     process.removeListener('SIGINT', onSignal);
     ACTIVE_RUNS.delete(runDir);
   }
+}
+
+// Reset wait (see runV2AutonomousWorkflow): the poll between checks for a
+// cancellation or a pause, the margin after the named reset (meters and
+// providers lag it), and the default horizon.
+const RESET_WAIT_POLL_MS = 30_000;
+const RESET_WAIT_MARGIN_MS = 60_000;
+const RESET_WAIT_DEFAULT_SEC = 3 * 3600;
+
+/**
+ * The reset-wait horizon in ms from a dependency or the env value; 0 is off.
+ * Under `node --test` with neither set it is off, so a test's fake dispatcher
+ * that names a reset never makes the suite wait for it for real.
+ */
+export function resetWaitLimitMs(fromDependency, fromEnv, { underTest = false } = {}) {
+  for (const value of [fromDependency, fromEnv]) {
+    if (value == null || value === '') continue;
+    const sec = Number(value);
+    if (Number.isFinite(sec) && sec >= 0) return Math.floor(sec) * 1000;
+  }
+  return underTest ? 0 : RESET_WAIT_DEFAULT_SEC * 1000;
+}
+
+/**
+ * When a step that ended on a usage limit runs again: the named reset plus a
+ * margin, or null when no reset was named or the step's waits would pass
+ * the horizon (`waitedMs` already spent, `maxMs`; 0 is off).
+ */
+export function resetWaitTarget(retryAfter, { nowMs, waitedMs = 0, maxMs }) {
+  if (!maxMs) return null;
+  const resetMs = typeof retryAfter === 'string' ? Date.parse(retryAfter) : NaN;
+  if (!Number.isFinite(resetMs) || !Number.isFinite(nowMs)) return null;
+  const at = Math.max(nowMs, resetMs + RESET_WAIT_MARGIN_MS);
+  return waitedMs + (at - nowMs) <= maxMs ? at : null;
 }
 
 export async function runV2AutonomousWorkflow(options = {}) {
