@@ -832,3 +832,42 @@ test('while its checks run, a writer\'s attempt carries the running-checks note,
   assert.equal(Object.hasOwn(finished, 'notes'), false, 'the note is gone once the attempt finishes');
   assert.equal(Object.hasOwn(eventsOf(run.runDir, 'attempt.finished').at(-1).payload, 'notes'), false);
 });
+
+// Review 7ikna2 (#151): the runtime itself puts a throttled attempt's
+// coolUntil on the attempt.finished event, not only the watch test's payload.
+test('a throttled attempt\'s attempt.finished event carries its pool cool-off end', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  let calls = 0;
+  const dispatch = (options) => dispatchV2Action({
+    ...options,
+    pools: [connector('codex')],
+    dependencies: {
+      watchOnce: async (_pool, task, _targetDir, files) => {
+        writeFileSync(files.taskFile, task);
+        calls += 1;
+        if (calls === 1) {
+          return {
+            ok: false, failureKind: 'throttle', throttleWaitMs: null, throttleRetrySamePool: true,
+            usageLimit: { rule: 'transient', limit: 'throttle', until: null, line: 'Error: 429 Too Many Requests' },
+            why: 'rate limited (transient): "Error: 429 Too Many Requests"', meta: { exitCode: 1, wallSec: 0.2 },
+          };
+        }
+        writeFileSync(join(f.workspace, 'write.txt'), 'done\n');
+        writeFileSync(files.outFile, 'done\n');
+        return { ok: true, why: 'ok', meta: { exitCode: 0, wallSec: 1 } };
+      },
+      loadState: () => structuredClone(core),
+      saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+      now: () => Date.now(), uuid: () => 'session-fixed', sleep: async () => {}, random: () => 0,
+    },
+  });
+  const run = await launch(f, { runId: 'wf-coolend-abcdef', steps: [stepV3()], dispatch });
+  const finished = eventsOf(run.runDir, 'attempt.finished').map((event) => event.payload);
+  const throttled = finished.find((payload) => payload.failureKind === 'throttle');
+  assert.ok(throttled, 'a throttled attempt.finished was emitted');
+  assert.equal(typeof throttled.coolUntil, 'string');
+  assert.equal(Number.isNaN(Date.parse(throttled.coolUntil)), false);
+  const stored = run.state.attempts.find((attempt) => attempt.failureKind === 'throttle');
+  assert.equal(stored.coolUntil, throttled.coolUntil);
+});
