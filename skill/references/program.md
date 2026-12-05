@@ -340,7 +340,7 @@ its output attached; then the step comes back to you. A check that cannot run
 | `command` | the one-line shell command exits 0 | `cmd`; optional `timeoutSec` |
 | `schema` | the file matches the supported JSON Schema subset | `file`, `schema`; optional `format` (`json` or `jsonl`) and `timeoutSec` |
 
-`timeoutSec` is an integer from 1 to 600, default 120. Schema subset: asserted
+`timeoutSec` is an integer from 1 to 600, default 120. A command that times out is run once more (same limit) before it is judged; only a second timeout fails it. Schema subset: asserted
 keywords `type`, `enum`, `const`, `properties`, `required`,
 `additionalProperties`, `minProperties`, `maxProperties`, `items`, `minItems`,
 `maxItems`, `uniqueItems`, `minLength`, `maxLength`, `pattern`, `minimum`,
