@@ -48,7 +48,7 @@ export function getBullswarmDir() {
 
 const BOOLEAN_FLAGS = new Set([
   'overview',
-  'json', 'force', 'no-caller', 'no-retry', 'yes', 'setup', 'strategy', 'integrate', 'dry-run',
+  'json', 'force', 'no-caller', 'no-retry', 'no-citation-check', 'yes', 'setup', 'strategy', 'integrate', 'dry-run',
   'wizard', 'check', 'allow-pinned', 'no-wait',
 ]);
 

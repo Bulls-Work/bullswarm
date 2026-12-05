@@ -206,6 +206,8 @@ export function runStepRequest(opts, { cwd = process.cwd(), answerSchema } = {})
     noCaller: opts['no-caller'] === true,
     // Only with --check, so a run without one is the same request as before.
     ...(checks.checks ? { checks: checks.checks } : {}),
+    // 0.42: only with --no-citation-check (an answer quoting others' references).
+    ...(opts['no-citation-check'] === true ? { citations: false } : {}),
   };
   // The v3 validator decides what the program may hold (the answer schema's
   // subset, the route lists), with its own wording.
@@ -238,6 +240,7 @@ export function runStepProgram(request) {
     ...(request.model ? { model: request.model } : {}),
     ...(request.route ? { route: request.route } : {}),
     ...(request.answer != null ? { answer: request.answer } : {}),
+    ...(request.citations === false ? { citations: false } : {}),
     ...(request.checks?.length ? { evidence: request.checks } : {}),
   };
   return { schemaVersion: PROGRAM_V3_SCHEMA_VERSION, steps: [step] };

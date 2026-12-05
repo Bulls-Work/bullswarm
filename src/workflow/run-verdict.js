@@ -32,6 +32,8 @@ function answerFacts(attempt) {
   return {
     answer: recorded.value ?? null,
     answerCheck: { ok: recorded.ok === true, errors: [...(recorded.errors ?? [])], file: recorded.file ?? null },
+    // 0.42: the answer's citations record, null when none was checked.
+    citations: attempt.citations ? structuredClone(attempt.citations) : null,
   };
 }
 
@@ -159,6 +161,15 @@ export function runVerdictLines(verdict, bullswarmDir) {
     lines.push(verdict.answerCheck.ok
       ? `answer: ${JSON.stringify(verdict.answer)}`
       : `answer: failed its schema: ${verdict.answerCheck.errors.join('; ')}`);
+  }
+  // 0.42: the answer's file:line citations (citations.js).
+  const cited = verdict.citations;
+  if (cited) {
+    lines.push(cited.checked === false
+      ? `citations: not checked (${cited.why ?? 'unknown'})`
+      : cited.bad?.length
+        ? `citations: ${cited.resolved} of ${cited.total} resolved; bad: ${cited.bad.slice(0, 3).map((item) => `${item.cite} (${item.why})`).join('; ')}`
+        : `citations: ${cited.resolved} of ${cited.total} resolved`);
   }
   if (verdict.outFile) lines.push(`output: ${verdict.outFile}`);
   const usage = verdict.usage;
