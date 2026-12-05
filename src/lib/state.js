@@ -639,7 +639,7 @@ function migrateArchiveFile(bullswarmDir) {
   if (!existsSync(path)) return false;
   let content;
   try { content = readFileSync(path, 'utf8'); } catch { return false; }
-  const migrated = migrateMeterContents(content, '.jsonl');
+  const migrated = migrateMeterContents(content, '.jsonl', legacyConnectorPoolNames(bullswarmDir));
   if (migrated.content === content) return false;
   atomicWriteFileSync(path, migrated.content);
   archivedLogCache.delete(path);
