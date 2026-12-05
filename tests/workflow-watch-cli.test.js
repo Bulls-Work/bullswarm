@@ -1055,3 +1055,26 @@ test('a planner or scout run again after its limit stop prints no move line', ()
     assert.equal(notable.some((item) => item.type === 'attempt.quota'), true, who);
   }
 });
+
+// The pool cool-off a throttle wrote (design 0.42 section 8): the attempt keeps
+// `coolUntil`, the finished event carries it, and the watch line names it.
+test('a throttled attempt keeps coolUntil through the state validator and normalizeAttempt, and the watch line names it', async () => {
+  const { validateV2DurableState } = await import('../src/workflow/v2-state.js');
+  const { normalizeAttempt } = await import('../src/workflow/attempt-record.js');
+  const coolUntil = '2026-09-24T00:51:05.000Z';
+  const kept = normalizeAttempt({ status: 'failed', startedAt: '2026-09-24T00:50:00.000Z', coolUntil }, { id: 'verify-9', actionId: 'verify', ordinal: 9 });
+  assert.equal(kept.coolUntil, coolUntil);
+  assert.equal('coolUntil' in normalizeAttempt({ status: 'failed', startedAt: 'x' }, { id: 'a', actionId: 'verify', ordinal: 1 }), false);
+  const state = JSON.parse(readFileSync(join(SOURCE, 'state.json'), 'utf8'));
+  state.attempts.push({ ...kept, status: 'failed', failureKind: 'throttle', finishedAt: '2026-09-24T00:50:30.000Z' });
+  assert.equal(validateV2DurableState(structuredClone(state)), true);
+  state.attempts.at(-1).coolUntil = 'not a time';
+  assert.throws(() => validateV2DurableState(structuredClone(state)), /coolUntil/);
+  const [notable] = notableWatchEvents({
+    events: [{ type: 'attempt.finished', payload: { actionId: 'verify', attemptId: 'verify-9', status: 'failed', failureKind: 'throttle', pool: 'pool-a', willRetry: true, quotaNext: 'wait', coolUntil } }],
+    state: { ...state, attempts: state.attempts.slice(0, -1) },
+  }).notable;
+  const at = new Date(coolUntil);
+  const clock = [at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+  assert.equal(renderWatchEvent(notable, { now: at.getTime() - 60_000 }), `⚠ verify throttle on pool-a · pool cooling until ${clock} · retrying`);
+});
