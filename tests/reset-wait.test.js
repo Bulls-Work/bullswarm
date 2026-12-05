@@ -21,7 +21,7 @@ const T0 = Date.parse('2026-12-01T03:00:00Z');
  * 'quota:<minutes>' is a usage limit naming a reset that far ahead, 'ok' a
  * success. Returns what the dispatcher saw, the sleeps and the run's events.
  */
-async function runWith(turns, { resetWaitMaxSec, onSleep = null, realSleepMs = 0 } = {}) {
+async function runWith(turns, { resetWaitMaxSec, onSleep = null, realSleepMs = 0, parentEnv = {} } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'bs-reset-wait-')));
   try {
     const repo = join(root, 'repo');
@@ -32,7 +32,7 @@ async function runWith(turns, { resetWaitMaxSec, onSleep = null, realSleepMs = 0
     const sleeps = [];
     const calls = [];
     const verdict = await runOneStep({
-      bullswarmDir: root, request, pools: [],
+      bullswarmDir: root, request, pools: [], parentEnv,
       dependencies: {
         ...(resetWaitMaxSec != null ? { resetWaitMaxSec } : {}),
         now: () => new Date(clock).toISOString(),
@@ -105,8 +105,9 @@ test('reset wait: the horizon counts every wait of the step, so it never waits p
   assert.equal(calls.length, 2);
 });
 
-test('reset wait: bullswarm run answers at once by default, as before', async () => {
-  const { verdict, calls, sleeps } = await runWith(['quota:30']);
+test('reset wait: bullswarm run answers at once by default, as before, even with BULLSWARM_RESET_WAIT_MAX_SEC set', async () => {
+  // The variable would turn the wait on for a workflow; bullswarm run passes 0.
+  const { verdict, calls, sleeps } = await runWith(['quota:30'], { parentEnv: { BULLSWARM_RESET_WAIT_MAX_SEC: '10800' } });
   assert.equal(verdict.ok, false);
   assert.equal(verdict.failureKind, 'quota');
   assert.equal(calls.length, 1);
@@ -185,4 +186,23 @@ test('reset wait: watch does not say "back to you" on the usage limit a wait fol
   assert.ok(quota, lines.join('\n'));
   assert.doesNotMatch(quota, /back to you/);
   assert.match(quota, /waiting for the reset/);
+});
+
+test('reset wait: the default sleep keeps the kernel process alive (its timer is not unref\'d)', async () => {
+  const { defaultResetSleep } = await import('../src/workflow/v2-runtime.js');
+  let unrefCalled = false;
+  let fire = null;
+  const done = defaultResetSleep(30_000, { setTimeoutFn: (fn, ms) => { assert.equal(ms, 30_000); fire = fn; return { unref: () => { unrefCalled = true; } }; } });
+  assert.equal(unrefCalled, false, 'an unref\'d timer lets node exit mid-wait when nothing else holds the loop');
+  fire();
+  await done;
+});
+
+test('reset wait: watch does not show the attempt after a wait as a move to another pool', async () => {
+  const { notableWatchEvents, renderWatchEvent } = await import('../src/workflow/watch-cli.js');
+  const { events, state } = await runWith(['quota:30', 'ok'], { resetWaitMaxSec: 3 * 3600 });
+  const out = notableWatchEvents({ events, state, nowMs: T0 });
+  const lines = (out.notable ?? out).map((event) => renderWatchEvent(event, T0)).filter(Boolean);
+  assert.ok(lines.some((line) => /waiting for its pool's usage reset/.test(line)), lines.join('\n'));
+  assert.ok(!lines.some((line) => /now on/.test(line)), lines.join('\n'));
 });
