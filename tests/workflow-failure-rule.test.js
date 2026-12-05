@@ -27,7 +27,7 @@ const STOP_KINDS = ['cancelled', 'paused', 'restarted', 'superseded'];
 test('FAILURE_CLASSES is the D1 table, frozen, with each kind in exactly one class', () => {
   assert.deepEqual(FAILURE_CLASSES, {
     process: ['auth', 'provider', 'process', 'interrupted', 'stalled', 'model-not-in-plan'],
-    gate: ['not-produced', 'failed-evidence', 'schema', 'semantic'],
+    gate: ['not-produced', 'failed-evidence', 'schema', 'semantic', 'bad-citation'],
     wait: ['quota', 'throttle'],
     caller: ['ownership', 'ownership-conflict', 'runtime', 'unavailable'],
     stop: ['cancelled', 'paused', 'restarted', 'superseded'],
@@ -67,6 +67,7 @@ test('NEEDS_YOU_LABELS is the §2.5 label table and covers every failure kind', 
     'not-produced': 'deliverable not produced',
     schema: 'report format failed',
     semantic: 'output check failed',
+    'bad-citation': 'answer cites a missing file or line',
     process: 'worker exited with an error',
     provider: 'provider error',
     stalled: 'worker went silent',
