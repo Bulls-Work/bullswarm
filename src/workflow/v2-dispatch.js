@@ -98,12 +98,13 @@ export const MARKED_THROTTLE_MAX_WAIT_MS = 2 * 60_000;
 // over up to this much past its end, not in the same second.
 export const COOL_STEP_JITTER_MS = 15_000;
 
-// A refusal at start (a sign-in failure, or a model the plan does not
-// include, before any work) is picked again at once and never spends the
+// A refusal at start (a sign-in failure, a model the plan does not include,
+// or a reasoning level the CLI refused, before any work) is picked again at
+// once and never spends the
 // step's one retry, at most this many times per step (counted from its
 // stored attempts, so a resume does not reset it).
 export const MAX_REFUSAL_REPICKS = 3;
-const REFUSAL_KINDS = new Set(['auth', 'model-not-in-plan']);
+const REFUSAL_KINDS = new Set(['auth', 'model-not-in-plan', 'reasoning-refused']);
 const REFUSAL_LANES = new Set(['analyze', 'build', 'chore']);
 
 function classifyFailure(verdict, pool = null) {
@@ -119,6 +120,9 @@ function classifyFailure(verdict, pool = null) {
   // The pool's plan does not include the model (a connector's
   // modelPlanSignatures): a fact about that pool and model, not a dead pool.
   if (verdict?.failureKind === 'model-not-in-plan') return 'model-not-in-plan';
+  // The CLI refused the reasoning level it was sent, before any work
+  // (watch.js): corrected at once on the next pick of the step.
+  if (verdict?.failureKind === 'reasoning-refused') return 'reasoning-refused';
   if (verdict?.failureKind === 'stalled' || verdict?.meta?.stalled) return 'stalled';
   // A worker killed by its own --timeout was interrupted on every pool, the
   // help's promise: some CLIs report the kill as a signal, others exit with a
@@ -503,6 +507,12 @@ async function dispatchUncapped({
   // one included (a refresher's cached list may predate the plan record), so
   // a refused model is never picked again on that pool in this step.
   const refusedModels = [];
+  // The reasoning levels a pool+model said it accepts when it refused the
+  // level it was sent during this step (failure kind reasoning-refused),
+  // keyed `${pool}\u0000${model}`; an empty list when it listed none. Every
+  // later pick of this step on that pool+model resolves its level from them.
+  const refusedLevels = new Map();
+  const refusedLevelsKey = (poolName, modelId) => `${poolName}\u0000${modelId ?? ''}`;
   const withRefusedModels = (list) => (refusedModels.length ? list.map((candidate) => {
     const refused = refusedModels.filter((entry) => entry.pool === candidate.name);
     return refused.length ? {
@@ -916,6 +926,7 @@ async function dispatchUncapped({
       runOverride: runReasoning,
       actionOverride: reasoningOverride
         ?? (isReasoningLevel(action.reasoning) ? action.reasoning : null),
+      refusedLevels: refusedLevels.get(refusedLevelsKey(pool.name, model)),
     });
     const startedAt = new Date(now()).toISOString();
     // A gate retry that starts on another pool says so (D5): the move is a
@@ -1212,6 +1223,13 @@ async function dispatchUncapped({
       ?? (files.stdoutFile && existsSync(files.stdoutFile) ? files.stdoutFile : null);
     const lastEvents = lastResponseEvents(streamFile);
     const finishedAt = workerFinishedAt;
+    // A refused reasoning level is a refusal only before any work: once the
+    // worker changed a file or its stream shows a tool call (or the stream
+    // cannot be read), it failed as a process, with the normal retry.
+    if (!verdict.ok && verdict.failureKind === 'reasoning-refused'
+      && !(snapshot.ok && snapshot.changedFiles.length === 0 && streamShowsWork(streamFile, pool.name) === false)) {
+      verdict = { ...verdict, failureKind: 'process' };
+    }
     const kind = failureKindOf(verdict, pool);
     // A provider-measured output cutoff on a file-writing step that produced
     // no file: the turn ended at the provider's output cap, not because the
@@ -1271,6 +1289,12 @@ async function dispatchUncapped({
         refusedModels.push({ pool: pool.name, model: refusedModel });
         allPools = withRefusedModels(allPools);
       }
+    }
+    if (!verdict.ok && kind === 'reasoning-refused') {
+      // The rest of this step sends this pool+model only a level it listed,
+      // or no flag when it listed none (resolveReasoningLevel refusedLevels).
+      refusedLevels.set(refusedLevelsKey(pool.name, model),
+        Array.isArray(verdict.supportedLevels) ? [...verdict.supportedLevels] : []);
     }
     // The pools that can take work now, read live once for what follows this
     // failure.
@@ -1335,10 +1359,11 @@ async function dispatchUncapped({
       const soleCandidate = pickableNow.length === 1 && pickableNow[0].name === pool.name;
       // A refusal at start picks again among the pools free now: for a dead
       // sign-in, outside its credential group; for a model the plan does not
-      // include, the same pool too (with another model of the tier).
+      // include, the same pool too (with another model of the tier); for a
+      // refused reasoning level, the same pool too (with a level it listed).
       const refusalPicks = refusedAtStart
         ? pickableLive().filter((candidate) => (candidate.name === pool.name
-          ? kind === 'model-not-in-plan'
+          ? kind === 'model-not-in-plan' || kind === 'reasoning-refused'
           : !tried.has(candidate.name) && !leftAfterProcessFailure.has(candidate.name)))
         : [];
       if (refusalPicks.length) {
@@ -1524,7 +1549,7 @@ async function dispatchUncapped({
       // The refused try did no work: the next pick gets the same task, no
       // handoff, and the step's retry budget is untouched.
       refusalRepicks += 1;
-      if (kind === 'model-not-in-plan') tried.delete(pool.name);
+      if (kind === 'model-not-in-plan' || kind === 'reasoning-refused') tried.delete(pool.name);
       else leftAfterProcessFailure.add(pool.name);
       fallbackWhy = `picked again: ${pool.name} refused at start (${REFUSAL_TEXT[kind]})`;
       continue;

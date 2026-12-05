@@ -195,7 +195,7 @@ export function declaredEvidence(action) {
 // class; the class is derived, so stored kinds never change and saved runs
 // read the same. `stop` kinds are not failures. Any other kind is `caller`.
 export const FAILURE_CLASSES = Object.freeze({
-  process: Object.freeze(['auth', 'provider', 'process', 'interrupted', 'stalled', 'model-not-in-plan']),
+  process: Object.freeze(['auth', 'provider', 'process', 'interrupted', 'stalled', 'model-not-in-plan', 'reasoning-refused']),
   gate: Object.freeze(['not-produced', 'failed-evidence', 'schema', 'semantic', 'bad-citation']),
   wait: Object.freeze(['quota', 'throttle']),
   caller: Object.freeze(['ownership', 'ownership-conflict', 'runtime', 'unavailable']),
@@ -215,8 +215,9 @@ export function failureClassOf(kind) {
 // starts on another pool when one can take the step. A usage limit is not
 // one: the caller decides where it goes (owner decision, 2026-09-25).
 // A plan that does not include the model is one too: the same pool would run
-// the same model into the same refusal.
-const POOL_CAUSED_KINDS = new Set(['auth', 'provider', 'model-not-in-plan']);
+// the same model into the same refusal. So is a CLI that refused the
+// reasoning level: a fresh dispatch would send it the same level.
+const POOL_CAUSED_KINDS = new Set(['auth', 'provider', 'model-not-in-plan', 'reasoning-refused']);
 
 /** Whether a stored attempt failed because of its pool (see above). */
 export function poolCausedFailure(attempt) {
@@ -260,6 +261,7 @@ export const NEEDS_YOU_LABELS = Object.freeze({
   stalled: 'worker went silent',
   auth: 'sign-in failed',
   'model-not-in-plan': 'model not in plan',
+  'reasoning-refused': 'reasoning level refused',
   interrupted: 'worker was killed',
   throttle: 'rate limited',
   quota: 'out of quota',
@@ -275,9 +277,11 @@ export const NEEDS_YOU_LABELS = Object.freeze({
 export const REFUSAL_TEXT = Object.freeze({
   auth: 'sign-in failed',
   'model-not-in-plan': 'model not in plan',
+  'reasoning-refused': 'reasoning level refused',
 });
-// `refused`: a pick made again after a refusal at start (a sign-in failure or
-// a model the plan does not include, before any work); never counted.
+// `refused`: a pick made again after a refusal at start (a sign-in failure, a
+// model the plan does not include, or a refused reasoning level, before any
+// work); never counted.
 export const RETRY_FACTS = Object.freeze(['other-pool', 'same-pool', 'wait', 'refused']);
 
 /**

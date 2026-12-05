@@ -234,7 +234,11 @@
       "high": "high",
       "medium": "medium",
       "low": "low"
-    }
+    },
+    "$comment-refusalPatterns": "grok 1.0.46 refused `--reasoning-effort max` before any work (24 Nov 2026), as an error event on stdout: `--effort/--reasoning-effort: unknown effort level 'max'; use one of: xhigh, high, medium, low` (tests/watch-structured.test.js). The named groups give the refused level and the levels it listed.",
+    "refusalPatterns": [
+      "unknown effort level '(?<level>[^']*)'; use one of: (?<levels>[a-z, ]+)"
+    ]
   },
   "conversation": {
     "newArgs": [

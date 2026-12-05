@@ -278,6 +278,10 @@
     "skipModels": [
       "^claude-",
       "^gpt-oss-"
+    ],
+    "$comment-refusalPatterns": "agy 1.5.24 refuses a model id that names its effort beside --effort before any work: `--model claude-opus-5-5-high conflicts with --effort=medium` (5 Dec 2026, 2 of 2 attempts). A hit is failure kind reasoning-refused with no listed levels, so the step picks again at once with no --effort.",
+    "refusalPatterns": [
+      "conflicts with --effort"
     ]
   },
   "$comment-modelFamilies": "Owner decision (17-18 Nov 2026): the Gemini line is agy's default. High is Gemini 4 Carbon. Medium is Gemini 4 Hydrogen: cheaper than Argon ($1.50/$7.50 against $2.00/$10.00) and faster, with an Artificial Analysis index of about 51-54 against Argon's about 50 (third-party figures relayed by AGY, not verified here). Argon stays selectable by hand but is never suggested: it costs what Carbon costs and is the older, weaker model. Low is Gemini 3.8 Flash. On agy:claude (owner-approved benchmark decision, 18 Nov 2026, out/evals/2026-11-18-agy/opus46): Opus 4.6 via agy:claude scored t1 14/15, t2 32/32, t3 76/77, t4 141/141 (44 min), missing the rule decided in advance that kept high only on full marks across t2 and t3, and that one benchmark spent 100% of the Claude/GPT group's 5h window and 50% of its week (while four Gemini benchmarks together spent 19% 5h and 5.8% weekly of theirs). So agy:claude has no high pick (high work goes to other pools), medium is Claude Opus (`claude-opus-4-6-thinking`), low is Claude Sonnet (`claude-sonnet-4-6`), and GPT-OSS 120B (`gpt-oss-120b-medium`) has autoRecommend false (unbenchmarked through AGY; selectable with `strategy set-rung`). agy 1.5.22 (3 Dec 2026): the same family rules carry to Claude Opus 5.5 (medium) and Sonnet 5.5 (low), not yet benchmarked through AGY; GPT-OSS is no longer listed. Gemini 4 Neon is new in 1.5.22: listed and selectable with `--model gemini-4-neon` or `strategy set-rung`, but autoRecommend false and no quality rank until a benchmark places it; there is no published price for it in this connector yet.",

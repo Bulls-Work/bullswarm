@@ -259,9 +259,13 @@
       "values": [
         "60a32be19f716a78",
         "916c1f7844d5f37d",
-        "c0ce767d18bc51a5"
+        "c0ce767d18bc51a5",
+        "daa4bc88e191136f"
       ],
       "keys": {
+        "$comment-refusalPatterns": [
+          "c949d7a3aa060dbc"
+        ],
         "defaults": [
           "8ea5f7a60cd7a140",
           "d2d99930e0c108ad"
@@ -272,6 +276,9 @@
         "levels": [
           "b8d4c72395515f90",
           "f5e2f18094507f3d"
+        ],
+        "refusalPatterns": [
+          "886e57063b299353"
         ]
       }
     },
