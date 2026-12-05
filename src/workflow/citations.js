@@ -130,7 +130,7 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
   let dropped = 0;
   const bad = [];
   for (const item of cites.slice(0, CITATIONS_MAX_CHECKED)) {
-    // `./src/a.js` and `src//a.js` match a read `/repo/src/a.js`; a leading `../` stays.
+    // `./src/a.js` matches a read `/repo/src/a.js`; a leading `../` stays.
     const paths = [item.path, item.alt].filter(Boolean).map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
     const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
     const fromReads = paths.flatMap((path) => (isAbsolute(path) ? [] : [
