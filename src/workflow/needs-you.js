@@ -98,7 +98,10 @@ function retriesOf(state, stepId, attempts, payload, flags) {
 function neighbours(state, stepId) {
   const order = (state?.program?.actions ?? []).map((action) => action.id);
   const status = (id) => runtimeOf(state, id)?.status ?? 'pending';
-  const stillRunning = order.filter((id) => id !== stepId && ['running', 'waiting'].includes(status(id)));
+  // A pending step held for its pool's usage reset runs again at the reset:
+  // it is in flight, not idle (v2-runtime.js resetHolds).
+  const held = (id) => status(id) === 'pending' && Boolean(runtimeOf(state, id)?.resetWait?.notBefore);
+  const stillRunning = order.filter((id) => id !== stepId && (['running', 'waiting'].includes(status(id)) || held(id)));
   const reach = new Set([stepId]);
   let grew = true;
   while (grew) {
