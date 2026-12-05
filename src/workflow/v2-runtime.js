@@ -29,7 +29,7 @@ import {
   appliedStepRestart, clearStepRestart, dispatchV2Action, durableAttemptHandoff, markStepRestartApplied,
   readStepRestarts, requeueRestartedStep, workerNeverStarted,
 } from './v2-dispatch.js';
-import { countRefusalRepicks, countRetries, declaredEvidence, poolCausedPools, roleOf } from './step-vocabulary.js';
+import { countRefusalRepicks, countRetries, declaredEvidence, poolCausedPools, refusedReasoningLevels, roleOf } from './step-vocabulary.js';
 import { resolveRouteFilter } from './step-route.js';
 import { rewriteEvidenceCwd } from './evidence-runner.js';
 import { EVIDENCE_RUNNING_NOTE, evidenceRunning } from '../lib/stale.js';
@@ -599,6 +599,8 @@ async function runV2Kernel({
       retriesAlready: countRetries(state, action.id, runtime.supersededAttempts ?? 0),
       // The refusal re-pick bound is the step's too (MAX_REFUSAL_REPICKS).
       refusalsAlready: countRefusalRepicks(state, action.id, runtime.supersededAttempts ?? 0),
+      // And the levels those refusals listed, so a restart keeps the clamp.
+      refusedLevelsAlready: refusedReasoningLevels(state, action.id, runtime.supersededAttempts ?? 0),
       // The step's route (D18): a hard filter on every pool list, in every run
       // where it is present.
       routeFilter: resolveRouteFilter(state, action, pools),

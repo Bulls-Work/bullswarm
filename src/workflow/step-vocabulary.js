@@ -334,3 +334,27 @@ export function countRefusalRepicks(state, stepId, supersededAttempts) {
   }
   return count;
 }
+
+/**
+ * The reasoning levels each pool+model listed when it refused the level it was
+ * sent (failure kind reasoning-refused) in the step's current definition, as
+ * `[{ pool, model, levels }]`, the newest refusal per pool+model winning; an
+ * empty `levels` means it listed none. Read from the stored attempts, so a
+ * kernel restart mid-step does not send a refused level again. Pure.
+ */
+export function refusedReasoningLevels(state, stepId, supersededAttempts) {
+  const superseded = Number.isInteger(supersededAttempts) ? supersededAttempts
+    : (state?.actions ?? []).find((action) => action?.id === stepId)?.supersededAttempts ?? 0;
+  const byKey = new Map();
+  for (const attempt of state?.attempts ?? []) {
+    if (attempt?.actionId !== stepId || !(attempt.ordinal > superseded)) continue;
+    if (attempt.failureKind !== 'reasoning-refused' || typeof attempt.pool !== 'string') continue;
+    const model = attempt.model ?? null;
+    byKey.set(`${attempt.pool}\u0000${model ?? ''}`, {
+      pool: attempt.pool,
+      model,
+      levels: Array.isArray(attempt.supportedLevels) ? [...attempt.supportedLevels] : [],
+    });
+  }
+  return [...byKey.values()];
+}

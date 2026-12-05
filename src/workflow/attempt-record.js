@@ -62,6 +62,9 @@ export function normalizeAttempt(record, { id, actionId, ordinal }) {
     ...(record.handoff !== undefined ? { handoff: clone(record.handoff) } : {}),
     // D3: the attempt the dispatcher started because of an earlier one, and how.
     ...(record.retryOf !== undefined ? { retryOf: clone(record.retryOf) } : {}),
+    // The levels a reasoning-refused attempt's CLI listed ([] for none), read
+    // back on restart (step-vocabulary.js refusedReasoningLevels).
+    ...(Array.isArray(record.supportedLevels) ? { supportedLevels: [...record.supportedLevels] } : {}),
     // The end of the pool cool-off a throttle wrote or extended (ISO time).
     ...(typeof record.coolUntil === 'string' ? { coolUntil: record.coolUntil } : {}),
     // 0.42: the citations checked in this attempt's answer (citations.js).

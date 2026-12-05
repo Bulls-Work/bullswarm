@@ -329,6 +329,9 @@ async function dispatchUncapped({
   // Refusal re-picks (`retryOf.how` refused) the step already made, so a
   // resume never resets the bound.
   refusalsAlready = 0,
+  // The levels earlier refusals of this step listed, per pool+model
+  // (step-vocabulary.js refusedReasoningLevels), so a resume keeps the clamp.
+  refusedLevelsAlready = [],
   // step-route.js resolveRouteFilter: a hard filter on every pool list (D18).
   routeFilter = null,
   // Who pinned `strictPool` (D30): null reads `--worker-pool`.
@@ -513,6 +516,10 @@ async function dispatchUncapped({
   // later pick of this step on that pool+model resolves its level from them.
   const refusedLevels = new Map();
   const refusedLevelsKey = (poolName, modelId) => `${poolName}\u0000${modelId ?? ''}`;
+  for (const entry of Array.isArray(refusedLevelsAlready) ? refusedLevelsAlready : []) {
+    if (typeof entry?.pool !== 'string') continue;
+    refusedLevels.set(refusedLevelsKey(entry.pool, entry.model ?? null), Array.isArray(entry.levels) ? [...entry.levels] : []);
+  }
   const withRefusedModels = (list) => (refusedModels.length ? list.map((candidate) => {
     const refused = refusedModels.filter((entry) => entry.pool === candidate.name);
     return refused.length ? {
@@ -1307,8 +1314,10 @@ async function dispatchUncapped({
     if (!verdict.ok && kind === 'reasoning-refused') {
       // The rest of this step sends this pool+model only a level it listed,
       // or no flag when it listed none (resolveReasoningLevel refusedLevels).
-      refusedLevels.set(refusedLevelsKey(pool.name, model),
-        Array.isArray(verdict.supportedLevels) ? [...verdict.supportedLevels] : []);
+      const listed = Array.isArray(verdict.supportedLevels) ? [...verdict.supportedLevels] : [];
+      refusedLevels.set(refusedLevelsKey(pool.name, model), listed);
+      // Kept on the attempt, so a kernel restart rebuilds the clamp from it.
+      record.supportedLevels = [...listed];
     }
     // The pools that can take work now, read live once for what follows this
     // failure.
