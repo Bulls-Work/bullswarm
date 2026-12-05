@@ -757,13 +757,15 @@ export async function runStepEvidence(items, {
     if (run.notes) entry.notes = run.notes;
     let why = run.why;
     const facts = [];
+    let rerunPassNote = null;
     if (firstRun) {
       entry.rerunAfterTimeout = true;
       entry.firstDurationMs = firstRun.durationMs;
       if (run.status === 'passed') {
         // A command item carries no notes (schema-only, step-vocabulary.js):
-        // rerunAfterTimeout says it, and the note goes to the rerun's log.
-        facts.push(`passed on a rerun after the first run timed out after ${firstRun.deadlineSec ?? evidenceItemTimeoutSec(item)}s`);
+        // rerunAfterTimeout says it, and the note goes to the rerun's log
+        // once the entry's own verdict (scope check below) is still passed.
+        rerunPassNote = `passed on a rerun after the first run timed out after ${firstRun.deadlineSec ?? evidenceItemTimeoutSec(item)}s`;
       } else if (run.timedOut) {
         why = `${firstRun.why}, and again on a rerun`;
       } else if (run.status === 'failed') {
@@ -804,6 +806,7 @@ export async function runStepEvidence(items, {
     entry.tail = run.tail;
     if (run.log) entry.log = run.log;
     entry.why = entry.status === 'passed' ? null : cutChars(why, ITEM_WHY_CHARS);
+    if (rerunPassNote && entry.status === 'passed') facts.unshift(rerunPassNote);
     if (run.stopped) { entry.status = 'not-run'; entry.exit = null; entry.why = 'stopped'; }
     if (facts.length && run.log) {
       try { appendFileSync(run.log, `${facts.join('\n')}\n`); } catch { /* the log is best effort */ }
