@@ -134,6 +134,10 @@ const ATTEMPT_FIELDS = new Set([
   // The end of the pool cool-off a throttle wrote or extended (ISO time).
   // Absent on every attempt that was not throttled.
   'coolUntil',
+  // The levels the CLI listed when it refused the reasoning level it was sent
+  // (failure kind reasoning-refused); [] when it listed none. Read back on a
+  // restart (step-vocabulary.js refusedReasoningLevels). Absent otherwise.
+  'supportedLevels',
   // 0.42: the file:line citations in a checked answer (citations.js)
   // {checked, total, resolved, bad, why?}. Absent when the step declares no
   // answer, its answer failed its schema, or it opted out (citations: false).
@@ -1228,6 +1232,8 @@ function validateAttempts(attempts, program) {
     if (attempt.coolUntil !== undefined) {
       if (typeof attempt.coolUntil !== 'string' || Number.isNaN(Date.parse(attempt.coolUntil))) fail(`state.attempts[${index}].coolUntil must be an ISO-compatible timestamp`);
     }
+    if (attempt.supportedLevels !== undefined && (!Array.isArray(attempt.supportedLevels)
+      || attempt.supportedLevels.some((level) => typeof level !== 'string' || !level))) fail(`state.attempts[${index}].supportedLevels must list non-empty strings`);
     if (attempt.answer !== undefined) validateAttemptAnswer(attempt.answer, `state.attempts[${index}].answer`);
   }
   // A retry follows an earlier attempt of the same step.
