@@ -117,3 +117,31 @@ test('a rerun entry, passed or failed, is a valid stored evidence result', async
   assert.ok(issues.some((issue) => issue.includes('rerunAfterTimeout must be true')), issues.join('; '));
   assert.ok(issues.some((issue) => issue.includes('firstDurationMs must be a non-negative number')), issues.join('; '));
 });
+
+// Review yrt5g2: the rerun's own verdict decides the log note; a rerun that
+// exits 0 but changes the deliverable is failed, and its log never says passed.
+test('a rerun that changes the deliverable is failed and its log does not say passed', async (t) => {
+  const { dir, outFile, logFileFor } = setup(t);
+  const { spawn } = fakeSpawn(['timeout', 0]);
+  let reads = 0;
+  // The tree is unchanged through the first run, then the rerun changes made.txt.
+  const scope = {
+    mode: 'other', git: false, comparesHead: true,
+    hash: () => new Map([['made.txt', (reads += 1) <= 2 ? '1' : '2']]),
+    head: () => null, observedHead: () => null, untracked: () => null,
+  };
+  const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn, scope });
+  const [entry] = run.results;
+  assert.equal(entry.rerunAfterTimeout, true);
+  assert.equal(entry.status, 'failed');
+  assert.match(entry.why, /changed the deliverable: made\.txt/);
+  assert.doesNotMatch(readFileSync(entry.log, 'utf8'), /passed on a rerun/);
+});
+
+test('a rerun that exits non-zero says both runs', async (t) => {
+  const { dir, outFile, logFileFor } = setup(t);
+  const { spawn } = fakeSpawn(['timeout', 3]);
+  const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn });
+  assert.equal(run.results[0].status, 'failed');
+  assert.equal(run.results[0].why, 'timed out after 1s, then exit 3 on a rerun');
+});
