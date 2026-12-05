@@ -87,3 +87,32 @@ test('dry-run: every capable pool closed by a cap of 0 fails the preview with th
   assert.equal(preview.failureKind, 'unavailable');
   assert.equal(preview.why, 'no pool can take this step: pool-a, pool-b closed (pool cap 0) (bullswarm caps show)');
 }));
+
+test('dry-run: with the only open pool draining and the rest closed by a cap of 0, the preview says what dispatch says', () => withHome(async (home) => {
+  // Dispatch keeps a draining pool out before its closed check, so the
+  // closed pools are why the step stops (5vs4bs on #137).
+  const now = Date.parse('2026-11-28T22:04:21Z');
+  const draining = { pacingWindow: 'weekly', paceResetsAt: new Date(now + 3600e3).toISOString(), pace: 10, usedPct: 96, elapsedPct: 50, spend: { pacing: { ratePerMinute: 0.001 } } };
+  writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 0 } }));
+  const pools = [connector('pool-a'), connector('pool-b', draining)];
+  const preview = await previewStepPick({ action: step, pools, bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home, now });
+  const work = join(home, 'work');
+  mkdirSync(work, { recursive: true });
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const dispatched = await dispatchV2Action({
+    action: step, taskText: 'do the step', targetDir: work,
+    paths: (n) => ({ taskFile: join(home, `task-${n}.md`), outFile: join(home, `out-${n}.md`) }),
+    pools, bullswarmDir: home, maxMechanicalRetries: 1,
+    dependencies: {
+      watchOnce: async () => { throw new Error('no attempt expected'); },
+      loadState: () => structuredClone(core),
+      saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+      now: (() => { let value = now; return () => (value += 1000); })(),
+      uuid: () => 'session-fixed',
+    },
+  });
+  assert.equal(dispatched.why, 'no pool can take this step: pool-a closed (pool cap 0) (bullswarm caps show)');
+  assert.equal(preview.ok, false);
+  assert.equal(preview.failureKind, dispatched.failureKind);
+  assert.equal(preview.why, dispatched.why);
+}));
