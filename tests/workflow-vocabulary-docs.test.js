@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACTION_KINDS, KIND_DEFAULTS, validateActionProgram } from '../src/workflow/action-validator.js';
+import { ACTION_KINDS, DEFAULT_EFFORT_BY_LANE, KIND_DEFAULTS, validateActionProgram } from '../src/workflow/action-validator.js';
 import { EVIDENCE_ENV_KEYS, EVIDENCE_MAX_TIMEOUT_SEC, runStepEvidence } from '../src/workflow/evidence-runner.js';
 import { SCHEMA_ASSERTED_KEYWORDS, SCHEMA_IGNORED_KEYWORDS } from '../src/workflow/schema-check.js';
 import { FAILURE_CLASSES, KIND_ROLES, ROLES, ROLE_DEFAULT_DELIVERABLE, STEP_EVIDENCE_TYPES, evidenceResultsIssues, poolCausedFailure, roleRouting } from '../src/workflow/step-vocabulary.js';
@@ -563,6 +563,14 @@ test('the e2e gate advice names the 600-second cap', () => {
   assert.equal(EVIDENCE_MAX_TIMEOUT_SEC, 600);
   assert.throws(() => validate([{ ...step, id: 'gate', role: 'check', affects: [], evidence: [{ type: 'command', cmd: 'npm run e2e', timeoutSec: 601 }] }]), /timeoutSec must be an integer from 1 to 600/);
   for (const path of [...PROGRAM_REFERENCES, 'skill/references/program.md']) assert.ok(evidenceSection(path).includes('A suite that runs longer than 600 seconds cannot be one item'), path);
+});
+
+test("program.md's Reviewer effort bullet names the analyze lane's real default effort", () => {
+  const bullet = read('skill/references/program.md').match(/^- \*\*Reviewer effort\*\*:[\s\S]*?(?=^- \*\*|\n\n)/m)?.[0];
+  assert.ok(bullet, 'the "**Reviewer effort**" bullet is in program.md');
+  const claimed = bullet.replace(/\s+/g, ' ').match(/default `effort` \(`(\w+)`\s+for the analyze lane\)/)?.[1];
+  assert.equal(claimed, 'medium');
+  assert.equal(DEFAULT_EFFORT_BY_LANE.analyze, claimed, 'the doc default is the analyze lane default in the validator');
 });
 
 test('every JSON example with evidence in the docs validates on a program step', () => {
