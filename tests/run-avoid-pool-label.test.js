@@ -36,8 +36,8 @@ function fixture(t, labels) {
   return { home, repo };
 }
 
-async function realRun(t, args, json) {
-  const f = fixture(t, { 'claude-code:wati': 'claude-code:w' });
+async function realRun(t, args, json, labels = { 'claude-code:wati': 'claude-code:w' }) {
+  const f = fixture(t, labels);
   const saved = { home: process.env.BULLSWARM_HOME, depth: process.env.BULLSWARM_DEPTH, log: console.log, error: console.error };
   const stdout = [];
   const stderr = [];
@@ -78,6 +78,14 @@ for (const json of [false, true]) {
     assert.deepEqual(r.calls[0].request.route.pools.avoid, ['claude-code:wati', 'no-such']);
     assert.deepEqual(r.stderr.filter((line) => /^(note|warning):/.test(line)),
       ['warning: --avoid-pool no-such matches no pool (bullswarm pools lists them)']);
+    assert.deepEqual(r.stdout.filter((line) => /^(note|warning):/.test(line)), []);
+  });
+
+  test(`run --avoid-pool <label> of a pool that is no longer configured notes it once, with no unknown-pool warning (${mode})`, async (t) => {
+    const r = await realRun(t, ['--avoid-pool', 'gone-label'], json, { 'claude-code:gone': 'gone-label' });
+    assert.deepEqual(r.calls[0].request.route.pools.avoid, ['claude-code:gone']);
+    assert.deepEqual(r.stderr.filter((line) => /^(note|warning):/.test(line)),
+      ['note: --avoid-pool label "gone-label" is pool claude-code:gone, which is not configured']);
     assert.deepEqual(r.stdout.filter((line) => /^(note|warning):/.test(line)), []);
   });
 }
