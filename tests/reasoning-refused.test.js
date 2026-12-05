@@ -21,6 +21,7 @@ import { normalizeAttempt } from '../src/workflow/attempt-record.js';
 import {
   countRefusalRepicks, countRetries, failureClassOf, NEEDS_YOU_LABELS, REFUSAL_TEXT,
 } from '../src/workflow/step-vocabulary.js';
+import * as stepVocabulary from '../src/workflow/step-vocabulary.js';
 import { V2_RETRYABLE_FAILURE_KINDS } from '../src/workflow/v2-outcome.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -149,7 +150,7 @@ const crashed = { ok: false, failureKind: 'process', why: 'process exited 1', me
 // `watches`: each attempt's verdict, or a function of { repo, files } that may
 // write a tool call or a file first. Every attempt's argv is built from the
 // level the dispatcher resolved, as watch.js builds it.
-async function dispatch({ pools, watches, refusalsAlready = 0 }) {
+async function dispatch({ pools, watches, refusalsAlready = 0, refusedLevelsAlready = undefined }) {
   const dir = mkdtempSync(join(tmpdir(), 'bs-reasoning-refused-dispatch-'));
   const repo = gitWorkspace(dir);
   const home = join(dir, 'home');
@@ -161,7 +162,7 @@ async function dispatch({ pools, watches, refusalsAlready = 0 }) {
     const result = await dispatchV2Action({
       action, taskText: 'do the step', targetDir: repo,
       paths: (ordinal) => ({ taskFile: join(home, `task-${ordinal}.md`), outFile: join(home, `out-${ordinal}.md`) }),
-      pools, bullswarmDir: home, maxMechanicalRetries: 1, refusalsAlready,
+      pools, bullswarmDir: home, maxMechanicalRetries: 1, refusalsAlready, refusedLevelsAlready,
       dependencies: {
         watchOnce: async (connector, _task, _dir, files, opts) => {
           argvs.push(argvWithModel(connector, files, opts.model, null, opts.reasoning));
@@ -273,4 +274,52 @@ test('review #155: a worker that quotes the refusal wording in its own reply is 
   // command-code's own wording quoted on stdout is a reply too; its real refusal is on stderr.
   const quoted = await watchFake(commandCode, { stdout: `notes: ${REFUSAL}`, exitCode: 1 }, { model: DEEPSEEK, reasoning: sentMedium });
   assert.notEqual(quoted.failureKind, 'reasoning-refused', quoted.why);
+});
+
+// Follow-up 2 (review qr3bes on #155): the levels a refusal listed are kept on
+// the attempt, so a kernel restart mid-step rebuilds them from the stored
+// attempts, as it rebuilds the re-pick count, and the resumed step sends a
+// listed level at once instead of the refused one.
+test('restart: a resumed step sends a level the stored refusal listed, not the refused one again', async () => {
+  const first = await dispatch({
+    pools: [pool(commandCode, DEEPSEEK)],
+    watches: [refused(['low', 'high', 'max']), good],
+  });
+  const state = stateOf(first.result);
+  assert.deepEqual(state.attempts[0].supportedLevels, ['low', 'high', 'max']);
+  const already = stepVocabulary.refusedReasoningLevels(state, 'work');
+  assert.deepEqual(already, [{ pool: 'command-code', model: DEEPSEEK, levels: ['low', 'high', 'max'] }]);
+  const resumed = await dispatch({
+    pools: [pool(commandCode, DEEPSEEK)],
+    watches: [good],
+    refusalsAlready: countRefusalRepicks(state, 'work'),
+    refusedLevelsAlready: already,
+  });
+  assert.equal(resumed.result.ok, true);
+  assert.equal(effortOf(resumed.argvs[0]), 'low', resumed.argvs[0].join(' '));
+});
+
+test('restart: a stored refusal that listed no level resumes with no --effort flag', async () => {
+  const first = await dispatch({ pools: [pool(agy, 'gemini-3-pro')], watches: [refused(null, 'high'), good] });
+  const state = stateOf(first.result);
+  const already = stepVocabulary.refusedReasoningLevels(state, 'work');
+  assert.deepEqual(already, [{ pool: 'agy', model: 'gemini-3-pro', levels: [] }]);
+  const resumed = await dispatch({ pools: [pool(agy, 'gemini-3-pro')], watches: [good], refusedLevelsAlready: already });
+  assert.equal(resumed.argvs[0].includes('--effort'), false, resumed.argvs[0].join(' '));
+  assert.equal(resumed.result.attempts[0].reasoning.source, 'refused');
+});
+
+test('restart: refusals of a superseded attempt, another step, or another kind are not read back', () => {
+  const state = {
+    actions: [{ id: 'work', supersededAttempts: 1 }],
+    attempts: [
+      { actionId: 'work', ordinal: 1, pool: 'command-code', model: DEEPSEEK, failureKind: 'reasoning-refused', supportedLevels: ['max'] },
+      { actionId: 'other', ordinal: 1, pool: 'command-code', model: DEEPSEEK, failureKind: 'reasoning-refused', supportedLevels: ['high'] },
+      { actionId: 'work', ordinal: 2, pool: 'command-code', model: DEEPSEEK, failureKind: 'process', supportedLevels: ['low'] },
+      { actionId: 'work', ordinal: 3, pool: 'command-code', model: DEEPSEEK, failureKind: 'reasoning-refused', supportedLevels: ['low', 'high'] },
+      { actionId: 'work', ordinal: 4, pool: 'command-code', model: DEEPSEEK, failureKind: 'reasoning-refused', supportedLevels: ['high'] },
+    ],
+  };
+  assert.deepEqual(stepVocabulary.refusedReasoningLevels(state, 'work'),
+    [{ pool: 'command-code', model: DEEPSEEK, levels: ['high'] }]);
 });
