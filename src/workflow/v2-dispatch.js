@@ -1214,8 +1214,9 @@ async function dispatchUncapped({
     // long to sit out is never slept: the caller is told when to try again. A
     // transient one backs off on the same pool, never counted, only while that
     // pool can still take the work; otherwise the caller, with that pool's
-    // reason. A usage limit is never retried, moved or waited out: the caller
-    // decides (owner decision, 2026-09-25). An act step whose worker started
+    // reason. A usage limit is never retried or moved here: the caller decides
+    // (owner decision, 2026-09-25); the runtime may wait out a reset named within
+    // its horizon (v2-runtime.js resetWaitTarget). An act step whose worker started
     // is not backed off either (D32).
     let limitsBackoffNow = false;
     if (!verdict.ok && kind !== 'cancelled') {

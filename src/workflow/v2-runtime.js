@@ -133,7 +133,7 @@ async function runV2Kernel({
   // `bullswarm run` passes 0, its caller is waiting on it). Default 3 h: 37
   // of 70 named resets in the two weeks to 5 Dec were within it.
   const resetWaitMaxMs = resetWaitLimitMs(dependencies.resetWaitMaxSec, parentEnv?.BULLSWARM_RESET_WAIT_MAX_SEC, { underTest: Boolean(process.env.NODE_TEST_CONTEXT) });
-  const resetSleep = dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); }));
+  const resetSleep = dependencies.sleep ?? defaultResetSleep;
   const resetWaited = new Map();
   const reconcileCurrentRun = dependencies.reconcileCurrentRun ?? reconcileRunState;
   // The soft time box reads this home's recorded attempts; tests pin both the
@@ -1382,6 +1382,15 @@ const RESET_WAIT_POLL_MS = 30_000;
 const RESET_WAIT_MARGIN_MS = 60_000;
 const RESET_WAIT_DEFAULT_SEC = 3 * 3600;
 const RESET_WAIT_MAX_TIMES = 3;
+
+/**
+ * One slice of a reset wait. The timer stays ref'd: the kernel's own timers
+ * (heartbeat, stale tick) are unref'd, so with this one unref'd too node could
+ * leave the event loop mid-wait and exit, a running run with a dead kernel.
+ */
+export function defaultResetSleep(ms, { setTimeoutFn = setTimeout } = {}) {
+  return new Promise((resolve) => { setTimeoutFn(resolve, ms); });
+}
 
 /**
  * The reset-wait horizon in ms from a dependency or the env value; 0 is off.

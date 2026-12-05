@@ -69,9 +69,12 @@ export async function wfCapabilities(opts, { ensureHome } = {}) {
           programRequired: true,
           livePlanRevisions: true,
           pauseAndResume: true,
-          // A run never waits for its caller, a pool, or a silent worker: it
-          // finishes and its result hands back what is left.
+          // A run never waits for its caller or a silent worker: it finishes
+          // and its result hands back what is left. The one wait for a pool:
+          // a workflow step whose pool named a reset within 3 hours
+          // (waitsForNamedReset; never bullswarm run).
           runsNeverWait: true,
+          waitsForNamedReset: true,
           resultHandback: true,
           resumeRetriesFinishedRuns: true,
           workerSilenceTimeoutSec: workerSilenceTimeoutSec(),

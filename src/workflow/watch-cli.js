@@ -919,6 +919,8 @@ export function notableWatchEvents({
         // step waits for the reset instead.
         const quota = notable.findLast((entry) => entry.type === 'attempt.quota' && entry.actionId === (payload.actionId ?? null));
         if (quota) quota.resetWait = true;
+        // The attempt after the wait reruns the step; it did not move.
+        moving.delete(payload.actionId);
         notable.push({ type: 'action.reset_wait', actionId: payload.actionId ?? null, until: payload.until ?? null });
         break;
       }
