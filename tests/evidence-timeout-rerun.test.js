@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runStepEvidence } from '../src/workflow/evidence-runner.js';
+import { evidenceResultsIssues } from '../src/workflow/step-vocabulary.js';
 
 // A machine's test-slot wrapper would stretch the deadline; these tests want none.
 delete process.env.BULLSWARM_EVIDENCE_WRAP;
@@ -52,7 +53,9 @@ test('a check that times out and then passes on a rerun is passed, marked rerunA
   assert.equal(entry.rerunAfterTimeout, true);
   assert.equal(typeof entry.firstDurationMs, 'number');
   assert.equal(typeof entry.durationMs, 'number');
-  assert.match(entry.notes.join('\n'), /passed on a rerun after the first run timed out after 1s/);
+  // A command item carries no notes (schema-only); the note goes to the rerun's log.
+  assert.equal(entry.notes, undefined);
+  assert.match(readFileSync(entry.log, 'utf8'), /passed on a rerun after the first run timed out after 1s/);
   assert.equal(run.failed, false);
   assert.ok(events.filter((e) => e.stage === 'started').length >= 2, 'the rerun shows as started again');
 });
@@ -96,4 +99,21 @@ test('the rerun writes its own log file and the first log stays', async (t) => {
   assert.ok(existsSync(first), 'first log kept');
   assert.ok(existsSync(rerun), 'rerun log written');
   assert.equal(run.results[0].log, rerun);
+});
+
+// Review kdqi8s: every entry the rerun builds must be one the stored state and
+// the result envelope accept (evidenceResultsIssues is their shared validator).
+test('a rerun entry, passed or failed, is a valid stored evidence result', async (t) => {
+  for (const script of [['timeout', 0], ['timeout', 'timeout'], ['timeout', 3]]) {
+    const { dir, outFile, logFileFor } = setup(t);
+    const { spawn } = fakeSpawn(script);
+    const run = await runStepEvidence([item], { cwd: dir, outFile, logFileFor, spawn });
+    assert.equal(run.results[0].rerunAfterTimeout, true, script.join(','));
+    assert.deepEqual(evidenceResultsIssues(run.results, 'evidenceResults'), [], script.join(','));
+  }
+  // The new fields are typed, not free-form.
+  const bad = [{ type: 'command', cmd: 'x', status: 'passed', rerunAfterTimeout: 'yes', firstDurationMs: -1 }];
+  const issues = evidenceResultsIssues(bad, 'evidenceResults');
+  assert.ok(issues.some((issue) => issue.includes('rerunAfterTimeout must be true')), issues.join('; '));
+  assert.ok(issues.some((issue) => issue.includes('firstDurationMs must be a non-negative number')), issues.join('; '));
 });
