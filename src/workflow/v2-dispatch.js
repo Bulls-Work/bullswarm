@@ -947,7 +947,9 @@ async function dispatchUncapped({
       runOverride: runReasoning,
       actionOverride: reasoningOverride
         ?? (isReasoningLevel(action.reasoning) ? action.reasoning : null),
-      refusedLevels: refusedLevels.get(refusedLevelsKey(pool.name, model)),
+      // Keyed on the model the attempt records (the connector default when
+      // none was picked), the one a restart reads back.
+      refusedLevels: refusedLevels.get(refusedLevelsKey(pool.name, model ?? connector.model ?? null)),
     });
     const startedAt = new Date(now()).toISOString();
     // A gate retry that starts on another pool says so (D5): the move is a
@@ -1315,7 +1317,7 @@ async function dispatchUncapped({
       // The rest of this step sends this pool+model only a level it listed,
       // or no flag when it listed none (resolveReasoningLevel refusedLevels).
       const listed = Array.isArray(verdict.supportedLevels) ? [...verdict.supportedLevels] : [];
-      refusedLevels.set(refusedLevelsKey(pool.name, model), listed);
+      refusedLevels.set(refusedLevelsKey(pool.name, record.model), listed);
       // Kept on the attempt, so a kernel restart rebuilds the clamp from it.
       record.supportedLevels = [...listed];
     }
