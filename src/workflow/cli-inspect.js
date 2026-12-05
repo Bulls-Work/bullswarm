@@ -162,7 +162,7 @@ export async function wfWatch(opts, { ensureHome } = {}) {
 
 // A V2 run keeps its graph in state.program.actions and its per-action
 // bookkeeping in state.actions.
-function v2ActionJson(resolved, state, actionId) {
+export function v2ActionJson(resolved, state, actionId) {
   const action = state.program?.actions?.find((entry) => entry.id === actionId);
   if (!action) throw new Error(`run "${resolved.shortId ?? resolved.runId}" has no action "${actionId}"`);
   const actionState = state.actions?.find((entry) => entry.id === actionId) ?? null;

@@ -323,7 +323,7 @@ function legacyRunName(r) {
 // One line per program action showing the routing acceptance resolved, with
 // `kind` next to lane/effort whenever the author supplied one. Programs
 // written before kinds existed print exactly what they printed before.
-function printV2ProgramRouting(state) {
+export function printV2ProgramRouting(state) {
   const actions = Array.isArray(state?.program?.actions) ? state.program.actions : [];
   if (!actions.length) return;
   const runtimes = new Map((state.actions ?? []).map((entry) => [entry.id, entry]));
