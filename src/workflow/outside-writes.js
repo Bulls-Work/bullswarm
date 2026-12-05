@@ -26,7 +26,8 @@ const real = (path) => { try { return realpathSync(path); } catch { return resol
 const inside = (path, dir) => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
 const statOf = (path) => { try { return statSync(path); } catch { return null; } };
 
-function toolCalls(streamFile) {
+/** The worker's tool calls from its stream: `[{ tool, args }]`; `[]` when unreadable. */
+export function toolCalls(streamFile) {
   let text = '';
   try { text = readFileSync(streamFile, 'utf8'); } catch { return []; }
   const calls = [];
@@ -68,6 +69,24 @@ export function namedPaths(calls, baseDir = null) {
     }
   }
   return { files: [...files], dirs: [...dirs], commands };
+}
+
+// Paths of files the worker read or wrote through a file tool (any call whose
+// arguments name `file_path`, `filePath`, `notebook_path` or `path`), absolute,
+// in first-seen order. Shell commands are not read: a path in a command is not
+// a file the worker read. Citations checked (citations.js) matches against them.
+const PATH_KEYS = ['file_path', 'filePath', 'notebook_path', 'path'];
+export function readPaths(calls, baseDir = null) {
+  const seen = new Set();
+  for (const { args } of calls ?? []) {
+    for (const key of PATH_KEYS) {
+      const value = args?.[key];
+      if (typeof value !== 'string' || !value) continue;
+      if (isAbsolute(value) || value.startsWith('~/')) seen.add(expand(value));
+      else if (baseDir) seen.add(resolve(baseDir, value));
+    }
+  }
+  return [...seen];
 }
 
 function scanChanged(dir, [sinceMs, untilMs], mentioned, out, budget, depth = 0) {
