@@ -474,7 +474,7 @@ test('F2: with no pool cap, a router that refuses every pool still fails at once
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('F2: a capped pool that frees after the router refused every other pool is refused too, and the step fails instead of waiting forever', async () => {
+test('F2: a capped pool the router refuses even once its slot frees fails the step at once instead of waiting', async () => {
   const root = home('bs-caps-f2-exit-');
   try {
     writeCaps(root, caps({}, { 'luna-1': 1 }));
