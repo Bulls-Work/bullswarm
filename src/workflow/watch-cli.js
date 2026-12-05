@@ -614,7 +614,7 @@ export function notableWatchEvents({
     const record = (state.attempts ?? []).find((attempt) => attempt.id === payload.attemptId)
       ?? (payload.attemptId == null && marked() ? orchestrationAttempt(state, actionId, payload.ordinal) : null);
     const rememberHandoff = () => {
-      if (payload.willRetry !== true || failureKind === 'schema') return;
+      if (payload.willRetry !== true || failureKind === 'schema' || failureKind === 'bad-citation') return;
       handoffs.set(actionId, {
         pool: record?.pool ?? payload.pool ?? null,
         files: payload.changedFileCount ?? record?.changedFileCount ?? 0,

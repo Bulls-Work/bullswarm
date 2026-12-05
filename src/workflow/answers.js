@@ -22,6 +22,8 @@
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { checkSchemaFiles, unwrapOneFence } from './schema-check.js';
+import { checkCitations, citationFailureWhy } from './citations.js';
+import { toolCalls } from './outside-writes.js';
 
 const NOT_REWRITTEN = 'answer file not rewritten by this run';
 const ERRORS_KEPT = 100;
@@ -111,6 +113,9 @@ export function checkAnswer({ answerFile, schemaFile, mtimeBefore = null }) {
 // attempt's own answer paragraph (with its new file) follows it.
 function answerCorrectionTask(verdict, { originalTask }) {
   const errors = verdict?.structured?.errors?.length ? verdict.structured.errors : [verdict?.why ?? 'the answer did not match its schema'];
+  if (verdict?.failureKind === 'bad-citation') {
+    return `${originalTask}\n\nYour answer cites files or lines that are not there:\n${errors.slice(1).map((error) => `- ${error}`).join('\n')}\nCheck each file:line you cite against the file, fix or drop the bad ones, and write the corrected answer to the new answer file named below; keep the rest of your work.`;
+  }
   return `${originalTask}\n\nYour answer file failed its schema check:\n${errors.map((error) => `- ${error}`).join('\n')}\nWrite a corrected answer to the new answer file named below; keep the rest of your work.`;
 }
 
@@ -126,17 +131,27 @@ acceptAll.checksNoAnswer = true;
  * `answerBrief({ files })` names this attempt's answer file (and writes the
  * schema beside it) and returns the task paragraph; `briefBytes()` is what
  * that paragraph added to the task, for the byte ledger.
+ *
+ * 0.42: an answer that passes its schema gets its file:line citations checked
+ * (citations.js) against the step's cwd (`answerBrief`'s `targetDir`), `dirs`
+ * (add-dirs), and the files the worker read in its stream. The record goes on
+ * the attempt as `citations`; a cite that does not resolve fails the attempt
+ * as `bad-citation`. `action.citations === false` or `citations: false` here
+ * turns the check off.
  */
-export function stepAnswerHooks(action, { attempt = () => null } = {}) {
+export function stepAnswerHooks(action, { attempt = () => null, dirs = [], citations = true } = {}) {
   if (action?.answer === undefined) return { outputValidator: acceptAll, correctionTask: null, answerBrief: null, briefBytes: () => 0 };
   const schemaText = JSON.stringify(action.answer, null, 2);
   let current = null;
   let bytes = 0;
-  const answerBrief = ({ files }) => {
+  const checksCitations = citations !== false && action.citations !== false;
+  let where = null;
+  const answerBrief = ({ files, targetDir = null }) => {
     const answerFile = answerFileFor(files.outFile);
     const schemaFile = answerSchemaFileFor(files.outFile);
     writeFileSync(schemaFile, `${schemaText}\n`);
     current = { answerFile, schemaFile, mtimeBefore: answerFileMtime(answerFile) };
+    where = { streamFile: files.streamFile ?? null, targetDir };
     const text = answerInstruction(schemaText, answerFile);
     bytes = Buffer.byteLength(`\n\n${text}`, 'utf8');
     return text;
@@ -152,6 +167,20 @@ export function stepAnswerHooks(action, { attempt = () => null } = {}) {
     };
     const target = attempt();
     if (target) target.answer = record;
+    if (record.ok && checksCitations) {
+      const cwd = where?.targetDir ?? null;
+      const cited = checkCitations({
+        value: checked.answer,
+        dirs: [...new Set([cwd, ...dirs].filter(Boolean))],
+        calls: where?.streamFile ? toolCalls(where.streamFile) : [],
+        baseDir: cwd,
+      });
+      if (target) target.citations = cited;
+      if (cited.bad.length) {
+        const why = citationFailureWhy(cited);
+        return { ok: false, errors: [why, ...cited.bad.map((item) => `${item.cite}: ${item.why}`)], failureKind: 'bad-citation', why };
+      }
+    }
     return { ok: record.ok, errors: record.errors, ...(record.ok ? { value: checked.answer } : {}) };
   };
   // The validator reads the answer file, not the reply, so a provider stream

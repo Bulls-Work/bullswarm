@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { ACTION_PROGRAM_SCHEMA_VERSION, PROGRAM_ADVISORY_CODES, validateActionProgram } from './action-validator.js';
 import { DELIVERABLE_TYPES, RETRY_FACTS, evidenceResultsIssues } from './step-vocabulary.js';
+import { citationsRecordIssue } from './citations.js';
 import { createLedger, deserializeLedger, serializeLedger } from './ledger.js';
 import { isLiveProgram, isProgramWorkflow, removedActionIds } from './execution-policy.js';
 import { PROGRAM_V3_SCHEMA_VERSION, validateStoredProgramV3 } from './program-v3.js';
@@ -133,6 +134,10 @@ const ATTEMPT_FIELDS = new Set([
   // The end of the pool cool-off a throttle wrote or extended (ISO time).
   // Absent on every attempt that was not throttled.
   'coolUntil',
+  // 0.42: the file:line citations in a checked answer (citations.js)
+  // {checked, total, resolved, bad, why?}. Absent when the step declares no
+  // answer, its answer failed its schema, or it opted out (citations: false).
+  'citations',
 ]);
 const ATTEMPT_ANSWER_FIELDS = new Set(['file', 'ok', 'value', 'errors']);
 const ACTION_ANSWER_FIELDS = new Set(['attemptId', 'value']);
@@ -1216,6 +1221,10 @@ function validateAttempts(attempts, program) {
     if (attempt.wallSec !== undefined && attempt.wallSec !== null && (!Number.isFinite(attempt.wallSec) || attempt.wallSec < 0)) fail(`state.attempts[${index}].wallSec must be null or a non-negative finite number`);
     if (attempt.lastAgentEvent !== undefined && attempt.lastAgentEvent !== null && !isObject(attempt.lastAgentEvent)) fail(`state.attempts[${index}].lastAgentEvent must be null or an object`);
     if (attempt.retryOf !== undefined) validateRetryOf(attempt.retryOf, `state.attempts[${index}].retryOf`);
+    if (attempt.citations !== undefined) {
+      const issue = citationsRecordIssue(attempt.citations, `state.attempts[${index}].citations`);
+      if (issue) fail(issue);
+    }
     if (attempt.coolUntil !== undefined) {
       if (typeof attempt.coolUntil !== 'string' || Number.isNaN(Date.parse(attempt.coolUntil))) fail(`state.attempts[${index}].coolUntil must be an ISO-compatible timestamp`);
     }

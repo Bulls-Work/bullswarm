@@ -64,6 +64,8 @@ export function normalizeAttempt(record, { id, actionId, ordinal }) {
     ...(record.retryOf !== undefined ? { retryOf: clone(record.retryOf) } : {}),
     // The end of the pool cool-off a throttle wrote or extended (ISO time).
     ...(typeof record.coolUntil === 'string' ? { coolUntil: record.coolUntil } : {}),
+    // 0.42: the citations checked in this attempt's answer (citations.js).
+    ...(record.citations !== undefined ? { citations: clone(record.citations) } : {}),
     ...(record.outputTruncated !== undefined ? { outputTruncated: record.outputTruncated } : {}),
     ...(record.outputSource !== undefined ? { outputSource: record.outputSource } : {}),
     // What the provider reported at worker exit (recordAttemptCapture).

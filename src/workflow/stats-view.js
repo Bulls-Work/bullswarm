@@ -344,7 +344,7 @@ function proofOutcomeRows(outcomes) {
   // a long value here cuts every pool and project name in all four. Home's
   // Steps line spells the counts out.
   const proof = outcomes.proof;
-  const steps = (proof.proven ?? 0) + (proof.answerChecked ?? 0) + (proof.accepted ?? 0) + (proof.unproven ?? 0);
+  const steps = (proof.proven ?? 0) + (proof.answerChecked ?? 0) + (proof.citationsChecked ?? 0) + (proof.accepted ?? 0) + (proof.unproven ?? 0);
   const runs = finite(outcomes.runs);
   const fully = finite(outcomes.fullyProven);
   return [

@@ -126,6 +126,7 @@ function classifyFailure(verdict, pool = null) {
   if (verdict?.meta?.timedOut && !verdict.meta.spawnError) return 'interrupted';
   if (verdict?.failureKind === 'provider' || verdict?.meta?.providerFailureType) return 'provider';
   if (verdict?.failureKind === 'schema') return 'schema';
+  if (verdict?.failureKind === 'bad-citation') return 'bad-citation';
   // A free endpoint that returned literally no answer is indistinguishable
   // from a dead provider for routing purposes. Keep semantic announcements and
   // other verifier judgments intact; only the explicit empty-output verdict is
@@ -933,7 +934,7 @@ async function dispatchUncapped({
     // paragraph with its own clock instead of two. A guide only — nothing
     // below reads it to stop, time out or reroute the attempt.
     const box = typeof timeBox === 'function' ? timeBox({ pool: pool.name, startedAt }) : null;
-    const answerText = typeof answerBrief === 'function' ? answerBrief({ files, ordinal }) : null;
+    const answerText = typeof answerBrief === 'function' ? answerBrief({ files, ordinal, targetDir }) : null;
     // A requested continue is told to the worker only when this attempt
     // really resumes the session; a retry that moved starts fresh and works
     // from the handoff alone.
@@ -1369,7 +1370,7 @@ async function dispatchUncapped({
         else if (kind === 'model-not-in-plan') next = null;
         else if (hasBudget && soleCandidate && kind !== 'auth') next = { how: 'same-pool', replay: true };
       } else if (failureClass === 'gate') {
-        if (hasBudget && kind === 'schema') {
+        if (hasBudget && (kind === 'schema' || kind === 'bad-citation')) {
           if (typeof correctionTask === 'function') next = { how: 'same-pool', correction: true };
         } else if (hasBudget && lengthCutoff && !lengthContinued) {
           // The provider's own output cap ended a turn that changed no file.
@@ -1486,7 +1487,7 @@ async function dispatchUncapped({
       && (conversation.resumeArgs ?? []).some((arg) => String(arg).includes('{sessionId}'));
     const sessionEstablished = providerPicksId
       ? lengthCutoff
-      : verdict.ok || kind === 'schema' || kind === 'semantic' || kind === 'failed-evidence';
+      : verdict.ok || kind === 'schema' || kind === 'bad-citation' || kind === 'semantic' || kind === 'failed-evidence';
     if (session && sessionEstablished) {
       record.session.lastUsedAt = finishedAt;
       currentSession = clone(record.session);

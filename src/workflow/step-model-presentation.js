@@ -7,6 +7,7 @@
 // word map over a finite code (a basis, a token source, an event kind); no
 // value is parsed out of prose and an unknown stays a dash.
 
+import { citationsHeld } from './citations.js';
 import { basename } from 'node:path';
 import { finiteOrNull } from '../lib/num.js';
 import { REFUSAL_TEXT, wasRefusedAtStart } from './step-vocabulary.js';
@@ -63,7 +64,7 @@ function verificationSummary(requirements) {
 function stepPresentation({
   identity, verdict, action, selected, attempts, runDir, homeDir, activity, route,
   duration, meta, money, prompt, promptPath, outText, outFile, streamFile, diffFile,
-  diffText, resultPath, requirements, nowMs, follow, v3 = false, answer = null,
+  diffText, resultPath, requirements, nowMs, follow, v3 = false, answer = null, citations = null,
 } = {}) {
   const execution = verdict?.execution ?? {};
   const running = execution.status === 'running';
@@ -92,7 +93,9 @@ function stepPresentation({
   const runningCommand = running
     ? presentedTurns.flatMap((turn) => turn.toolRows ?? []).findLast((tool) => tool?.inFlight && tool?.command)
     : null;
-  const verdictText = v3 ? (answer ? (answer.ok ? 'answer checked' : 'answer check failed') : null)
+  // 0.42: an answer whose every file:line citation resolved reads `citations
+  // checked`; still a claim, so never `proven`.
+  const verdictText = v3 ? (answer ? (answer.ok ? (citationsHeld(citations) ? 'citations checked' : 'answer checked') : 'answer check failed') : null)
     : verification.total
     ? `${verification.complete ? 'verified by the workflow' : 'not verified'} (${verification.passed}/${verification.total} requirements)`
     : identity?.verified === true ? 'verified' : identity?.verified === false ? 'not verified' : null;

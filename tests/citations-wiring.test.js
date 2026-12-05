@@ -52,7 +52,7 @@ test('a stored attempt with citations passes the real state validator; a malform
   assert.equal(validateV2DurableState(finishedState({ checked: false, total: 2, resolved: 1, bad: [], why: 'no reads recorded' })), true);
   assert.throws(() => validateV2DurableState(finishedState({ ...held, extra: 1 })), /citations\.extra/);
   assert.throws(() => validateV2DurableState(finishedState({ ...held, bad: [{ cite: 'a.js:1' }] })), /citations\.bad\[0\]/);
-  assert.deepEqual(normalizeAttempt({ id: 'x', actionId: 'find', ordinal: 1, status: 'succeeded', citations: held }).citations, held);
+  assert.deepEqual(normalizeAttempt({ status: 'succeeded', citations: held }, { id: 'x', actionId: 'find', ordinal: 1 }).citations, held);
 });
 
 test('the result envelope carries citations beside answer and validates', () => {

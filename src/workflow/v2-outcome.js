@@ -11,6 +11,7 @@ import { countRetries, declaredEvidence, evidenceResultsIssues } from './step-vo
 import { readRunFeatures, runFeatureFlags } from './run-features.js';
 import { isProgramV3 } from './program-v3.js';
 import { resultAnswerField, resultAnswerIssue, summaryAnswerField } from './answers.js';
+import { citationsHeld, citationsRecordIssue } from './citations.js';
 import { continuedLoopText, dryLoopText, loopOutcomes, schedulerView } from './gates-loops.js';
 import { isRouteUnavailable } from './step-route.js';
 
@@ -27,6 +28,9 @@ const REQUIREMENT_STATUSES = new Set(['pending', 'passed', 'failed', 'blocked'])
 // outside its files) needs the caller to change something before it reruns.
 export const V2_RETRYABLE_FAILURE_KINDS = Object.freeze([
   'provider', 'quota', 'throttle', 'auth', 'process', 'unavailable', 'interrupted', 'runtime', 'schema', 'stalled',
+  // 0.42: an answer citing a file or line that is not there; like schema, a
+  // corrected answer can fix it.
+  'bad-citation',
   // A plan refusal is recorded for its pool, so a rerun picks another pool.
   'model-not-in-plan',
 ]);
@@ -200,7 +204,7 @@ function validateResultUsageBytes(value, name) {
 
 function validateResultAction(value, name) {
   resultObject(value, name);
-  exactFields(value, new Set(['id', 'purpose', 'status', 'outputFile', 'artifactIds', 'failure', 'reasoning', 'kind', 'role', 'evidenceResults', 'bytes', 'routeWhy', 'routeCandidates', 'usage', 'acceptance', 'answer', 'skipped']), name);
+  exactFields(value, new Set(['id', 'purpose', 'status', 'outputFile', 'artifactIds', 'failure', 'reasoning', 'kind', 'role', 'evidenceResults', 'bytes', 'routeWhy', 'routeCandidates', 'usage', 'acceptance', 'answer', 'citations', 'skipped']), name);
   resultString(value.id, `${name}.id`);
   resultString(value.purpose, `${name}.purpose`);
   if (!ACTION_STATUSES.has(value.status)) resultFail(`${name}.status is invalid`);
@@ -235,6 +239,11 @@ function validateResultAction(value, name) {
   }
   const answerIssue = resultAnswerIssue(value.answer, name);
   if (answerIssue) resultFail(answerIssue);
+  // 0.42: the citations checked in the answer's attempt; absent otherwise.
+  if (value.citations !== undefined) {
+    const issue = citationsRecordIssue(value.citations, `${name}.citations`);
+    if (issue) resultFail(issue);
+  }
 }
 
 function validateGaps(value, result) {
@@ -408,6 +417,14 @@ function normalizeBytes(value) {
   if (value === undefined || value === null) return null;
   return Object.fromEntries(['taskFile', 'authorPrompt', 'kernel', 'dependencyInputs', 'output']
     .map((field) => [field, value[field] ?? null]));
+}
+
+// 0.42: the result's `citations` beside `answer`: the record of the attempt
+// that gave the step its current answer, on a step that declares an answer.
+function resultCitationsField(state, definition, runtime) {
+  if (definition?.answer === undefined || !runtime?.answer?.attemptId) return {};
+  const record = (state?.attempts ?? []).find((attempt) => attempt.id === runtime.answer.attemptId)?.citations;
+  return record ? { citations: clone(record) } : {};
 }
 
 function lastAttemptBytes(state, actionId) {
@@ -748,6 +765,7 @@ export function createV2ResultEnvelope(state, { finishedAt = new Date().toISOStr
         ...(runtime?.skipped ? { skipped: { loopId: runtime.skipped.loopId, round: runtime.skipped.round, why: runtime.skipped.why } } : {}),
         // Program v3: the step's checked answer (answers.js).
         ...resultAnswerField(definition, runtime),
+        ...resultCitationsField(state, definition, runtime),
       };
     }),
     gaps: status === 'completed' && verified ? null : (progress.gaps ?? consolidateV2Gaps(state)),
@@ -1303,6 +1321,9 @@ export const PROOF_TYPES = Object.freeze(['command', 'schema', 'review']);
 // steps apart, never as proven. Kept apart so a run with no answer reads
 // exactly as before.
 const ANSWER_CHECKED = 'answer';
+// 0.42: a checked answer whose every file:line citation resolved (citations.js).
+// Its own class beside answer checked, still a claim, so never proven either.
+const CITATIONS_CHECKED = 'citations';
 // A step a dry loop settled without running it (nothing new to fix): no proof type either.
 const SKIPPED = 'skipped';
 
@@ -1345,7 +1366,7 @@ export function stepProof(state, definition, { atFinish = false, features } = {}
   const answered = definition.answer !== undefined && attempt?.answer?.ok === true;
   const by = [
     ...PROOF_TYPES.filter((type) => type !== 'review' && passed.has(type)),
-    ...(answered ? [ANSWER_CHECKED] : []),
+    ...(answered ? [citationsHeld(attempt.citations) ? CITATIONS_CHECKED : ANSWER_CHECKED] : []),
     ...(reviewed ? ['review'] : []),
   ];
   let reviewPending = false;
@@ -1367,7 +1388,7 @@ export function formatV2ProofLabel(proof) {
   if (by.includes('choice')) return 'accepted by choice';
   if (by.includes(SKIPPED)) return 'skipped (nothing to fix)';
   const proven = by.filter((type) => PROOF_TYPES.includes(type));
-  const checked = by.includes(ANSWER_CHECKED) ? 'answer checked' : null;
+  const checked = by.includes(CITATIONS_CHECKED) ? 'citations checked' : by.includes(ANSWER_CHECKED) ? 'answer checked' : null;
   const pending = proof.reviewPending ? 'review pending' : null;
   if (proven.length) return [`proven by ${proven.join(', ')}`, checked, pending].filter(Boolean).join(' · ');
   return [checked, pending].filter(Boolean).join(' · ') || 'unproven';
@@ -1387,6 +1408,7 @@ function summaryProof(rows) {
   const skippedRows = labelled.filter((row) => row.proof.includes(SKIPPED));
   // Backed only by an answer that passed its schema: a well-formed claim.
   const checkedRows = labelled.filter((row) => !provenRow(row) && row.proof.includes(ANSWER_CHECKED));
+  const citedRows = labelled.filter((row) => !provenRow(row) && row.proof.includes(CITATIONS_CHECKED));
   const unprovenRows = labelled.filter((row) => !row.proof.length);
   return {
     proven: labelled.filter(provenRow).length,
@@ -1396,6 +1418,7 @@ function summaryProof(rows) {
     // Every checked or accepted step is named, so each count and its list
     // agree (QA37); only the unproven names stop at four.
     ...(checkedRows.length ? { answerChecked: checkedRows.length, answerCheckedSteps: checkedRows.map((row) => row.id) } : {}),
+    ...(citedRows.length ? { citationsChecked: citedRows.length, citationsCheckedSteps: citedRows.map((row) => row.id) } : {}),
     ...(acceptedRows.length ? { accepted: acceptedRows.length, acceptedSteps: acceptedRows.map((row) => row.id) } : {}),
     ...(skippedRows.length ? { skipped: skippedRows.length, skippedSteps: skippedRows.map((row) => row.id) } : {}),
   };
@@ -1417,6 +1440,11 @@ export function formatV2ProofLine(summary) {
     const names = proof.answerCheckedSteps ?? [];
     const more = proof.answerChecked - names.length;
     parts.push(`${proof.answerChecked} answer checked${names.length ? `: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}` : ''}`);
+  }
+  if (proof.citationsChecked > 0) {
+    const names = proof.citationsCheckedSteps ?? [];
+    const more = proof.citationsChecked - names.length;
+    parts.push(`${proof.citationsChecked} citations checked${names.length ? `: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}` : ''}`);
   }
   if (proof.accepted > 0) {
     const names = proof.acceptedSteps ?? [];

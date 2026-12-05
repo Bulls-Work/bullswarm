@@ -196,7 +196,7 @@ export function declaredEvidence(action) {
 // read the same. `stop` kinds are not failures. Any other kind is `caller`.
 export const FAILURE_CLASSES = Object.freeze({
   process: Object.freeze(['auth', 'provider', 'process', 'interrupted', 'stalled', 'model-not-in-plan']),
-  gate: Object.freeze(['not-produced', 'failed-evidence', 'schema', 'semantic']),
+  gate: Object.freeze(['not-produced', 'failed-evidence', 'schema', 'semantic', 'bad-citation']),
   wait: Object.freeze(['quota', 'throttle']),
   caller: Object.freeze(['ownership', 'ownership-conflict', 'runtime', 'unavailable']),
   stop: Object.freeze(['cancelled', 'paused', 'restarted', 'superseded']),

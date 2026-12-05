@@ -872,13 +872,14 @@ function runsFigure(total, oneStep, verified, verifiable = total, { proof = null
   return `Runs: ${strong(count(total))} · ${count(single)} one-step · ${count(workflows)} workflow${workflows === 1 ? '' : 's'}${verdict}`;
 }
 
-/** `Steps: 15 proven · 8 answer checked · 1 accepted · 30 unproven`, the proof line's words. */
+/** `Steps: 15 proven · 8 answer checked · 2 citations checked · 1 accepted · 30 unproven`, the proof line's words. */
 function proofFigure(proof, { plain = false } = {}) {
   if (!proof) return null;
   const count = (value) => (plain ? String(value) : tint(String(value), 'orange'));
   const parts = [
     proof.proven ? `${count(proof.proven)} proven` : null,
     proof.answerChecked ? `${count(proof.answerChecked)} answer checked` : null,
+    proof.citationsChecked ? `${count(proof.citationsChecked)} citations checked` : null,
     proof.accepted ? `${count(proof.accepted)} accepted by choice` : null,
     proof.unproven ? `${count(proof.unproven)} unproven` : null,
   ].filter(Boolean);

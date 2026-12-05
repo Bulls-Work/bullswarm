@@ -763,6 +763,8 @@ async function runV2Kernel({
             ...(attempt?.outputSamples ? { outputSamples: clone(attempt.outputSamples) } : (record.outputSamples ? { outputSamples: clone(record.outputSamples) } : {})),
             ...evidenceOutcomePayload(record),
             ...(record.coolUntil ? { coolUntil: record.coolUntil } : {}),
+            // 0.42: the citations checked in this attempt's answer.
+            ...(attempt?.citations ? { citations: clone(attempt.citations) } : {}),
             // Marked runs: the watch's quota line reads "back to you", or "no
             // retry spent" on an attempt that promised a retry.
             ...(features.failureRule ? { failureRule: true } : {}),

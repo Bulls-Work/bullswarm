@@ -385,6 +385,7 @@ export function stepPageModel(input, {
   const presentation = stepPresentation({
     v3: isV3State(state),
     answer: attemptAnswerFact(state, selected),
+    citations: selected?.citations ?? null,
     identity: {
       actionId: selectedActionId,
       shortId: textOrNull(row.shortId ?? state.shortId),

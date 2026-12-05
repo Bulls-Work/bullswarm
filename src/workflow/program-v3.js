@@ -51,6 +51,8 @@ const DEFAULT_KEYS = new Set(['lane', 'effort', 'reasoning', 'retry', 'timeBox']
 const STEP_KEYS = new Set([
   'id', 'prompt', 'dependsOn', 'phase', 'label', 'lane', 'effort', 'reasoning', 'model', 'route', 'blindTo',
   'answer', 'evidence', 'deliverable', 'files', 'retry', 'timeBox', 'areas', 'areasPerRound',
+  // 0.42: `citations: false` turns off the file:line check of the answer.
+  'citations',
 ]);
 // Present in the stored form; accepted on input only with the derived value.
 const DERIVED_KEYS = new Set(['purpose', 'ownedFiles', 'affects', 'role', 'evidenceFor', 'inputs', 'produces']);
@@ -489,6 +491,7 @@ export function normaliseProgramV3(input, runtime = {}) {
     const retry = raw.retry ?? defaults.retry ?? 1;
     if (retry !== 0 && retry !== 1) issues.push(`${at}.retry must be 0 or 1`);
     const answer = readAnswer(raw.answer, at, issues);
+    if (raw.citations !== undefined && raw.citations !== false) issues.push(`${at}.citations must be false (leave it out to check the answer's file:line citations)`);
     const files = raw.files ?? [];
     const writes = lane === 'build' || lane === 'chore';
     let deliverable = raw.deliverable;
@@ -738,6 +741,7 @@ export function normaliseProgramV3(input, runtime = {}) {
     if (action.route !== undefined) out.route = clone(action.route);
     if (action.blindTo !== undefined) out.blindTo = [...action.blindTo];
     if (step.answer !== undefined) out.answer = step.answer;
+    if (step.raw.citations === false) out.citations = false;
     if (step.raw.areaOf !== undefined) out.areaOf = clone(step.raw.areaOf);
     out.evidenceFor = [];
     out.inputs = [];

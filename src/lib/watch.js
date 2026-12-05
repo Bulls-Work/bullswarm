@@ -648,7 +648,9 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
         ? { ok: true, why: passedWhy }
         : {
             ok: false,
-            why: checked.ok
+            why: !checked.ok && !exitedNonZero && typeof checked.why === 'string' && checked.failureKind
+              ? checked.why
+              : checked.ok
               ? noAnswer ? 'process exited non-zero · no answer declared' : 'structured output validated but process exited non-zero'
               : exitedNonZero
                 ? `process exited ${obs.exitCode} before a valid answer: ${structured.errors.join('; ') || 'validator rejected it'}`
@@ -657,7 +659,8 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
             // process (a CLI that refused its arguments at start, a crash), so
             // its retry goes to another pool; schema is a worker that finished
             // and wrote a wrong answer (grok refusing max, 24 Nov 2026).
-            failureKind: checked.ok || exitedNonZero ? 'process' : 'schema',
+            // A validator may name its own gate kind (bad-citation, 0.42).
+            failureKind: checked.ok || exitedNonZero ? 'process' : (checked.failureKind === 'bad-citation' ? 'bad-citation' : 'schema'),
           };
     } catch (error) {
       structured = { ok: false, errors: [error.message] };

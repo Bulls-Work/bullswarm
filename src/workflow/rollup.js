@@ -127,6 +127,8 @@ export function proofCounts(state, result) {
     proven: proof.proven ?? 0,
     accepted: proof.accepted ?? 0,
     answerChecked: proof.answerChecked ?? 0,
+    // 0.42: present only when a step's citations all resolved.
+    ...(proof.citationsChecked ? { citationsChecked: proof.citationsChecked } : {}),
     unproven: proof.unproven ?? 0,
   };
 }

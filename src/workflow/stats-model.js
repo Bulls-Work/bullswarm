@@ -282,7 +282,7 @@ export function isFullyProven(record) {
   const proof = record?.proof;
   if (!proof || typeof proof !== 'object') return false;
   return (finite(proof.unproven) ?? 0) === 0 && (finite(proof.accepted) ?? 0) === 0
-    && (finite(proof.proven) ?? 0) + (finite(proof.answerChecked) ?? 0) > 0;
+    && (finite(proof.proven) ?? 0) + (finite(proof.answerChecked) ?? 0) + (finite(proof.citationsChecked) ?? 0) > 0;
 }
 
 function countRun(row, record) {
@@ -1017,6 +1017,8 @@ export function proofTotals(records) {
   const total = { runs: withProof.length, proven: 0, accepted: 0, answerChecked: 0, unproven: 0 };
   for (const { proof } of withProof) {
     for (const key of ['proven', 'accepted', 'answerChecked', 'unproven']) total[key] += finite(proof[key]) ?? 0;
+    // 0.42: counted apart, and only when a run had such a step.
+    if (finite(proof.citationsChecked)) total.citationsChecked = (total.citationsChecked ?? 0) + proof.citationsChecked;
   }
   return total;
 }
