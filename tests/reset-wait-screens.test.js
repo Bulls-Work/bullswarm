@@ -17,6 +17,9 @@ import { v2ActionJson } from '../src/workflow/cli-inspect.js';
 import { printV2ProgramRouting } from '../src/workflow/runs-cli.js';
 import { runLiveLinesV2, runLivePresentation, workflowLiveLines, workflowNextLines } from '../src/workflow/run-view.js';
 import { stepPageModel } from '../src/workflow/step-model.js';
+import { homePage } from '../src/workflow/home-view.js';
+import { renderWorkflowTui } from '../src/workflow/dashboard.js';
+import { glyphs } from '../src/lib/glyphs.js';
 
 const T0 = Date.parse('2026-12-01T03:00:00Z');
 // Local-time parts, so the expected `HH:MM` holds in any time zone.
@@ -137,4 +140,42 @@ test('step rerun on a waiting step says it waits for the reset and how to run it
   assert.ok(result.why.includes("waiting for its pool's usage reset until"), result.why);
   assert.ok(!result.why.includes('has not run yet'), result.why);
   assert.ok(result.why.includes('--avoid'), result.why);
+});
+
+// Two-step run: `first` is done, `task` waits for its pool's reset. The strip and
+// Home read this state; the held step is the run's only unfinished one.
+function twoStepModel(state, extra = {}) {
+  const held = state.actions[0];
+  const done = { ...held, id: 'first', status: 'succeeded', resetWait: null, attempts: [] };
+  const next = { ...state, actions: [done, held], program: { ...(state.program ?? {}), actions: [{ id: 'first', dependsOn: [] }, { id: 'task', dependsOn: ['first'] }] } };
+  return { next, model: { ...modelOf(next), ...extra } };
+}
+const plain = (text) => String(text).replace(/\x1b\[[0-9;]*m/g, '');
+
+test('Home names the waiting step with a dim line, at every width', async () => {
+  const { state } = await heldRun(async () => null);
+  const { next } = twoStepModel(state);
+  const run = { ...next, runId: next.runId, shortId: next.shortId ?? 'abc123', state: next, liveness: { alive: true } };
+  for (const width of [55, 80, 120]) {
+    const lines = [];
+    const body = { lines, regions: [], kit: ({ text = '' } = {}) => lines.push(text), push: (l) => lines.push(l), row: (l) => lines.push(l), parts: (parts) => lines.push(parts.map((p) => p.text).join('')) };
+    homePage({ runs: [run], assignments: [], pools: [], rollups: [], days: [], tasks: { inflight: [], finished: [] }, budget: null, stats: null },
+      { width, narrow: width < 100, nowMs: SAME_DAY.getTime(), period: '7d' }, body);
+    const text = lines.map(plain).join('\n');
+    assert.ok(text.includes('task · waiting for usage reset until 14:05'), `${width}\n${text}`);
+    assert.ok(lines.map(plain).every((line) => [...line].length <= width), `${width}: overflow\n${text}`);
+  }
+});
+
+test('the Run glyph strip draws the waiting glyph for a stage with a held step', async () => {
+  const { state } = await heldRun(async () => null);
+  const { next, model } = twoStepModel(state);
+  const strip = () => plain(renderWorkflowTui(model.row, { page: 'run', width: 60, height: 40, rows: [model.row], allRows: [model.row], selectedRunId: model.row.runId, nowMs: SAME_DAY.getTime() }))
+    .split('\n').find((line) => line.trimStart().startsWith('plan ')) ?? '';
+  const held = strip();
+  assert.ok(held.includes(`${glyphs().ok}${'──'}${glyphs().waiting}`) || held.includes(glyphs().waiting), held);
+  assert.ok(!held.includes(glyphs().pending), held);
+  // A pending step that is not held stays the pending glyph.
+  next.actions[1].resetWait = null;
+  assert.ok(strip().includes(glyphs().pending), strip());
 });
