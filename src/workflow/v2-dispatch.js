@@ -28,7 +28,7 @@ import { probeFreeModel, shouldProbeFreeModel } from '../lib/probe.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { REFUSAL_TEXT, declaredDeliverable, declaredEvidence, deliverableTypeOf, failureClassOf, roleOf } from './step-vocabulary.js';
 import { poolPassesRoute, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
-import { holdPins } from '../lib/pool-limits.js';
+import { activeHold, holdPins, poolIsPinned } from '../lib/pool-limits.js';
 import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 import { isV3Step } from './program-v3.js';
 import {
@@ -844,12 +844,17 @@ async function dispatchUncapped({
       // F2: this pick sat out pools for their cap and the router refuses every
       // pool left. Wait for a capped pool, as when no pool was open. The no-cap
       // path keeps failing at once.
-      // Only when the router would take one of the capped pools once a slot
-      // frees: a capped pool that is also held (or otherwise refused) never
-      // opens for this step, so waiting for its slot only delays the failure
-      // (review ru5wfi on #154).
-      if (!backoffReplay && cappedPools.length && fullCandidates.length
-        && choosePool(action.lane ?? 'chore', fullCandidates, routeOptions).pick) {
+      // Not when every capped pool is under an operator hold that this step's
+      // pins do not lift: a hold does not end when a slot frees, so waiting
+      // only delayed the failure (review ru5wfi on #154). Any other refusal
+      // of a capped pool may come from the work holding its slot (a reserve
+      // reached by its in-flight projection), so the step still waits for it
+      // (review w8jcza on #156).
+      const heldForGood = (candidate) => {
+        const hold = activeHold(candidate, pickAt);
+        return hold != null && !(hold.allowPinned && poolIsPinned(candidate, holdPinsHere));
+      };
+      if (!backoffReplay && cappedPools.length && !(fullCandidates.length && fullCandidates.every(heldForGood))) {
         try { onQueued?.({ kind: 'pool', pools: cappedPools }); } catch { /* display only */ }
         if (shouldCancel?.()) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts, verdict: last };
         await (dependencies.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); })))(dependencies.capsPollMs ?? CAPS_POLL_MS);
