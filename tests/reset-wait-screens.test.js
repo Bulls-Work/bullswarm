@@ -15,7 +15,7 @@ import { rerunV2Step } from '../src/workflow/cli-step-verbs.js';
 import { waitFacts } from '../src/workflow/cli-steps.js';
 import { v2ActionJson } from '../src/workflow/cli-inspect.js';
 import { printV2ProgramRouting } from '../src/workflow/runs-cli.js';
-import { runLiveLinesV2, runLivePresentation, workflowLiveLines, workflowNextLines } from '../src/workflow/run-view.js';
+import { renderWorkflowOverviewPanel, runLiveLinesV2, runLivePresentation, workflowLiveLines, workflowNextLines } from '../src/workflow/run-view.js';
 import { stepPageModel } from '../src/workflow/step-model.js';
 import { homePage } from '../src/workflow/home-view.js';
 import { renderWorkflowTui } from '../src/workflow/dashboard.js';
@@ -99,6 +99,19 @@ test('run view Next and live lines name the waiting step when only held steps ar
   assert.ok(!live.includes('Waiting for the next dispatch'), live);
   // Another day: the full ISO time, never an ambiguous HH:MM.
   assert.ok(workflowNextLines(model, 200, OTHER_DAY.getTime()).join('\n').includes(`runs again at ${UNTIL}`));
+});
+
+test('the overview panel reads the wait against the panel clock, not the wall clock', async () => {
+  const { state } = await heldRun(async () => null);
+  const model = modelOf(state);
+  const panel = (nowMs) => plain([renderWorkflowOverviewPanel(model, 200, 30, 0, 0, null, nowMs)].flat().join('\n'));
+  // The live section and the Next line both name the wait. Same day as the
+  // reset: HH:MM in both. Another day: the full ISO time in both.
+  const count = (text, needle) => text.split(needle).length - 1;
+  const same = panel(SAME_DAY.getTime());
+  assert.equal(count(same, WAIT_TEXT), 2, same);
+  const other = panel(OTHER_DAY.getTime());
+  assert.equal(count(other, `runs again at ${UNTIL}`), 2, other);
 });
 
 test('runs show reads the step as waiting for the usage reset until the time', async () => {
