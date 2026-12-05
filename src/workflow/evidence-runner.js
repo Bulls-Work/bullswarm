@@ -315,7 +315,7 @@ export function runEvidenceItem(item, {
     let cwdIsDirectory = false;
     try { cwdIsDirectory = statSync(realCwd).isDirectory(); } catch { /* missing */ }
     if (!cwdIsDirectory) {
-      finish({ status: 'failed', exit: null, why: `working directory not found: ${cwd}` }, 'could not start');
+      finish({ status: 'failed', exit: null, why: `working directory not found: ${cwd}` }, 'working directory not found');
       return;
     }
     try {
