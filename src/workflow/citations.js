@@ -6,7 +6,7 @@
 // worker read or wrote (its stream's tool calls). Line counts are read when
 // the check runs, right after the worker, so the tree is the one it saw.
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join, normalize } from 'node:path';
 import { namedPaths, readPaths } from './outside-writes.js';
 
 export const CITATIONS_MAX_CHECKED = 200;
@@ -130,7 +130,8 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
   let dropped = 0;
   const bad = [];
   for (const item of cites.slice(0, CITATIONS_MAX_CHECKED)) {
-    const paths = [item.path, item.alt].filter(Boolean).map(expandHome);
+    // `./src/a.js` and `src//a.js` match a read `/repo/src/a.js`; a leading `../` stays.
+    const paths = [item.path, item.alt].filter(Boolean).map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
     const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
     const fromReads = paths.flatMap((path) => (isAbsolute(path) ? [] : [
       ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),

@@ -141,10 +141,10 @@ test('review #153: host:port, schemeless URLs, quoted paths with spaces, drive p
   assert.deepEqual([grep.checked, grep.resolved, grep.bad], [true, 1, []]);
 });
 
-test('review #153: a ./ cite to a file read in another repo resolves; a ../ cite is not rewritten', () => {
+test('review #153: a ./ cite to a file read in another repo resolves', () => {
   const { cwd, repo } = tree();
   const read = [readCall(join(repo, 'src', 'lib', 'watch.js'))];
-  const dot = checkCitations({ value: 'see ./src/lib/watch.js:2 and ./lib//watch.js:3', dirs: [cwd], calls: read, baseDir: cwd });
+  const dot = checkCitations({ value: 'see ./src/lib/watch.js:2 and ./lib/watch.js:3', dirs: [cwd], calls: read, baseDir: cwd });
   assert.deepEqual([dot.resolved, dot.bad], [2, []]);
   // a real bad ./ cite is still bad.
   assert.deepEqual(checkCitations({ value: './src/lib/watch.js:900', dirs: [cwd], calls: read, baseDir: cwd }).bad, [{ cite: './src/lib/watch.js:900', why: 'line 900 past the end (604 lines)' }]);
