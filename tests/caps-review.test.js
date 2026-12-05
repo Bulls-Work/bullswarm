@@ -1165,3 +1165,54 @@ test('F2: a capped pool the router refuses even with its slot freed is not waite
     assert.match(result.verdict?.why ?? '', /reserve/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+// Follow-up from reviews th5dka and 4e39mi on #157: with no open pool at all
+// (every pool the step could use is at its cap), dispatch applies the same
+// rule as when open pools remain: it waits only when the router would take a
+// capped pool once a slot frees. A lone capped pool under a hold its pins do
+// not lift fails at once instead of waiting and then failing.
+test('no open pool: a lone capped pool that is held is not waited for; the step fails at once naming the hold', async () => {
+  const root = home('bs-caps-noopen-held-');
+  try {
+    writeCaps(root, caps({}, { 'luna-1': 1 }));
+    registerAssignment(root, { pool: 'luna-1', lane: 'analyze', effort: 'low', source: 'run' });
+    const heldLuna1 = { ...connector('luna-1'), hold: { reason: 'operator hold', until: '2027-12-31T00:00:00.000Z', setAt: '2026-12-01T00:00:00.000Z' } };
+    let polls = 0;
+    let started = false;
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'noopen-held', { pools: [heldLuna1] }),
+      shouldCancel: () => polls > 50,
+      dependencies: deps(async () => { started = true; return good; }, {
+        sleep: async () => { polls += 1; await tick(); },
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(started, false);
+    assert.equal(polls, 0, 'no wait for a slot on a held pool');
+    assert.match(result.verdict?.why ?? '', /luna-1 held/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('no open pool: a lone capped pool refused only because of the work holding its slot is still waited for', async () => {
+  const root = home('bs-caps-noopen-inflight-');
+  try {
+    writeCaps(root, caps({}, { 'luna-1': 1 }));
+    const busy = registerAssignment(root, { pool: 'luna-1', lane: 'analyze', effort: 'low', source: 'run' });
+    let polls = 0;
+    const inflightRouter = (lane, pools, opts) => {
+      const luna1 = pools.find((p) => p.name === 'luna-1');
+      if (luna1 && !(luna1.inflight?.count > 0)) return pickPool(lane, [luna1], opts);
+      return { pick: null, why: 'luna-1 at its reserve (in-flight projection) (test router)', candidates: [] };
+    };
+    const result = await dispatchV2Action({
+      ...dispatchArgs(root, null, 'noopen-inflight', { pools: [connector('luna-1')] }),
+      shouldCancel: () => polls > 50,
+      dependencies: deps(async () => good, {
+        pickPool: inflightRouter,
+        sleep: async () => { polls += 1; if (polls === 1) releaseAssignment(root, busy.id); await tick(); },
+      }),
+    });
+    assert.equal(result.ok, true, `waited for the slot and ran (got ${result.failureKind}: ${result.verdict?.why ?? ''})`);
+    assert.ok(polls >= 1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
