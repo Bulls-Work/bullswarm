@@ -252,7 +252,7 @@ Trailing `<task text...>` is mutually exclusive with `--prompt` and `--task-file
 | `--check <cmd>` | a command Bullswarm runs, read-only, in `--add-dir` after the worker finishes; exit 0 proves the step (`proof: proven by command`), a non-zero exit is failure kind `failed-evidence` with the command's tail and gets the one same-pool retry. Repeat for up to 5 checks, run in the order given. A command that starts with `--` is given as `--check=--x` | none |
 | `--check-timeout <seconds>` | time limit for each `--check` command, a whole number of seconds from 1 to 600; needs `--check` | 120 s (the evidence default) |
 | `--no-retry` | one attempt only | off — one retry |
-| `--avoid-pool <pool,...>` | never route this task to these pools; a name that matches no pool prints a warning on stderr and the run goes on | unset |
+| `--avoid-pool <pool,...>` | never route this task to these pools (a pool id or its `pools label` label; a label is noted on stderr as its pool id); a name that matches no pool prints a warning on stderr and the run goes on | unset |
 | `--use-provider <provider,...>` | route only to pools of these providers | unset |
 | `--avoid-provider <provider,...>` | never route to pools of these providers; a name that matches no provider prints a warning on stderr and the run goes on | unset |
 | `--dry-run` | print the kernel's routing pick, the forecast, and the exact command that would be spawned, without spawning, recording a run, registering an assignment, or writing the decision log | off (dispatches for real) |

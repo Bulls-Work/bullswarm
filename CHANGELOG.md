@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `bullswarm run --avoid-pool` now accepts a pool's label (from `bullswarm pools label`) as well as its id. It used to treat the label as an unknown pool, so `--avoid-pool=claude-code:w` did not keep a run off `claude-code:wati`. A label is read as its pool id and noted on stderr (`note: --avoid-pool label "claude-code:w" is pool claude-code:wati`); a name that is neither an id nor a label still only warns.
 - A step waiting for its pool's usage reset no longer makes a run look idle on Home or in the Run page's short plan strip: Home adds a dim line `<step> · waiting for usage reset until HH:MM` under the run, and the strip draws the waiting glyph (amber) for a phase with such a step instead of the grey pending one.
 - A step waiting for its pool's usage reset is now named wherever you look at the run: the run view (`<step> waiting for its pool's usage reset · runs again at <time>` in place of `last finished` and `Starting the next dependency-ready actions`), `runs show`, the step page, `workflow wait` and `step show --json` (`resetWait: { until, why }`), and `workflow step rerun`, which says the step is waiting and how to run it now instead of `has not run yet`.
 - `run --dry-run` now gives the same reason as a real run when every open pool is draining (nearly spent before its reset) and the rest are closed by a cap of 0: `no pool can take this step: <pools> closed (pool cap 0)`. It used to blame the draining pool.
