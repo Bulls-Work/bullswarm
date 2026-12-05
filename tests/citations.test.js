@@ -101,3 +101,21 @@ test('toolCalls and readPaths read the worker stream (read and write tools, file
   ].join('\n'));
   assert.deepEqual(readPaths(toolCalls(stream), cwd), ['/r/a.js', join(cwd, 'rel/b.ts'), '/r/c.md']);
 });
+
+test('a cite resolves through folders and files named in the worker shell commands (rg, sed, cat)', () => {
+  const { cwd, repo } = tree();
+  const shell = (command) => ({ tool: 'Bash', args: { command } });
+  // cd into another repo, then a relative cite from there.
+  const viaCd = checkCitations({ value: 'see src/lib/watch.js:600', dirs: [cwd], calls: [shell(`cd ${repo} && rg -n retry src`)], baseDir: cwd });
+  assert.deepEqual([viaCd.checked, viaCd.resolved, viaCd.bad], [true, 1, []]);
+  // an absolute file path in a command, cited by its tail.
+  const viaPath = checkCitations({ value: 'lib/watch.js:3', dirs: [cwd], calls: [shell(`sed -n 1,20p ${join(repo, 'src', 'lib', 'watch.js')}`)], baseDir: cwd });
+  assert.deepEqual([viaPath.checked, viaPath.resolved, viaPath.bad], [true, 1, []]);
+  // shell reads count as reads: a missing file is bad, not "not checkable".
+  const missing = checkCitations({ value: 'src/nope.js:1', dirs: [cwd], calls: [shell(`cd ${repo} && ls`)], baseDir: cwd });
+  assert.equal(missing.checked, true);
+  assert.deepEqual(missing.bad, [{ cite: 'src/nope.js:1', why: 'no such file' }]);
+  // past the end through a shell root is still bad.
+  const past = checkCitations({ value: 'README.md:9', dirs: [cwd], calls: [shell(`cat ${join(repo, 'README.md')}`)], baseDir: cwd });
+  assert.deepEqual(past.bad, [{ cite: 'README.md:9', why: 'line 9 past the end (3 lines)' }]);
+});
