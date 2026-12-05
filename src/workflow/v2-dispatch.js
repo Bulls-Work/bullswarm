@@ -30,7 +30,7 @@ import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { REFUSAL_TEXT, declaredDeliverable, declaredEvidence, deliverableTypeOf, failureClassOf, roleOf } from './step-vocabulary.js';
 import { poolPassesRoute, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { holdPins } from '../lib/pool-limits.js';
-import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { coolPart, drainingPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 import { isV3Step } from './program-v3.js';
 import {
   evidenceEnv, evidenceFailureWhy, evidenceSchemaBaseline, evidenceScope, removeCreatedOutOfScope,
@@ -1785,6 +1785,11 @@ async function dispatchUncapped({
       why = routeUnavailableWhy(routeFilter, { lane, effort, sharedProvider, others, offTier });
     }
   }
+  // A model no enabled pool can run is the reason before any other, as
+  // `run --dry-run` says it (review p4puw2 on #162). Launch refuses such a
+  // pin; this is reached when the pools changed after.
+  const pinWhy = !capable.length ? modelPinWhy(allPools, preferredModel) : null;
+  if (pinWhy) why = pinWhy;
   return {
     ok: false,
     status: 'failed',

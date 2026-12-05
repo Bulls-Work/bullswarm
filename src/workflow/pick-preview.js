@@ -21,10 +21,9 @@ import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
 import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
-import { poolCanRunModel } from '../lib/model-pin.js';
 import { lanesOf, offLaneText } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
-import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { coolPart, drainingPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 
 /**
  * Why no pool was picked, as dispatchV2Action says it for a marked step that
@@ -33,10 +32,8 @@ import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operat
  */
 function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy }) {
   const preferredModel = action.model ?? null;
-  if (preferredModel && !pools.some((pool) => pool.enabled !== false && poolCanRunModel(pool, preferredModel).ok)) {
-    const reasons = pools.filter((pool) => pool.enabled !== false).map((pool) => poolCanRunModel(pool, preferredModel).reason);
-    return { why: `no pool can run ${preferredModel}: ${reasons.join('; ') || 'no pool is enabled'}`, failureKind: 'unavailable' };
-  }
+  const pinWhy = modelPinWhy(pools, preferredModel);
+  if (pinWhy) return { why: pinWhy, failureKind: 'unavailable' };
   const capable = prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel, ignoreBurstGate: true })
     .filter((pool) => lanesOf(pool, [lane]).includes(lane));
   const held = [];

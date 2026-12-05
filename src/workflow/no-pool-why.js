@@ -10,6 +10,7 @@ import { BURST_BLOCK_PCT, windowSpent } from '../meters/framework.js';
 import { authHoldActive, meterSignInDead, meterSignInText } from './dispatch-pools.js';
 import { PINNED_ALLOWED, operatorLimit, poolIsPinned } from '../lib/pool-limits.js';
 import { checkRefusalWhy } from './check-refusal.js';
+import { poolCanRunModel } from '../lib/model-pin.js';
 import { coolActive } from '../lib/throttle-cool.js';
 
 function toMs(value) {
@@ -120,4 +121,17 @@ export function noPoolWhy({ capableCount, held, failureKind, strictPool = null, 
   return held.length
     ? `${failureKind === 'quota' ? 'no pool with quota to spare' : 'no pool free'}: ${held.map((entry) => entry.text).join('; ')}`
     : 'no eligible pool';
+}
+
+/**
+ * The why when a step asks for a model no enabled pool can run (model-pin.js
+ * poolCanRunModel, each pool's reason), or null when some pool can run it.
+ * The same text in a real run and in `run --dry-run`.
+ */
+export function modelPinWhy(pools, model) {
+  if (typeof model !== 'string' || !model) return null;
+  const enabled = (pools ?? []).filter((pool) => pool.enabled !== false);
+  if (enabled.some((pool) => poolCanRunModel(pool, model).ok)) return null;
+  const reasons = enabled.map((pool) => poolCanRunModel(pool, model).reason);
+  return `no pool can run ${model}: ${reasons.join('; ') || 'no pool is enabled'}`;
 }
