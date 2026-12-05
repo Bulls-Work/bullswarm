@@ -22,6 +22,7 @@ import { flagErrors } from './workflow-flags.js';
 import { BULLSWARM_DIR, drivableRunRefusal } from './cli-run-lookup.js';
 import { routePoolIssues, configuredPools } from './cli-pool-checks.js';
 import { launchDetachedResume } from './cli-launch.js';
+import { formatDeadline, isResetHeld } from './reset-wait.js';
 
 // --- workflow step restart ---------------------------------------------------
 // The caller's answer to a `looks stale` line. Nothing restarts on its own:
@@ -189,7 +190,15 @@ export async function rerunV2Step({
     const root = blockingRoot(state, stepId);
     return stepError(1, `step ${stepId} is blocked by ${root?.id ?? 'a failed dependency'} (${root?.status ?? 'failed'}); rerun or accept ${root?.id ?? 'it'} first`, base);
   }
-  if (status === 'pending' && !avoid.length) return stepError(1, `step ${stepId} has not run yet; nothing to rerun (add --avoid to keep it off a pool when it runs)`, base);
+  if (status === 'pending' && !avoid.length) {
+    // A step waiting for its pool's usage reset runs again by itself at the reset.
+    // Naming a pool to avoid amends its route, which drops the hold: it runs now.
+    if (isResetHeld(runtime)) {
+      return stepError(1, `step ${stepId} is waiting for its pool's usage reset until ${formatDeadline(runtime.resetWait.notBefore, now())} and runs again by itself; `
+        + `to run it now on another pool: bullswarm workflow step rerun ${id} ${stepId} --avoid <pool>`, base);
+    }
+    return stepError(1, `step ${stepId} has not run yet; nothing to rerun (add --avoid to keep it off a pool when it runs)`, base);
+  }
 
   // Pool names: ids stay, a label resolves to its id, anything else is refused.
   const configured = (pools ?? []).map((pool) => pool.name);

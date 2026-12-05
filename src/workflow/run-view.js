@@ -40,6 +40,7 @@ import { loopVerdictText } from './legacy-verification.js';
 import { NEEDS_YOU_LABELS } from './step-vocabulary.js';
 import { attemptAnswerLine, controlRowLines, roundTag, v3TimelineFacts } from './v3-timeline.js';
 import { waitingFacts } from './v3-display.js';
+import { resetWaitingSteps, resetWaitText } from './reset-wait.js';
 import { isOneStepRun } from './v3-phases.js';
 import { readRunFeatures, runFeatureFlags } from './run-features.js';
 
@@ -891,7 +892,9 @@ function workflowLiveLines(model, width, spinnerFrame, nowMs = Date.now()) {
   if (waiting) lines.push(`${glyphs().waiting} No live agents · ${waiting.label}`);
   if (!lines.length) {
     const liveness = model.row?.liveness ?? v2RunnerLiveness(state, { runDir: model.row?.runDir });
-    lines.push(stateFinishedAt(state)
+    const held = stateFinishedAt(state) || !liveness.alive ? [] : resetWaitingSteps(state);
+    if (held.length) for (const step of held) lines.push(`${glyphs().waiting} ${resetWaitText(step, new Date(nowMs))}`);
+    else lines.push(stateFinishedAt(state)
       ? `${glyphs().ok} No live agents · workflow ${state.lifecycle.status}`
       : liveness.alive ? `${glyphs().waiting} Waiting for the next dispatch`
       : `${glyphs().fail} Kernel not running · ${liveness.reason}`);
@@ -903,7 +906,7 @@ function workflowLiveLines(model, width, spinnerFrame, nowMs = Date.now()) {
   return { lines, running: runningAttempts.length + (plannerRunning ? 1 : 0) };
 }
 
-function workflowNextLines(model, width) {
+function workflowNextLines(model, width, nowMs = Date.now()) {
   const { state } = model;
   if (stateFinishedAt(state)) return [truncate(`${glyphs().ok} Workflow ${state.lifecycle.status === 'completed' ? 'complete' : state.lifecycle.status} - result is ready`, width)];
   const running = state.attempts.filter((attempt) => attempt.status === 'running');
@@ -916,7 +919,11 @@ function workflowNextLines(model, width) {
     if (state.cancellation?.requested) return [truncate(`${glyphs().waiting} Cancellation requested while paused · bullswarm workflow cancel ${token} finalizes it`, width)];
     return [truncate(`${glyphs().waiting} Waiting for the caller planner (${state.planner.awaiting.boundary}) · bullswarm workflow plan show ${token}`, width)];
   }
-  if (state.actions.some((action) => ['pending', 'ready'].includes(action.status))) return [`${glyphs().pending} Starting the next dependency-ready actions`];
+  // Steps waiting for their pool's usage reset start at the reset, not now.
+  const held = resetWaitingSteps(state);
+  const heldIds = new Set(held.map((step) => step.id));
+  if (state.actions.some((action) => ['pending', 'ready'].includes(action.status) && !heldIds.has(action.id))) return [`${glyphs().pending} Starting the next dependency-ready actions`];
+  if (held.length) return held.map((step) => truncate(`${glyphs().waiting} ${resetWaitText(step, new Date(nowMs))}`, width));
   return [`${glyphs().pending} Workflow Planner will reassess remaining gaps`];
 }
 
@@ -1146,7 +1153,7 @@ function runLivePresentation(model, { nowMs = Date.now(), runFollow = true } = {
     .filter((attempt) => attempt.finishedAt || attempt.status !== 'running')
     .sort((a, b) => (Date.parse(a.finishedAt ?? a.startedAt ?? '') || 0) - (Date.parse(b.finishedAt ?? b.startedAt ?? '') || 0))
     .at(-1) ?? null;
-  if (!selected) return { attempt: null, action: null, step: null, turn: null, event: null, running: false, stream: false };
+  if (!selected) return { attempt: null, action: null, step: null, turn: null, event: null, running: false, stream: false, resetWait: null };
   let step = null;
   try {
     step = stepPageModel({ row: model.row, assignments: model.assignments ?? [], pools: model.pools ?? [] }, {
@@ -1171,6 +1178,8 @@ function runLivePresentation(model, { nowMs = Date.now(), runFollow = true } = {
     stream: Boolean(presentationActivity?.available ?? activity?.available),
     events: Array.isArray(activity?.events) ? activity.events.length : (presentationActivity?.events ?? 0),
     turns: presentationActivity?.turns?.length ?? activity?.turns?.length ?? 0,
+    // The step this pane would show as `last finished` when it is in fact waiting for its pool's reset.
+    resetWait: running ? null : resetWaitingSteps(state).find((step) => step.id === selected.actionId) ?? null,
   };
 }
 
@@ -1222,11 +1231,12 @@ function runLiveLinesV2(live, width, { phone = width < 100, runFollow = true, no
   const tier = attempt.effort ?? attempt.routing?.effort ?? '—';
   const reasoning = reasoningText(attempt);
   const routing = `${reasoning ? `reasoning ${reasoning} · ` : ''}tier ${tier}`;
-  const status = live.running ? tint('live', 'amber') : dimCell('last finished');
+  const status = live.running ? tint('live', 'amber') : live.resetWait ? tint('waiting', 'amber') : dimCell('last finished');
   const liveCounts = `${live.turns ?? 0} turns · ${live.events ?? 0} events`;
   const title = `${status} · ${strong(attempt.actionId)} · ${paintPool(pool)}${phone ? '' : ` · ${modelName} · ${routing}`} · ${dimCell(duration)}${phone ? '' : ` · ${dimCounts(liveCounts)}`}`;
   const lines = [paintRule(rule(title, null, width))];
   if (pausedLine) lines.push(cut(` ${dimCell(pausedLine.trimStart())}`, width));
+  if (live.resetWait) lines.push(cut(` ${glyphs().waiting} ${resetWaitText(live.resetWait, new Date(nowMs))}`, width));
   // At phone width the model and its reasoning outrank the routing tier.
   if (phone) lines.push(cut(` ${modelName} · ${reasoning ? `reasoning ${reasoning}` : `tier ${tier}`} · ${dimCounts(liveCounts)}`, width));
   for (const item of live.step?.presentation?.header?.notDoneItems ?? []) {

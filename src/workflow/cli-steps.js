@@ -41,6 +41,7 @@ import { reviseV2Program } from './run-control.js';
 import { deserializeV2DurableState, serializeV2DurableState } from './v2-state.js';
 import { invalidStateRefusal } from './invalid-state.js';
 import { formatDuration } from './format-duration.js';
+import { isResetHeld } from './reset-wait.js';
 
 function readState(runDir) {
   return deserializeV2DurableState(readFileSync(join(runDir, 'state.json'), 'utf8'));
@@ -467,6 +468,7 @@ function stepFacts(state, definition, runtime) {
     deliverable: deliverable ? { ...deliverable, ...deliverableOutcome(runtime, failure, last) } : null,
     outputFile: runtime.outputFile ?? null,
     ...(acceptedByChoice(runtime) ? { acceptance: { reason: runtime.acceptance.reason, failureKind: runtime.acceptance.failureKind ?? null } } : {}),
+    ...(isResetHeld(runtime) ? { resetWait: { until: runtime.resetWait.notBefore, why: runtime.resetWait.why ?? null } } : {}),
     ...(runtime.skipped ? { skipped: { loopId: runtime.skipped.loopId, round: runtime.skipped.round, why: runtime.skipped.why } } : {}),
     ...(failure && runtime.status !== 'succeeded' ? { failure: { kind: failure.kind ?? null, why: failure.message ?? null } } : {}),
   };

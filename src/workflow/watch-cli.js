@@ -1,4 +1,5 @@
 import { withV2Cancellation } from './v2-cancellation.js';
+import { formatDeadline } from './reset-wait.js';
 // Low-noise, non-interactive workflow progress watcher.
 // A run is event-based by default: one attach line, then one line per notable
 // event and silence while work is merely in progress. `--once` and `--classic`
@@ -484,20 +485,6 @@ function staleFor(probe, state, { attempt, actionId }, nowMs) {
 // an earlier version: `usage limit: "..." · pool paused until
 // 2026-09-08T14:59:59.000Z`.
 const ISO_TIMESTAMP_RE = /\b\d{4}-\d{2}-\d{2}T[\d:.]+Z\b/;
-
-// Human deadline: HH:MM local when the deadline falls on the same calendar
-// day as `now`, else the full ISO timestamp so the date is never ambiguous.
-function formatDeadline(untilIso, now) {
-  if (!untilIso) return 'unknown';
-  const until = new Date(untilIso);
-  if (Number.isNaN(until.getTime())) return 'unknown';
-  const reference = now instanceof Date ? now : new Date(now);
-  const sameDay = until.getFullYear() === reference.getFullYear()
-    && until.getMonth() === reference.getMonth()
-    && until.getDate() === reference.getDate();
-  if (!sameDay) return untilIso;
-  return `${String(until.getHours()).padStart(2, '0')}:${String(until.getMinutes()).padStart(2, '0')}`;
-}
 
 // An ISO string for a time given as epoch ms or as a parseable string; null
 // for anything else.

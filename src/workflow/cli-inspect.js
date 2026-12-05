@@ -18,6 +18,7 @@ import { readJsonSafe } from '../lib/fsjson.js';
 import { readDecisionLog } from '../lib/state.js';
 import { flagErrors } from './workflow-flags.js';
 import { BULLSWARM_DIR, legacyRunRefusal } from './cli-run-lookup.js';
+import { isResetHeld } from './reset-wait.js';
 
 export function wfEvents(opts, { ensureHome } = {}) {
   if (opts.help) {
@@ -201,6 +202,7 @@ export function v2ActionJson(resolved, state, actionId) {
       artifactIds: actionState?.artifactIds ?? [],
       lastFailure: actionState?.lastFailure ?? null,
       ...(actionState?.acceptance ? { acceptance: actionState.acceptance } : {}),
+      ...(isResetHeld(actionState) ? { resetWait: { until: actionState.resetWait.notBefore, why: actionState.resetWait.why ?? null } } : {}),
     },
     // Each attempt as stored, including `retryOf` on one the dispatcher
     // started because of an earlier one (stage 3).

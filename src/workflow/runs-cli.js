@@ -40,6 +40,7 @@ import { parkedFailures, parkedWaitingFor, waitingDocument, waitingOutcomeLines 
 import { isProgramV3 } from './program-v3.js';
 import { resultAnswerLines } from './answers.js';
 import { writeCache } from '../lib/pools-cache.js';
+import { formatDeadline, isResetHeld } from './reset-wait.js';
 
 // A v3 run reports facts per step, so its printed result leaves out the v2
 // fields the stored envelope still carries: `verified`, the implicit goal
@@ -323,7 +324,7 @@ function legacyRunName(r) {
 // One line per program action showing the routing acceptance resolved, with
 // `kind` next to lane/effort whenever the author supplied one. Programs
 // written before kinds existed print exactly what they printed before.
-export function printV2ProgramRouting(state) {
+export function printV2ProgramRouting(state, now = new Date()) {
   const actions = Array.isArray(state?.program?.actions) ? state.program.actions : [];
   if (!actions.length) return;
   const runtimes = new Map((state.actions ?? []).map((entry) => [entry.id, entry]));
@@ -335,8 +336,9 @@ export function printV2ProgramRouting(state) {
     // One a dry loop skipped ran no worker (0.38.12): it reads skipped, not succeeded.
     const status = runtime?.status === 'succeeded' && runtime.acceptance && !Array.isArray(runtime.acceptance.requirements)
       ? 'accepted' : runtime?.status === 'succeeded' && runtime.skipped ? 'skipped (nothing to fix)' : runtime?.status ?? 'unknown';
+    const shown = isResetHeld(runtime) ? `pending (waiting for usage reset until ${formatDeadline(runtime.resetWait.notBefore, now)})` : status;
     const route = routeSummary(action.route);
-    console.log(`  ${String(action.id).padEnd(24)} ${action.lane ?? '?'}/${action.effort ?? '?'}${kind}${role}  ${status}${route ? `  route ${route}` : ''}`);
+    console.log(`  ${String(action.id).padEnd(24)} ${action.lane ?? '?'}/${action.effort ?? '?'}${kind}${role}  ${shown}${route ? `  route ${route}` : ''}`);
   }
 }
 

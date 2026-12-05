@@ -12,6 +12,7 @@ import { countRetries, declaredEvidence, NEEDS_YOU_LABELS, REFUSAL_TEXT, roleOf,
 import { readRunFeatures, runFeatureFlags } from './run-features.js';
 import { formatDuration } from './format-duration.js';
 import { isProgramV3 } from './program-v3.js';
+import { isResetHeld } from './reset-wait.js';
 
 const LINE_CHARS = 160;
 const LIST_CAP = 5;
@@ -100,7 +101,7 @@ function neighbours(state, stepId) {
   const status = (id) => runtimeOf(state, id)?.status ?? 'pending';
   // A pending step held for its pool's usage reset runs again at the reset:
   // it is in flight, not idle (v2-runtime.js resetHolds).
-  const held = (id) => status(id) === 'pending' && Boolean(runtimeOf(state, id)?.resetWait?.notBefore);
+  const held = (id) => isResetHeld(runtimeOf(state, id));
   const stillRunning = order.filter((id) => id !== stepId && (['running', 'waiting'].includes(status(id)) || held(id)));
   const reach = new Set([stepId]);
   let grew = true;

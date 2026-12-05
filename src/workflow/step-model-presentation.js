@@ -23,6 +23,7 @@ import {
 } from './step-model-text.js';
 import { stepTurns, preludeRows } from './step-model-turn-rows.js';
 import { textOrNull, clone, dateMs } from './step-model-values.js';
+import { isResetHeld, resetWaitText } from './reset-wait.js';
 
 function shortHomePath(path, homeDir) {
   const value = textOrNull(path);
@@ -136,6 +137,8 @@ function stepPresentation({
       // past its box (`box 20m` otherwise). Null when the attempt had none.
       earlyText: returnedEarlyText(selected),
       notDoneItems: returnedEarlyItems(selected),
+      // A step waiting for its pool's usage reset: why it is idle and when it runs again.
+      resetWaitText: isResetHeld(action) ? resetWaitText({ id: identity?.actionId ?? action.id, until: action.resetWait.notBefore }, new Date(nowMs ?? Date.now())) : null,
       boxText: timeBoxText(selected, { durationMs: selected?.durationMs }),
     },
     activity: {

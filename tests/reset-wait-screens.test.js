@@ -91,7 +91,7 @@ test('run view Next and live lines name the waiting step when only held steps ar
   const next = workflowNextLines(model, 160, SAME_DAY.getTime()).join('\n');
   assert.ok(next.includes(WAIT_TEXT), next);
   assert.ok(!next.includes('Starting the next dependency-ready actions'), next);
-  const live = workflowLiveLines(model, 160, 0, SAME_DAY.getTime()).join('\n');
+  const live = workflowLiveLines(model, 160, 0, SAME_DAY.getTime()).lines.join('\n');
   assert.ok(live.includes(WAIT_TEXT), live);
   assert.ok(!live.includes('Waiting for the next dispatch'), live);
   // Another day: the full ISO time, never an ambiguous HH:MM.
