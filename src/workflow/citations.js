@@ -7,12 +7,15 @@
 // the check runs, right after the worker, so the tree is the one it saw.
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
-import { readPaths } from './outside-writes.js';
+import { namedPaths, readPaths } from './outside-writes.js';
 
 export const CITATIONS_MAX_CHECKED = 200;
 export const CITATIONS_BAD_KEPT = 10;
 const MAX_READ_BYTES = 5 * 1024 * 1024;
 const NO_READS = 'no reads recorded';
+// Folders and paths named in shell commands (cd targets, rg/sed/cat paths) are
+// roots too: codex, command-code and agy workers read through the shell.
+const SHELL_ROOTS_MAX = 50;
 // A URL is removed before cites are looked for, so `https://x.com/a.js:3` and
 // `https://example.com:443` never read as cites.
 const URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
@@ -90,7 +93,13 @@ const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(p
  */
 export function checkCitations({ value, dirs = [], calls = [], baseDir = null } = {}) {
   const cites = findCitations(value);
-  const files = readPaths(calls ?? [], baseDir ?? dirs[0] ?? null);
+  const base = baseDir ?? dirs[0] ?? null;
+  const shell = namedPaths(calls ?? [], base);
+  const shellRoots = shell.dirs.slice(0, SHELL_ROOTS_MAX);
+  // Files read through a tool, then paths named in commands (a path may be a file).
+  const files = [...new Set([...readPaths(calls ?? [], base), ...shellRoots])];
+  // A command naming no path (`ls`, relative reads) is not a read we can follow.
+  const readSomething = files.length > 0;
   const linesOf = counter();
   let resolved = 0;
   let unresolvedByDirs = 0;
@@ -98,7 +107,10 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
   for (const item of cites.slice(0, CITATIONS_MAX_CHECKED)) {
     const path = expandHome(item.path);
     const direct = isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path));
-    const fromReads = isAbsolute(path) ? [] : files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path));
+    const fromReads = isAbsolute(path) ? [] : [
+      ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
+      ...shellRoots.map((dir) => join(dir, path)),
+    ];
     const fits = (candidate) => { const known = linesOf(candidate); return known && item.end <= known.lines && item.start >= 1; };
     if (direct.some(fits)) { resolved += 1; continue; }
     unresolvedByDirs += 1;
@@ -107,7 +119,7 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
     const past = item.start < 1 ? item.start : item.end;
     bad.push({ cite: item.cite, why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' });
   }
-  if (unresolvedByDirs > 0 && !files.length) return { checked: false, total: cites.length, resolved, bad: [], why: NO_READS };
+  if (unresolvedByDirs > 0 && !readSomething) return { checked: false, total: cites.length, resolved, bad: [], why: NO_READS };
   return { checked: true, total: cites.length, resolved, bad: bad.slice(0, CITATIONS_BAD_KEPT) };
 }
 
