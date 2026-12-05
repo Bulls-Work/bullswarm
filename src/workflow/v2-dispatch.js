@@ -29,7 +29,7 @@ import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { REFUSAL_TEXT, declaredDeliverable, declaredEvidence, deliverableTypeOf, failureClassOf, roleOf } from './step-vocabulary.js';
 import { poolPassesRoute, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { holdPins } from '../lib/pool-limits.js';
-import { drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 import { isV3Step } from './program-v3.js';
 import {
   evidenceEnv, evidenceFailureWhy, evidenceSchemaBaseline, evidenceScope, removeCreatedOutOfScope,
@@ -42,6 +42,7 @@ import {
 import { claudeCache5mFor, CLAUDE_CACHE_5M_VARIABLE } from './claude-cache-5m.js';
 import { createFileChangeClock } from '../lib/stale.js';
 import { authHoldActive, preparePools, retryPoolTiers, retryTierNote, selectedModel } from './dispatch-pools.js';
+import { activeCools, clearCoolLevel, recordThrottle } from '../lib/throttle-cool.js';
 import { authHoldText, clearAuthHolds, recordAuthFailure } from '../lib/auth-hold.js';
 import { createNewGroundTracker } from '../lib/new-ground.js';
 import { attemptPaths, evidenceLogFile, fileBytes, runIdFromPaths, withAttemptArtifacts } from './dispatch-attempt-files.js';
@@ -93,6 +94,9 @@ function cutChars(text, limit) {
 // still sat out on the same pool. A longer one goes to the caller, told when
 // the provider said to try again.
 export const MARKED_THROTTLE_MAX_WAIT_MS = 2 * 60_000;
+// Steps released by one pool cool-off (throttle-cool.js) come back spread
+// over up to this much past its end, not in the same second.
+export const COOL_STEP_JITTER_MS = 15_000;
 
 // A refusal at start (a sign-in failure, or a model the plan does not
 // include, before any work) is picked again at once and never spends the
@@ -415,11 +419,22 @@ async function dispatchUncapped({
   };
   // The draining pools the last prepare() kept out, for the pick's reason.
   let keptOffDraining = new Map();
+  // The live pool cool-offs (throttle-cool.js) laid on a pool list: the
+  // list may be cached from before another step's throttle, so the state
+  // file is read once per pick. A home that cannot be read adds none.
+  const withLiveCools = (poolList, at) => {
+    if (!bullswarmDir) return poolList;
+    let cools;
+    try { cools = activeCools(loadCoreState(bullswarmDir)?.pools, poolList.map((pool) => pool.name), at); } catch { return poolList; }
+    return poolList.map((pool) => (cools[pool.name] && pool.throttleCool?.until !== cools[pool.name].until
+      ? { ...pool, throttleCool: cools[pool.name] } : pool));
+  };
   // The pools that can take work now, read live, less the draining ones.
-  const prepare = (poolList) => {
+  // `coolExempt` names the pool a throttle backoff replays.
+  const prepare = (poolList, { coolExempt = null } = {}) => {
     const at = now();
-    const prepared = preparePools(poolList, action, effort, {
-      preferredModel, strictPool, now: at, routeFilter,
+    const prepared = preparePools(withLiveCools(poolList, at), action, effort, {
+      preferredModel, strictPool, now: at, routeFilter, coolExempt,
     }).filter((pool) => !failedProbes.has(pool.name) && inLiveGroup(pool));
     keptOffDraining = drainingAt(prepared, at);
     return keptOffDraining.size ? prepared.filter((pool) => !keptOffDraining.has(pool.name)) : prepared;
@@ -441,6 +456,31 @@ async function dispatchUncapped({
       });
     } catch { /* the in-dispatch dead group still applies */ }
   };
+  // A transient rate limit cools the pool for every pick on this machine
+  // (throttle-cool.js); returns the cool-off's end (epoch ms), or null. A
+  // success resets the ladder, never a running cool-off. A home that cannot
+  // be written must not fail the step.
+  const random = dependencies.random ?? Math.random;
+  const coolPool = (pool, verdict) => {
+    if (!bullswarmDir) return null;
+    try {
+      let until = null;
+      updateCoreState(bullswarmDir, (state) => {
+        until = recordThrottle(state, pool.name, now(), { waitMs: verdict?.throttleWaitMs ?? null, jitter: random() }).until;
+      });
+      return toMs(until);
+    } catch { return null; }
+  };
+  const resetCoolLevel = (pool) => {
+    if (!bullswarmDir) return;
+    try {
+      if (!(Number(loadCoreState(bullswarmDir)?.pools?.[pool.name]?.throttleCool?.level) > 0)) return;
+      updateCoreState(bullswarmDir, (state) => (clearCoolLevel(state, [pool.name]) ? undefined : false));
+    } catch { /* the next cool-off only starts a level higher */ }
+  };
+  // §7: a new pick whose only capable pools are out for cool-offs waits once
+  // for the soonest end when it is within MARKED_THROTTLE_MAX_WAIT_MS.
+  let coolWaited = false;
   const safeCoreState = () => {
     try { return loadCoreState(bullswarmDir); } catch { return null; }
   };
@@ -591,7 +631,7 @@ async function dispatchUncapped({
     // attempt starts. A backoff replays its own pool only: when that pool can
     // no longer take the step (a window at its limit, or draining)
     // the step goes to the caller, never to another pool.
-    const candidates = prepare(allPools);
+    const candidates = prepare(allPools, { coolExempt: backoffReplay ? replay.name : null });
     const remaining = [];
     const replayed = replay ? candidates.find((candidate) => candidate.name === replay.name) : null;
     if (backoffReplay && !replayed) {
@@ -619,8 +659,29 @@ async function dispatchUncapped({
     }
     const routePools = pinned ? [pinned] : remaining;
     // Nothing can take the step now: it goes to the caller with each capable
-    // pool's reason and return time (the failure below), never a wait.
-    if (!routePools.length) break;
+    // pool's reason and return time (the failure below), never a wait. The
+    // one exception (design 0.42 §7): every pool the step could take is out
+    // only for a rate-limit cool-off and the soonest ends within
+    // MARKED_THROTTLE_MAX_WAIT_MS; the step waits for it once (not a retry)
+    // and picks again.
+    if (!routePools.length) {
+      if (!backoffReplay && !gatePin && !coolWaited && bullswarmDir) {
+        const at = now();
+        const wouldTake = preparePools(withLiveCools(allPools, at), action, effort, {
+          preferredModel, strictPool, now: at, routeFilter, ignoreCool: true,
+        }).filter((pool) => !failedProbes.has(pool.name) && inLiveGroup(pool) && !tried.has(pool.name));
+        const ends = wouldTake.map((pool) => toMs(pool.throttleCool?.until));
+        if (wouldTake.length && ends.every((end) => end != null && end > at)) {
+          const wait = Math.min(...ends) - at;
+          if (wait <= MARKED_THROTTLE_MAX_WAIT_MS) {
+            coolWaited = true;
+            await backoff(wait + Math.floor(random() * COOL_STEP_JITTER_MS));
+            continue;
+          }
+        }
+      }
+      break;
+    }
     const pickStrictPool = gatePick ?? strictPool;
     const pickAt = now();
     let routingPools = routePools.filter((candidate) => !failedProbes.has(candidate.name));
@@ -1182,6 +1243,10 @@ async function dispatchUncapped({
     // out of their picks (auth-hold.js). A success clears the hold.
     if (kind === 'auth' && !verdict.ok) holdSignIn(pool, true);
     else if (verdict.ok) holdSignIn(pool, false);
+    // Every throttle cools the pool for other picks, an act step's and a
+    // long named wait's included (throttle-cool.js); a usage limit never.
+    const coolUntil = kind === 'throttle' && !verdict.ok ? coolPool(pool, verdict) : null;
+    if (verdict.ok) resetCoolLevel(pool);
     // A refusal at start: the provider refused the sign-in or the model before
     // the worker changed a file or made a tool call. It did no work, so the
     // pick is made again at once with the new fact applied, and the step's
@@ -1209,7 +1274,8 @@ async function dispatchUncapped({
     // The pools that can take work now, read live once for what follows this
     // failure.
     let liveNow = null;
-    const pickableLive = () => (liveNow ??= prepare(allPools));
+    // The failed pool's own cool-off never blocks its backoff.
+    const pickableLive = () => (liveNow ??= prepare(allPools, { coolExempt: pool.name }));
     // One decision for a rate limit. A wait the provider named that is too
     // long to sit out is never slept: the caller is told when to try again. A
     // transient one backs off on the same pool, never counted, only while that
@@ -1224,7 +1290,11 @@ async function dispatchUncapped({
       backoffBlocked = null;
       const actStarted = roleOf(action) === 'act' && !workerNeverStarted(verdict);
       if (kind === 'throttle' && namedReturn == null && throttleRetries < MAX_THROTTLE_RETRIES && !actStarted) {
-        if (!leftAfterProcessFailure.has(pool.name) && pickableLive().some((candidate) => candidate.name === pool.name)) {
+        // A cool-off running past MARKED_THROTTLE_MAX_WAIT_MS is not sat
+        // out: the step goes to the caller, back at the cool-off's end.
+        if (coolUntil != null && coolUntil - now() > MARKED_THROTTLE_MAX_WAIT_MS) {
+          backoffBlocked = pool.name;
+        } else if (!leftAfterProcessFailure.has(pool.name) && pickableLive().some((candidate) => candidate.name === pool.name)) {
           limitsBackoffNow = true;
         } else {
           backoffBlocked = pool.name;
@@ -1355,6 +1425,8 @@ async function dispatchUncapped({
             : 'failed',
       failureKind: kind,
       why: verdict.why ?? null,
+      // The end of the cool-off this throttle wrote or extended (throttle-cool.js).
+      ...(coolUntil != null ? { coolUntil: new Date(coolUntil).toISOString() } : {}),
       usage: clone(verdict.meta?.usage ?? null),
       wallSec: verdict.meta?.wallSec ?? null,
       willRetry: willRecover,
@@ -1502,10 +1574,15 @@ async function dispatchUncapped({
     } else if (next.sameBackoff) {
       throttleRetries += 1;
       replayPool = pool;
-      await backoff(throttleBackoffMs(throttleRetries, {
-        waitMs: verdict.throttleWaitMs,
-        jitter: (dependencies.random ?? Math.random)(),
-      }));
+      // The short backoff is the floor; the pool's cool-off end (read fresh:
+      // another step may have extended it) plus a 0-15 s spread wins when
+      // later. Waiting out a cool-off is not a retry (throttleRetries counts
+      // only this step's own throttled attempts).
+      const own = throttleBackoffMs(throttleRetries, { waitMs: verdict.throttleWaitMs, jitter: random() });
+      let coolEnd = coolUntil;
+      try { coolEnd = toMs(loadCoreState(bullswarmDir)?.pools?.[pool.name]?.throttleCool?.until) ?? coolUntil; } catch { /* the written end stands */ }
+      const coolWait = coolEnd == null ? 0 : coolEnd - now() + Math.floor(random() * COOL_STEP_JITTER_MS);
+      await backoff(Math.max(own, coolWait));
     } else if (kind === 'stalled') {
       fallbackWhy = verdict?.meta?.stalledBy === 'no-progress'
         ? `fallback from ${pool.name} after no file change for ${Math.round(noProgressSec)}s`
@@ -1525,7 +1602,7 @@ async function dispatchUncapped({
   // that window's reset, so the reason is the limit, never a missing tier
   // (§2.1). A pool off the step's lane is not capable there.
   const onLane = (pool) => servesLane(pool, lane);
-  const capable = preparePools(allPools, action, effort, {
+  const capable = preparePools(withLiveCools(allPools, now()), action, effort, {
     preferredModel, strictPool, now: now(), routeFilter, ignoreBurstGate: true,
   }).filter((pool) => !failedProbes.has(pool.name) && onLane(pool));
   const endAt = now();
@@ -1557,6 +1634,11 @@ async function dispatchUncapped({
     const limited = operatorLimitPart(viewedCapable.get(pool.name) ?? pool, endAt, holdPinsHere);
     if (limited) parts.push(limited);
     if (draining.has(pool.name)) parts.push(drainingPart(draining.get(pool.name)));
+    // A rate-limit cool-off (throttle-cool.js) is a reason only when no usage
+    // limit holds the pool (that outranks a minute's cool-off, known end or
+    // not); a pinned pool is dispatched through it.
+    const cool = pool.name === strictPool || parts.some((part) => part[2]) ? null : coolPart(pool, endAt);
+    if (cool) parts.push(cool);
     if (!parts.length) {
       // A pool the step left after a process failure cannot take its retry.
       if (leftAfterProcessFailure.has(pool.name)) held.push({ pool: pool.name, text: `${pool.name} already failed on this step`, limit: false, back: null });

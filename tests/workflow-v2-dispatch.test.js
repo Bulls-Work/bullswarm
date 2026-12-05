@@ -2085,8 +2085,11 @@ test('a transient limit retries the same pool after a short backoff and stores n
   });
   assert.equal(result.ok, true);
   assert.deepEqual(result.attempts.map((attempt) => attempt.pool), ['luna-1', 'luna-1']);
-  assert.deepEqual(slept, [20_000]);
-  assert.deepEqual(h.core.pools, {}, 'a throttle stores nothing on the pool');
+  // Design 0.42: the pool's cool-off end (60 s, then 120 s on the ladder) sets
+  // the wait when later than the 20/60 s backoff; the harness clock ticks 1 s per read.
+  assert.deepEqual(slept, [57_000]);
+  assert.deepEqual(Object.keys(h.core.pools), ['luna-1'], 'a throttle stores only the pool\'s cool-off');
+  assert.equal(h.core.pools['luna-1'].throttleCool.level, 0);
 });
 
 // --- stage 2: evidence inside dispatch (E4, E13-E17, E30) --------------------
@@ -3373,12 +3376,14 @@ test('failure rule: a spent window with its reset known is quota: the step goes 
   assert.equal(transient.result.attempts[0].failureKind, 'throttle');
   assert.deepEqual(pickedPools(transient.result), ['luna-1', 'luna-1'], 'no move to luna-2');
   assert.deepEqual(retryFacts(transient.result).map((fact) => fact?.how ?? null), [null, 'wait']);
-  assert.deepEqual(slept, [20_000]);
+  // Design 0.42: the pool's cool-off end (60 s, then 120 s on the ladder) sets
+  // the wait when later than the 20/60 s backoff; the harness clock ticks 1 s per read.
+  assert.deepEqual(slept, [57_000]);
 });
 
 // --- stage 3: usage limits, the transient rate-limit backoff, held pools ----
 
-test('failure rule: a transient "too many requests" backs off twice on its only pool, then the caller with no time', async () => {
+test('failure rule: a transient "too many requests" backs off twice on its only pool, then the caller, back at the cool-off end', async () => {
   const clock = fakeClock();
   const tooMany = () => limitNotice({ limit: 'throttle', line: 'Error: 429 Too Many Requests' });
   const { result, core } = await ruleDispatch([tooMany(), tooMany(), tooMany(), good], {
@@ -3389,10 +3394,13 @@ test('failure rule: a transient "too many requests" backs off twice on its only 
   assert.deepEqual(pickedPools(result), ['luna-1', 'luna-1', 'luna-1']);
   assert.deepEqual(result.attempts.map((attempt) => attempt.failureKind), ['throttle', 'throttle', 'throttle']);
   assert.deepEqual(retryFacts(result).map((fact) => fact?.how ?? null), [null, 'wait', 'wait']);
-  assert.deepEqual(clock.slept, [20_000, 60_000]);
-  assert.equal(Object.hasOwn(result, 'retryAfter'), false);
+  // Design 0.42: the pool's cool-off end (60 s, then 120 s on the ladder) sets
+  // the wait when later than the 20/60 s backoff; the harness clock ticks 1 s per read.
+  assert.deepEqual(clock.slept, [59_997, 119_997]);
+  // The pool's cool-off end is now when it is back.
+  assert.equal(result.retryAfter, core.pools['luna-1'].throttleCool.until);
   assert.equal(result.verdict.why, 'rate limited (transient): "Error: 429 Too Many Requests" · meter not read, below 95%; no spent window with a reset named');
-  assert.deepEqual(core.pools, {});
+  assert.deepEqual(Object.keys(core.pools), ['luna-1'], 'only the pool\'s cool-off is stored');
 });
 
 // Cloudflare Workers AI 3021 (bs-cf-ratelimit-1124): 20 requests a minute per
@@ -3407,7 +3415,9 @@ test('failure rule: a rate limit backs off on the same pool with jitter, and kee
   });
   assert.equal(jittered.result.ok, true);
   assert.deepEqual(pickedPools(jittered.result), ['luna-1', 'luna-1', 'luna-1'], 'never another pool');
-  assert.deepEqual(slept, [25_000, 75_000], 'the 20 s and 60 s steps, each plus half its jitter span');
+  // Design 0.42: the pool's cool-off end (60 s, then 120 s on the ladder) sets
+  // the wait when later than the 20/60 s backoff; the harness clock ticks 1 s per read.
+  assert.deepEqual(slept, [72_000, 75_000], 'the cool-off end plus its jitter and half the 15 s step spread');
 
   // After a rate-limit wait, a real provider failure still gets the step's one
   // retry, on another pool.
@@ -3459,7 +3469,9 @@ test('failure rule: a backoff whose pool\'s meter reads its window at the limit 
   assert.equal(result.failureKind, 'quota', 'the pool\'s own usage limit');
   assert.equal(result.attempts[0].failureKind, 'throttle', 'the attempt keeps what it hit');
   assert.deepEqual(pickedPools(result), ['luna-1'], 'no uncounted move to luna-2');
-  assert.deepEqual(clock.slept, [20_000]);
+  // Design 0.42: the pool's cool-off end (60 s, then 120 s on the ladder) sets
+  // the wait when later than the 20/60 s backoff; the harness clock ticks 1 s per read.
+  assert.deepEqual(clock.slept, [59_997]);
   assert.equal(result.retryAfter, new Date(until).toISOString());
   const noRetry = ` · no retry: luna-1 at its 5-hour limit until ${new Date(until).toISOString()}`;
   assert.equal(result.verdict.why, `${transientVerdict().why}${noRetry}`);
@@ -3707,9 +3719,11 @@ test('failure rule: a transient rate limit backs off twice on the same pool, the
   assert.equal(result.ok, false);
   assert.equal(result.failureKind, 'throttle');
   assert.deepEqual(pickedPools(result), ['luna-1', 'luna-1', 'luna-1'], 'no move to another pool');
-  assert.deepEqual(slept, [20_000, 60_000]);
+  // Design 0.42: the pool's cool-off end (60 s, then 120 s on the ladder) sets
+  // the wait when later than the 20/60 s backoff; the harness clock ticks 1 s per read.
+  assert.deepEqual(slept, [57_000, 60_000]);
   assert.deepEqual(retryFacts(result).map((fact) => fact?.how ?? null), [null, 'wait', 'wait']);
-  assert.deepEqual(core.pools, {}, 'nothing is stored on the pool');
+  assert.deepEqual(Object.keys(core.pools), ['luna-1'], 'only the pool\'s cool-off is stored');
   // One backoff, then it works.
   const eased = await ruleDispatch([transientVerdict(), good], { dependencies: { sleep: async () => {} } });
   assert.equal(eased.result.ok, true);

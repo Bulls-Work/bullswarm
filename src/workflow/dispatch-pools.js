@@ -7,6 +7,7 @@ import { modelFamily } from '../lib/model-family.js';
 import { isFree, modelFamilyOf } from '../lib/route.js';
 import { windowSpent } from '../meters/framework.js';
 import { authHoldText } from '../lib/auth-hold.js';
+import { coolActive } from '../lib/throttle-cool.js';
 import { disabledModelsForPool, resolveDispatchModel, selectedModelsForTier } from '../lib/strategy.js';
 import { poolPassesRoute } from './step-route.js';
 
@@ -80,6 +81,12 @@ export function preparePools(pools, action, effort, {
   // The step's route (step-route.js resolveRouteFilter): a hard filter on
   // every list this builds, before any ranking (D18).
   routeFilter = null,
+  // The pool a throttle backoff replays: its own cool-off must not block it
+  // (throttle-cool.js); every other pick leaves a cooling pool out.
+  coolExempt = null,
+  // Leave cooling pools in: which pools a step would have were no pool
+  // cooling (v2-dispatch.js, a pick that waits for a cool-off to end).
+  ignoreCool = false,
 } = {}) {
   const available = [];
   for (const pool of pools) {
@@ -89,7 +96,10 @@ export function preparePools(pools, action, effort, {
     // A pinned pool is dispatched through a dispatch-time sign-in hold (the
     // caller chose it); its route reason names the hold (v2-dispatch.js).
     const signInDead = pool.meterSignInFailed === true || (authHoldActive(pool, now) && pool.name !== strictPool);
-    if (pool.enabled === false || (!ignoreBurstGate && (windowSpent(pool, now) || signInDead))) continue;
+    // A pool cooling after a rate limit (throttle-cool.js) is out the same
+    // way, except the caller's pin and the backoff replaying it.
+    const cooling = !ignoreCool && coolActive(pool, now) && pool.name !== strictPool && pool.name !== coolExempt;
+    if (pool.enabled === false || (!ignoreBurstGate && (windowSpent(pool, now) || signInDead || cooling))) continue;
     if (routeFilter && !poolPassesRoute(pool, routeFilter)) continue;
     if (buildCheckRefusal(pool, action)) continue;
     const connector = pool.connector ?? pool;

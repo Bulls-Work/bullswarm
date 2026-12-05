@@ -10,6 +10,7 @@ import { BURST_BLOCK_PCT, windowSpent } from '../meters/framework.js';
 import { authHoldActive, meterSignInDead, meterSignInText } from './dispatch-pools.js';
 import { PINNED_ALLOWED, operatorLimit, poolIsPinned } from '../lib/pool-limits.js';
 import { checkRefusalWhy } from './check-refusal.js';
+import { coolActive } from '../lib/throttle-cool.js';
 
 function toMs(value) {
   if (value == null || value === '') return null;
@@ -54,6 +55,18 @@ export function signInPart(pool, at = Date.now()) {
   // heldEntry adds "until <back>", so the hold's own "retry after" goes.
   const text = meterSignInText(pool, at);
   return [back == null ? text : text.replace(`, retry after ${pool.authHold.until}`, ''), back, false];
+}
+
+/**
+ * A pool cooling after a rate limit (throttle-cool.js) as a held reason,
+ * back at the cool-off's end, or null. heldEntry adds "until <back>".
+ */
+export function coolPart(pool, at = Date.now()) {
+  if (!coolActive(pool, at)) return null;
+  const since = toMs(pool.throttleCool.at);
+  const seconds = since == null ? null : Math.max(0, Math.floor((at - since) / 1000));
+  const age = seconds == null ? '' : ` ${seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`} ago`;
+  return [`rate-limited${age}, cooling`, toMs(pool.throttleCool.until), false];
 }
 
 /** A pool the forecast says would run out mid-step (`{ until, forecast }`) as a held reason. */

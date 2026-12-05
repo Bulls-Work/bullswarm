@@ -495,6 +495,7 @@ test('R4 guard: dispatch waits on the same pool after a generic-stream 3021, wit
     const providerFail = { ok: false, failureKind: 'provider', why: 'provider stream reported error', meta: { exitCode: 1, wallSec: 1 } };
     const verdicts = [throttled, providerFail, good];
     const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+    const clock = { at: Date.parse('2026-11-28T10:00:00Z') };
     const result = await dispatchV2Action({
       action: { id: 'tests', lane: 'analyze', effort: 'low' }, taskText: 'look', targetDir: root,
       paths: { taskFile: join(root, 'task-tests.md'), outFile: join(root, 'out-tests.md') },
@@ -503,7 +504,10 @@ test('R4 guard: dispatch waits on the same pool after a generic-stream 3021, wit
         watchOnce: async () => verdicts.shift(),
         loadState: () => structuredClone(core),
         saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
-        uuid: () => 'session-fixed', sleep: tick, capsPollMs: 1, random: () => 0,
+        // The clock moves with each wait, so the pool's cool-off (design
+        // 0.42) has ended when the step's one retry comes.
+        now: () => clock.at,
+        uuid: () => 'session-fixed', sleep: async (ms) => { clock.at += ms; await tick(); }, capsPollMs: 1, random: () => 0,
       },
     });
     const attempts = result.attempts ?? [];

@@ -24,6 +24,7 @@
 // pool view actually came from.
 
 import { activeAuthHolds } from './auth-hold.js';
+import { activeCools } from './throttle-cool.js';
 import { loadState } from './state.js';
 import { latestPoolToggle } from './pool-toggle.js';
 import {
@@ -211,6 +212,11 @@ export function buildPools(bullswarmDir, now = Date.now(), readings = {}, opts =
   const authHolds = activeAuthHolds(state.pools, connectors, now);
   for (const p of pools) {
     if (authHolds[p.name]) p.authHold = authHolds[p.name];
+  }
+  // A rate limit cools the pool itself for a minute or more (throttle-cool.js).
+  const cools = activeCools(state.pools, connectors, now);
+  for (const p of pools) {
+    if (cools[p.name]) p.throttleCool = cools[p.name];
   }
 
   for (const p of pools) {

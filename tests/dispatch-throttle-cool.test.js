@@ -52,7 +52,7 @@ function fixture() {
   const clock = { at: T0 };
   let runs = 0;
   // `verdicts` maps pool name to a list served in order (each a verdict or a function).
-  const go = async (verdicts, { pools = [connector('a'), connector('b')], strictPool = null, preferredPool = 'a', act = action, bullswarmDir = home, random = () => 0 } = {}) => {
+  const go = async (verdicts, { pools = [connector('a'), connector('b')], strictPool = null, preferredPool = 'a', act = action, bullswarmDir = home, random = () => 0, extra = {} } = {}) => {
     const dir = join(root, `run-${++runs}`);
     mkdirSync(dir);
     const served = Object.fromEntries(Object.entries(verdicts).map(([name, list]) => [name, [...list]]));
@@ -71,6 +71,7 @@ function fixture() {
           if (!item) throw new Error(`no verdict left for ${c.name}`);
           return typeof item === 'function' ? item({ paths }) : item;
         },
+        ...extra,
       },
     });
     return { result, slept };
@@ -144,7 +145,7 @@ test('a cool-off longer than 2 minutes is not slept: the step goes to the caller
     assert.equal(result.attempts.length, 1);
     const until = new Date(T0 + 4 * MIN).toISOString();
     assert.equal(f.cool('a').until, until);
-    assert.equal(result.verdict.retryAfter, until);
+    assert.equal(result.retryAfter, until);
     assert.match(result.verdict.why, new RegExp(`no retry: a rate-limited 0s ago, cooling until ${until.replace(/\./g, '\\.')}`));
   } finally { f.cleanup(); }
 });
@@ -180,14 +181,24 @@ test('a pinned pool is still dispatched while cooling', async () => {
   } finally { f.cleanup(); }
 });
 
-test('a home that cannot be written does not fail the step', async () => {
+test('a cool-off that cannot be written does not fail the step', async () => {
+  // A wholly unwritable home already fails a dispatch at its decision-log
+  // append; here only the cool-off write is refused (EACCES).
   const f = fixture();
   try {
-    const blocked = join(f.root, 'not-a-dir');
-    writeFileSync(blocked, '');
-    const { result } = await f.go({ a: [throttle(), good] }, { bullswarmDir: join(blocked, 'home') });
+    const refuseCool = (dir, mutator) => {
+      const probe = loadState(dir);
+      mutator(probe);
+      if (Object.values(probe.pools ?? {}).some((record) => record?.throttleCool)) {
+        throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+      }
+      return updateState(dir, mutator);
+    };
+    const { result, slept } = await f.go({ a: [throttle(), good] }, { extra: { updateState: refuseCool } });
     assert.equal(result.ok, true);
     assert.deepEqual(picked(result), ['a', 'a']);
+    assert.deepEqual(slept, [20 * S], 'the short backoff alone');
+    assert.equal(f.cool('a'), null);
   } finally { f.cleanup(); }
 });
 
@@ -216,7 +227,7 @@ test('a new pick whose only pool cools past 2 minutes fails unavailable naming t
     assert.equal(result.failureKind, 'unavailable');
     assert.deepEqual(result.attempts, []);
     assert.deepEqual(slept, []);
-    assert.match(result.why, new RegExp(`a rate-limited 0s ago, cooling until ${until.replace(/\./g, '\\.')}`));
+    assert.match(result.verdict.why, new RegExp(`a rate-limited 0s ago, cooling until ${until.replace(/\./g, '\\.')}`));
   } finally { f.cleanup(); }
 });
 

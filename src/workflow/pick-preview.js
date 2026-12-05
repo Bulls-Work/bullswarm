@@ -23,7 +23,7 @@ import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './st
 import { poolCanRunModel } from '../lib/model-pin.js';
 import { lanesOf } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
-import { drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { coolPart, drainingPart, heldEntry, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 
 /**
  * Why no pool was picked, as dispatchV2Action says it for a marked step that
@@ -41,6 +41,9 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
   const held = [];
   for (const pool of capable) {
     const parts = [signInPart(pool, now), spentWindowPart(pool, now), operatorLimitPart(pool, now, holdPins({ routeFilter })), draining.has(pool.name) ? drainingPart(draining.get(pool.name)) : null].filter(Boolean);
+    // A cool-off is a reason only when no usage limit holds the pool.
+    const cool = parts.some((part) => part[2]) ? null : coolPart(pool, now);
+    if (cool) parts.push(cool);
     if (parts.length) held.push(heldEntry(pool.name, parts));
   }
   const failureKind = noPoolFailureKind(capable.length, held);
