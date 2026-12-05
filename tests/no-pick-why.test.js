@@ -116,3 +116,24 @@ test('dry-run: with the only open pool draining and the rest closed by a cap of 
   assert.equal(preview.failureKind, dispatched.failureKind);
   assert.equal(preview.why, dispatched.why);
 }));
+
+// Review tndt3i on #159: a step whose only pools with its tier do not serve
+// its lane read "no enabled pool has a model on the low tier for analyze
+// work", which sends the reader to the tier. Name each pool's lane instead,
+// in dispatch and in the dry-run preview alike.
+test('no pick: pools with the tier but off the step\'s lane are named with their lanes, in dispatch and dry-run', () => withHome(async (home) => {
+  const pools = [connector('pool-a', { lanes: ['build'] }), connector('pool-b', { lanes: ['build', 'chore'] })];
+  const result = await dispatch(pools, home);
+  assert.equal(result.ok, false);
+  const expected = /no eligible pool: no pool with a model on the low tier serves analyze work: pool-a does not serve analyze work: its connector lists build; pool-b does not serve analyze work: its connector lists build, chore/;
+  assert.match(result.verdict.why, expected);
+  const preview = await previewStepPick({ action: step, pools, bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home });
+  assert.equal(preview.ok, false);
+  assert.match(preview.why, expected);
+}));
+
+test('no pick: with no pool off the step\'s lane, the tier wording stays as before', () => withHome(async (home) => {
+  const result = await dispatch([connector('pool-b', { enabled: false })], home);
+  assert.match(result.verdict.why, /^no eligible pool: no enabled pool has a model on the low tier for analyze work/);
+  assert.doesNotMatch(result.verdict.why, /does not serve/);
+}));
