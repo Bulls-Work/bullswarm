@@ -135,3 +135,30 @@ test('a v3 step may declare citations: false and nothing else', () => {
   assert.equal(Object.hasOwn(normaliseProgramV3(oneStepV3()).steps[0], 'citations'), false);
   assert.throws(() => normaliseProgramV3(oneStepV3({ citations: true })), (error) => error.issues.some((issue) => /steps\[0\]\.citations/.test(issue)));
 });
+
+test('watchOnce keeps a validator\'s bad-citation kind and why (a real child process, no provider)', async () => {
+  const { watchOnce } = await import('../src/lib/watch.js');
+  const dir = mkdtempSync(join(tmpdir(), 'bs-cite-watch-'));
+  const rows = [{ type: 'response', id: 'r1', text: 'done' }];
+  const connector = {
+    name: 'fixture-events',
+    spawn: { cmd: [process.execPath, '-e', `for (const row of ${JSON.stringify(rows)}) console.log(JSON.stringify(row))`] },
+    authSignatures: [],
+    outputExtraction: { strategy: 'event-stream' },
+    eventStream: {
+      format: 'jsonl', failureTypes: ['error'],
+      rules: [{ rootMatch: { path: 'type', equals: 'response' }, idPaths: ['id'], kind: 'response', summaryPaths: ['text'], status: 'completed' }],
+      output: [{ match: { path: 'type', equals: 'response' }, path: 'text', mode: 'last' }],
+    },
+  };
+  const why = 'bad citation: src/a.js:9 (line 9 past the end (3 lines))';
+  const validator = () => ({ ok: false, errors: [why], failureKind: 'bad-citation', why });
+  const verdict = await watchOnce(connector, 'Find it.', dir, { taskFile: join(dir, 'task.md'), outFile: join(dir, 'out.md') }, { outputValidator: validator });
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.failureKind, 'bad-citation');
+  assert.equal(verdict.why, why);
+  // A plain schema mismatch keeps its kind and wording.
+  const schema = await watchOnce(connector, 'Find it.', dir, { taskFile: join(dir, 'task.md'), outFile: join(dir, 'out.md') }, { outputValidator: () => ({ ok: false, errors: ['$.where: required'] }) });
+  assert.equal(schema.failureKind, 'schema');
+  assert.match(schema.why, /^structured output invalid: \$\.where: required/);
+});
