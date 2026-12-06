@@ -230,3 +230,32 @@ test('run: a pool with its weekly window spent until a later reset is not picked
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+// bs-weekend4-1206: command-code paces on its monthly window, and its weekly
+// window read 98.4% before a bench and 100% after, while `pools` printed
+// `monthly used 51.4% ... ready`. Routing already kept it out (windowSpent);
+// the status line now says what routing does.
+test('a pool with a spent weekly or monthly window reads not ready, with its reset', () => {
+  const future = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  const past = new Date(Date.now() - 60_000).toISOString();
+  const monthlyPaced = (sevenDay) => ({
+    name: 'command-code', enabled: true, pacingWindow: 'monthly', usedPct: 51.4, meterSource: 'snapshot',
+    meterSnapshot: { seven_day: sevenDay, monthly: { utilization: 51.4, resets_at: future } },
+  });
+  assert.equal(poolStatusText(monthlyPaced({ utilization: 100, resets_at: future })), `not ready · at its weekly limit until ${future}`);
+  assert.equal(poolStatusText(monthlyPaced({ utilization: 100, resets_at: past })), 'ready');
+  assert.equal(poolStatusText({
+    name: 'claude-code', enabled: true, pacingWindow: 'weekly', usedPct: 100, paceResetsAt: future, meterSource: 'snapshot',
+  }), `not ready · at its weekly limit until ${future}`);
+});
+
+test('a window that does not pace the pool shows its reading once it is near its limit', () => {
+  const future = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  const view = (weekly) => ({
+    name: 'command-code', enabled: true, pacingWindow: 'monthly', usedPct: 51.4, meterSource: 'snapshot',
+    meterSnapshot: { seven_day: { utilization: weekly, resets_at: future }, monthly: { utilization: 51.4, resets_at: future } },
+  });
+  assert.equal(poolStatusText(view(98.37005260285713)), 'ready weekly=98.4%');
+  assert.equal(poolStatusText(view(90)), 'ready weekly=90%');
+  assert.equal(poolStatusText(view(89.9)), 'ready');
+});
