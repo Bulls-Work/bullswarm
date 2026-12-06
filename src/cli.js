@@ -9,7 +9,7 @@ import { expiringSoonView, fiveHourElapsedPct, formatResetsIn } from './lib/rout
 import { loadState, readDecisionLog, assertDepthAllowed } from './lib/state.js';
 import { buildPoolsLive, loadConnectors } from './lib/config.js';
 import { getAllMeterReadings } from './meters/registry.js';
-import { refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
+import { guessedRefusalWindow, refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
 import { judgeContent } from './lib/verify.js';
 import { readCache, writeCache, writePoolsCache } from './lib/pools-cache.js';
 import { getVersion } from './lib/version.js';
@@ -127,17 +127,19 @@ export function meterSourceLabel(pool, nowMs = Date.now()) {
 // printed nowhere else.
 const OFF_PACE_SHOWN_PCT = 90;
 
-/** ` weekly=98.4%` for the window that does not pace the pool, once near its limit and before its reset; else ''. */
+/** ` weekly=98.4%` (a reading under 100 never shows as 100) for the window that does not pace the pool, once near its limit and before its reset; else ''. */
 function offPaceNearText(p, nowMs) {
   const pacing = p.pacingWindow === 'monthly' ? 'monthly' : p.pacingWindow === 'weekly' ? 'weekly' : null;
   if (!pacing) return '';
   const [key, window] = pacing === 'monthly' ? ['seven_day', 'weekly'] : ['monthly', 'monthly'];
   const reading = p.meterSnapshot?.[key];
+  // A refusal marker whose reset was guessed is not a reading (windowSpent ignores it too).
+  if (guessedRefusalWindow(reading)) return '';
   // A reading whose window has reset since says nothing about the new window.
   const resetMs = Date.parse(reading?.resets_at ?? '');
   if (Number.isFinite(resetMs) && resetMs <= nowMs) return '';
   const used = usedPctOf(reading?.utilization);
-  return used != null && used >= OFF_PACE_SHOWN_PCT ? ` ${window}=${Math.round(used * 10) / 10}%` : '';
+  return used != null && used >= OFF_PACE_SHOWN_PCT ? ` ${window}=${used < 100 ? Math.min(99.9, Math.round(used * 10) / 10) : Math.round(used * 10) / 10}%` : '';
 }
 
 /**
