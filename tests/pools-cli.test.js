@@ -259,3 +259,14 @@ test('a window that does not pace the pool shows its reading once it is near its
   assert.equal(poolStatusText(view(90)), 'ready weekly=90%');
   assert.equal(poolStatusText(view(89.9)), 'ready');
 });
+
+test('the off-pacing reading skips a guessed refusal window and never rounds up to 100%', () => {
+  const future = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  const view = (sevenDay) => ({
+    name: 'command-code', enabled: true, pacingWindow: 'monthly', usedPct: 51.4, meterSource: 'snapshot',
+    meterSnapshot: { seven_day: sevenDay, monthly: { utilization: 51.4, resets_at: future } },
+  });
+  // A refusal marker whose reset was guessed is not a reading (framework.js guessedRefusalWindow).
+  assert.equal(poolStatusText(view({ utilization: 100, resets_at: future, source: 'quota-refusal' })), 'ready');
+  assert.equal(poolStatusText(view({ utilization: 99.96, resets_at: future })), 'ready weekly=99.9%');
+});
