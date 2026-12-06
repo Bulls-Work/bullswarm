@@ -320,8 +320,10 @@ The 5-hour column reads `5h=<reading>%` alone when nothing is in flight and `5h=
 The pool's status comes after the columns: `disabled`, or `ready` followed by
 `BURST-GATED` when the 5-hour window is at 99% or more and `NEAR-5H-LIMIT` when it is
 near its line. A weekly or monthly window at 100% keeps the pool out of routing
-until that window resets; the meter column shows the pacing window's reading
-(`weekly used 100%`).
+until that window resets and reads `not ready · at its <window> limit until <time>`;
+the meter column shows the pacing window's reading (`weekly used 100%`). The window
+that does not pace the pool (a monthly-paced pool's weekly window) is shown after
+`ready` from 90%: `ready weekly=98.4%`.
 A pool cooling after a rate limit reads `cooling · rate-limited <age> ago, until <time>`:
 other picks leave it out until then (a pinned pool is still dispatched), and it
 ends by itself.

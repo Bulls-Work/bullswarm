@@ -9,7 +9,7 @@ import { expiringSoonView, fiveHourElapsedPct, formatResetsIn } from './lib/rout
 import { loadState, readDecisionLog, assertDepthAllowed } from './lib/state.js';
 import { buildPoolsLive, loadConnectors } from './lib/config.js';
 import { getAllMeterReadings } from './meters/registry.js';
-import { refusalResetKnown } from './meters/framework.js';
+import { refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
 import { judgeContent } from './lib/verify.js';
 import { readCache, writeCache, writePoolsCache } from './lib/pools-cache.js';
 import { getVersion } from './lib/version.js';
@@ -122,10 +122,30 @@ export function meterSourceLabel(pool, nowMs = Date.now()) {
   return `${source}${resetTag}`;
 }
 
+// The reading from which a window that does not pace a pool is shown on its
+// `pools` line: it gates the pool at 100% (windowSpent) but its used% is
+// printed nowhere else.
+const OFF_PACE_SHOWN_PCT = 90;
+
+/** ` weekly=98.4%` for the window that does not pace the pool, once near its limit and before its reset; else ''. */
+function offPaceNearText(p, nowMs) {
+  const pacing = p.pacingWindow === 'monthly' ? 'monthly' : p.pacingWindow === 'weekly' ? 'weekly' : null;
+  if (!pacing) return '';
+  const [key, window] = pacing === 'monthly' ? ['seven_day', 'weekly'] : ['monthly', 'monthly'];
+  const reading = p.meterSnapshot?.[key];
+  // A reading whose window has reset since says nothing about the new window.
+  const resetMs = Date.parse(reading?.resets_at ?? '');
+  if (Number.isFinite(resetMs) && resetMs <= nowMs) return '';
+  const used = usedPctOf(reading?.utilization);
+  return used != null && used >= OFF_PACE_SHOWN_PCT ? ` ${window}=${Math.round(used * 10) / 10}%` : '';
+}
+
 /**
- * A pool's status word: `disabled` (with since, by and why when recorded), else `ready` with the 5-hour flags. No
- * pool is ever paused or benched (state.js S1); a window at its limit shows in
- * its meter columns.
+ * A pool's status word: `disabled` (with since, by and why when recorded),
+ * `not ready` for a dead sign-in or a weekly/monthly window at its limit,
+ * `cooling`, a hold or a reserve, else `ready` with the 5-hour flags and an
+ * off-pacing window near its limit. No pool is ever paused or benched
+ * (state.js S1).
  */
 export function poolStatusText(p, nowMs = Date.now()) {
   // Who disabled it, when and why, when a toggle was recorded (pool-toggle.js).
@@ -138,13 +158,20 @@ export function poolStatusText(p, nowMs = Date.now()) {
   // The hold list and an opt-in reserve (pool-limits.js, route.js R14).
   const hold = activeHold(p, nowMs);
   if (hold) return holdText(hold);
+  // A weekly or monthly window at its limit keeps the pool out of every pick
+  // (framework.js windowSpent), whichever window paces it: say so here, so
+  // `pools` never reads ready on a pool routing skips (command-code, paced
+  // monthly, read weekly 100% under `ready`, 2026-12-06). The 5-hour wall
+  // keeps its BURST-GATED flag below.
+  const spent = windowSpent(p, nowMs);
+  if (spent && spent.window !== '5-hour') return `not ready · at its ${spent.window} limit ${spent.resetsAt ? `until ${spent.resetsAt}` : 'with no known reset'}`;
   const reserve = reserveOf(p);
   const reached = reserveReached(p);
   if (reached) return `at reserve · ${reached.window} ${reached.levelPct}% >= ${reached.ceiling}% (reserve ${reached.pct}%)`;
   const burst = p.burstGate ? ' BURST-GATED' : '';
   const nearLimit = p.nearFiveHourLimit === true ? ' NEAR-5H-LIMIT' : '';
   const reserveTag = reserve ? ` reserve ${reserve.pct}% (${reserve.window})` : '';
-  return `ready${burst}${nearLimit}${reserveTag}`;
+  return `ready${burst}${nearLimit}${offPaceNearText(p, nowMs)}${reserveTag}`;
 }
 
 function knownPoolIds(home) {

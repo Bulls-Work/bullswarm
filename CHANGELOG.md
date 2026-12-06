@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `bullswarm pools` no longer says `ready` for a pool whose weekly or monthly window is spent, which routing already skips: it reads `not ready · at its weekly limit until <time>`. The window that does not pace the pool is shown from 90% (`ready weekly=98.4%`). Seen 6 Dec: command-code, paced monthly at 51.4%, read weekly 98.4% and then 100% while `pools` printed `ready`.
 - A workflow step that asks for a model no enabled pool can run (the pools changed after launch, which checks this) now fails with `no pool can run <model>: <each pool's reason>`, as `run --dry-run` says it. It used to read `no enabled pool has a model on the <tier> tier`.
 - A step no pool can take because every pool with its tier serves other lanes now says so: `no eligible pool: no pool with a model on the low tier serves analyze work: pool-a does not serve analyze work: its connector lists build`, in a real run and in `run --dry-run`. It used to say `no enabled pool has a model on the low tier for analyze work`, which points at the tier.
 - A step whose every usable pool is at its concurrency cap now waits for a slot only when the router would take one of them once a slot frees, as it already did when open pools remained. A lone capped pool under an operator hold its pins do not lift, or one past a reserve its current reading reached, fails the step at once (`no pool free: <pool> held ...`) instead of waiting for the slot and then failing; `run --dry-run` already said so. A backoff on its own pool still waits.
