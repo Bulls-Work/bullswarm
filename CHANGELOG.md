@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An archive file replaced by an atomic rename with the same size and timestamps is now re-read: the cached archive's key includes the inode, so spend windows no longer come back stale.
+
 ## 0.42.1 — Shared logins are no longer refused as nearly spent
 
 - A pool on a login that other sessions also use is no longer refused as `nearly spent` after a few minutes of Bullswarm work. The bootstrap spend rate charged the whole window's usage to Bullswarm: on 7 Dec, cowcow at 80% with 5 Bullswarm minutes forecast a build at 174.4% and failed it. Usage already there before Bullswarm dispatched in the window now counts as someone else's.

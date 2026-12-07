@@ -366,7 +366,7 @@ export function decisionLogArchivePath(bullswarmDir) {
 // inode is caught by the boundary byte check below. `fullKey`/`appendedFrom`
 // describe this generation and are reset only by a full parse.
 const archivedLogCache = new Map();
-const archiveKey = ({ size, mtimeMs, ctimeMs }) => `${size}:${mtimeMs}:${ctimeMs}`;
+const archiveKey = ({ size, mtimeMs, ctimeMs, ino }) => `${size}:${mtimeMs}:${ctimeMs}:${ino}`;
 
 function tagArchivedRows(rows, p, key, fullKey, appendedFrom) {
   Object.defineProperty(rows, DECISION_LOG_ARCHIVE, {
@@ -445,7 +445,7 @@ export function readArchivedDecisionLog(bullswarmDir) {
           fullKey: cached.fullKey, appendedFrom: cached.rows.length,
         });
         return tagArchivedRows(
-          rows.slice(), p, archiveKey({ size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs }), cached.fullKey, cached.rows.length,
+          rows.slice(), p, archiveKey({ size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino }), cached.fullKey, cached.rows.length,
         );
       }
       // Nothing complete was appended yet: keep the snapshot we have.
