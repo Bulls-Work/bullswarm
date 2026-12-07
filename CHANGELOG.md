@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.42.2 — Spend forecasts trust the newest reading
+
 - An archive file replaced by an atomic rename with the same size and timestamps is now re-read: the cached archive's key includes the inode, so spend windows no longer come back stale.
 - The bootstrap spend rate's baseline is the earliest same-window reading even when the live snapshot is older than the history, so a single early reading no longer falls back to the whole-window rate. The newest reading, not an older live snapshot, now sets the window and the usage the rate is measured against. A live snapshot taken at the same moment as history lines replaces them.
 
