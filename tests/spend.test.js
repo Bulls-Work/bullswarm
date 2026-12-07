@@ -193,8 +193,9 @@ test('one usable pair is not a fit: the rate bootstraps off the whole window', (
   const windowStart = RESETS - WINDOW_KEYS.fiveHour.windowMs;
   const rate = spendRateFor('claude-code:acme', {
     history,
-    // 235 worker-minutes since the window opened; no pair to fit.
-    workerMinutesBetween: (from, to) => (from === windowStart && to === NOW ? 235 : 0),
+    // 235 worker-minutes since the window opened, 230 of them before the
+    // reading (so its usage is Bullswarm's); no pair to fit.
+    workerMinutesBetween: (from, to) => (from === windowStart ? (to === NOW ? 235 : 230) : 0),
     nowMs: NOW,
   });
   // 84 / 235 = 0.357447 percent of the 5h window per worker-minute.
@@ -615,7 +616,9 @@ test('the monthly rate bootstraps from the window start the provider implies', (
     }],
     workerMinutesBetween: (from, to) => {
       asked.push([from, to]);
-      return from === windowStart && to === NOW ? 400 : 0;
+      // 400 worker-minutes since the month opened, 395 before the reading.
+      if (from !== windowStart) return 0;
+      return to === NOW ? 400 : 395;
     },
     nowMs: NOW,
   });
@@ -751,4 +754,20 @@ test('a bootstrap keeps the whole window when Bullswarm had dispatched before th
   // usage may be its own, so the whole-window bootstrap stands: 82.5 / 410.
   assert.equal(rate.weekly.source, 'bootstrap');
   assert.equal(rate.weekly.ratePerMinute, Math.round((82.5 / 410) * 1e6) / 1e6);
+});
+
+test('a single reading taken before Bullswarm dispatched in the window is its own baseline, however it arrives', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const windowStart = WEEK_RESETS - WINDOW_KEYS.weekly.windowMs;
+  const at = NOW - MIN;
+  const minutesBetween = (from, to) => (from === windowStart && to === at ? 0 : 10);
+  const line = reading(at, { weekly: { util: 80, resets: WEEK_RESETS } });
+  // Through history only.
+  const viaHistory = spendRateFor('claude-code:cowcow', { history: [line], workerMinutesBetween: minutesBetween, nowMs: NOW });
+  assert.equal(viaHistory.weekly.ratePerMinute, null);
+  assert.equal(viaHistory.weekly.windowUsedPct, 80);
+  // The live snapshot equal to the last history line (two objects, one reading): same answer (review paiii2).
+  const snapshot = { captured_at: line.captured_at, seven_day: { utilization: 80, resets_at: line.weekly.resets_at } };
+  const viaSnapshot = spendRateFor('claude-code:cowcow', { history: [line], snapshot, workerMinutesBetween: minutesBetween, nowMs: NOW });
+  assert.deepEqual(viaSnapshot.weekly, viaHistory.weekly);
 });
