@@ -12,7 +12,7 @@ import { tokensModel } from '../src/workflow/tokens-model.js';
 import { statsLines } from '../src/workflow/stats-view.js';
 import { attemptMetric } from '../src/workflow/metrics.js';
 import { workerMinutesForPool, attemptWindow, poolWindows } from '../src/lib/spend.js';
-import { readDecisionLog, readArchivedDecisionLog, decisionLogArchivePath } from '../src/lib/state.js';
+import { readDecisionLog, readArchivedDecisionLog, decisionLogArchivePath, DECISION_LOG_ARCHIVE } from '../src/lib/state.js';
 import { catalogRows } from '../src/workflow/dashboard-rows.js';
 import { watchOnce } from '../src/lib/watch.js';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
@@ -633,4 +633,39 @@ test('R2 guard: an archive rewritten with the same size and the same mtime is re
     assert.equal(fs.statSync(path).mtimeMs, before.mtimeMs, 'same mtime after the rename');
     assert.equal(minutes(), bruteForce(rows(300), 'cf:glm', T0 - HOUR, T0 + 500 * HOUR), 'the renamed restore is re-read');
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+// A fast filesystem can give an atomically rewritten archive the same size,
+// mtimeMs and ctimeMs as the one it replaced; only the inode differs. The
+// stat is pinned here, so nothing depends on timing: the two generations must
+// get different memo keys, and the spend windows must follow the second one.
+test('an archive rewritten with the same size and times but a new inode is re-read', () => {
+  const home = mkdtempSync(join(tmpdir(), 'bs-rv041-ino-'));
+  const realStat = fs.statSync;
+  try {
+    const path = decisionLogArchivePath(home);
+    const rows = (wallSec) => Array.from({ length: 120 }, (_, i) => ({ ...decision(i), wallSec }));
+    writeArchive(home, rows(600));
+    const real = realStat(path);
+    let ino = 1001;
+    fs.statSync = (p, ...rest) => (p === path
+      ? { size: real.size, mtimeMs: real.mtimeMs, ctimeMs: real.ctimeMs, ino }
+      : realStat(p, ...rest));
+    syncBuiltinESMExports();
+    const minutes = () => workerMinutesForPool('cf:glm', T0 - HOUR, T0 + 500 * HOUR, {
+      decisionLog: readDecisionLog(home, { decisionLog: [] }), nowMs: T0 + 400 * HOUR,
+    });
+    const first = readArchivedDecisionLog(home);
+    assert.equal(minutes(), bruteForce(rows(600), 'cf:glm', T0 - HOUR, T0 + 500 * HOUR));
+    writeArchive(home, rows(300));
+    ino = 1002;
+    const second = readArchivedDecisionLog(home);
+    assert.notEqual(second[DECISION_LOG_ARCHIVE].cacheKey, first[DECISION_LOG_ARCHIVE].cacheKey,
+      'a new inode is a new memo key');
+    assert.equal(minutes(), bruteForce(rows(300), 'cf:glm', T0 - HOUR, T0 + 500 * HOUR), 'the second generation is re-read');
+  } finally {
+    fs.statSync = realStat;
+    syncBuiltinESMExports();
+    rmSync(home, { recursive: true, force: true });
+  }
 });
