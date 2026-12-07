@@ -771,3 +771,36 @@ test('a single reading taken before Bullswarm dispatched in the window is its ow
   const viaSnapshot = spendRateFor('claude-code:cowcow', { history: [line], snapshot, workerMinutesBetween: minutesBetween, nowMs: NOW });
   assert.deepEqual(viaSnapshot.weekly, viaHistory.weekly);
 });
+
+// Blind review hg6s9i: the live snapshot can be older than the first history
+// line (a stale cached snapshot). It is still a reading of the window, and the
+// earliest one is the baseline whichever source it came from.
+test('a live reading older than the first history line still sets the bootstrap baseline', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const windowStart = WEEK_RESETS - WINDOW_KEYS.weekly.windowMs;
+  const older = windowStart + MIN;
+  const newer = windowStart + 2 * MIN;
+  // Bullswarm dispatched nothing before either reading.
+  const minutesBetween = (from, to) => (from === windowStart && (to === older || to === newer) ? 0 : 10);
+  const snapshotAt = (ms, util) => ({ captured_at: new Date(ms).toISOString(), seven_day: { utilization: util, resets_at: new Date(WEEK_RESETS).toISOString() } });
+
+  // One reading, older than the history line, at the same usage: nothing grew.
+  const flat = spendRateFor('claude-code:cowcow', {
+    history: [reading(newer, { weekly: { util: 80, resets: WEEK_RESETS } })],
+    snapshot: snapshotAt(older, 80),
+    workerMinutesBetween: minutesBetween,
+    nowMs: NOW,
+  });
+  assert.equal(flat.weekly.ratePerMinute, null);
+  assert.equal(flat.weekly.source, null);
+
+  // Older snapshot at a lower usage: measured from the earliest reading to the newest.
+  const grew = spendRateFor('claude-code:cowcow', {
+    history: [reading(newer, { weekly: { util: 80, resets: WEEK_RESETS } })],
+    snapshot: snapshotAt(older, 78),
+    workerMinutesBetween: minutesBetween,
+    nowMs: NOW,
+  });
+  assert.equal(grew.weekly.source, 'bootstrap');
+  assert.equal(grew.weekly.ratePerMinute, 0.2); // (80 - 78) / 10
+});
