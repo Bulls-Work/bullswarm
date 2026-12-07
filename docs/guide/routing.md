@@ -306,6 +306,8 @@ forecast: inflight=0 5h ?%->?% expected=5.67m rate=unmeasured basis=bootstrap
 
 Grok won because it was the only pool left: this `analyze` task resolves to the medium effort tier, whose allow-list names a model only on grok and codex, and codex is disabled — eligibility runs before any pace comparison, so the +35.6 on `claude-code:acme` never entered the race.
 
+The `rate` in the forecast line is percent of the window per worker-minute. It is fitted from meter readings and the work Bullswarm dispatched between them (`basis=history`). With too few readings it is the window's usage divided by Bullswarm's minutes in it (`basis=bootstrap`). On a login that other sessions also use, usage already there before Bullswarm dispatched anything in the window is left out, and with no usage of its own yet the rate reads `unmeasured`.
+
 When a pool is near its line and still gets the work, the reason says so in the same line — `last mile: claude-code:acme 88.1% of 5h, a limit mid-attempt goes back to the caller`. A forecast beyond the wall is explicit too — `forecast over 100% (still eligible; ranked last): …`. Other explanations remain in the same line, such as `expiring but draining (forecast >= 95% and past its clock): grok 99.5% (98.8% elapsed)` or `preferred over busier: … (2 in flight)`.
 
 ## Next steps

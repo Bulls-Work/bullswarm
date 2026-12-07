@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A pool on a login that other sessions also use is no longer refused as `nearly spent` after a few minutes of Bullswarm work. The bootstrap spend rate charged the whole window's usage to Bullswarm: on 7 Dec, cowcow at 80% with 5 Bullswarm minutes forecast a build at 174.4% and failed it. Usage already there before Bullswarm dispatched in the window now counts as someone else's.
 ## 0.42.0 — Fewer failed steps: waits instead of failures, refusals that keep the retry, checked citations
 
 - `bullswarm pools` no longer says `ready` for a pool whose weekly or monthly window is spent, which routing already skips: it reads `not ready · at its weekly limit until <time>`. The window that does not pace the pool is shown from 90% (`ready weekly=98.4%`). Seen 6 Dec: command-code, paced monthly at 51.4%, read weekly 98.4% and then 100% while `pools` printed `ready`.

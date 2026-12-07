@@ -538,7 +538,27 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
   const resetsAtMs = num(Date.parse(latest?.resetsAt ?? ''));
   const windowMs = meta.windowMs ?? (resetsAtMs != null ? monthlyWindowMs(resetsAtMs) : null);
   if (latest && resetsAtMs != null && num(windowMs) != null && latest.usedPct > 0 && minutesBetween) {
-    const minutes = num(minutesBetween(resetsAtMs - windowMs, nowMs));
+    const windowStartMs = resetsAtMs - windowMs;
+    // The bootstrap charges the window's whole usage to Bullswarm's dispatch.
+    // Usage already there at a reading taken before Bullswarm had dispatched
+    // an assignment's worth of work in this window is not Bullswarm's (a
+    // shared login: 82% spent by other sessions, divided by ~10 of our
+    // minutes, forecast a 10-minute build past 150%, 2026-12-06). Measure
+    // from the earliest such reading instead of from the window start.
+    const first = series.find((entry) => normalizeResetsAt(entry.resetsAt) === normalizeResetsAt(latest.resetsAt));
+    if (first && first !== latest && first.capturedAtMs < nowMs) {
+      const before = num(minutesBetween(windowStartMs, first.capturedAtMs));
+      if (before != null && before < MIN_RATE_MINUTES) {
+        const spent = latest.usedPct - first.usedPct;
+        const since = num(minutesBetween(first.capturedAtMs, nowMs));
+        if (spent > 0 && since != null && since >= MIN_RATE_MINUTES) {
+          return { ratePerMinute: round(spent / since, 6), source: 'bootstrap', samples: 1, windowUsedPct };
+        }
+        // Nothing of Bullswarm's to measure yet (S3).
+        return { ratePerMinute: null, source: null, samples: pairs, windowUsedPct };
+      }
+    }
+    const minutes = num(minutesBetween(windowStartMs, nowMs));
     if (minutes != null && minutes >= MIN_RATE_MINUTES) {
       return {
         ratePerMinute: round(latest.usedPct / minutes, 6),
