@@ -557,17 +557,15 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
     readings.sort((a, b) => a.capturedAtMs - b.capturedAtMs);
     const first = readings[0] ?? latest;
     const end = readings[readings.length - 1] ?? latest;
-    {
-      const before = num(minutesBetween(windowStartMs, first.capturedAtMs));
-      if (before != null && before < MIN_RATE_MINUTES) {
-        const spent = end.usedPct - first.usedPct;
-        const since = num(minutesBetween(first.capturedAtMs, nowMs));
-        if (spent > 0 && since != null && since >= MIN_RATE_MINUTES) {
-          return { ratePerMinute: round(spent / since, 6), source: 'bootstrap', samples: 1, windowUsedPct };
-        }
-        // Nothing of Bullswarm's to measure yet (S3).
-        return { ratePerMinute: null, source: null, samples: pairs, windowUsedPct };
+    const before = num(minutesBetween(windowStartMs, first.capturedAtMs));
+    if (before != null && before < MIN_RATE_MINUTES) {
+      const spent = end.usedPct - first.usedPct;
+      const since = num(minutesBetween(first.capturedAtMs, nowMs));
+      if (spent > 0 && since != null && since >= MIN_RATE_MINUTES) {
+        return { ratePerMinute: round(spent / since, 6), source: 'bootstrap', samples: 1, windowUsedPct };
       }
+      // Nothing of Bullswarm's to measure yet (S3).
+      return { ratePerMinute: null, source: null, samples: pairs, windowUsedPct };
     }
     const minutes = num(minutesBetween(windowStartMs, nowMs));
     if (minutes != null && minutes >= MIN_RATE_MINUTES) {
