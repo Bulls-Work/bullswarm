@@ -804,3 +804,41 @@ test('a live reading older than the first history line still sets the bootstrap 
   assert.equal(grew.weekly.source, 'bootstrap');
   assert.equal(grew.weekly.ratePerMinute, 0.2); // (80 - 78) / 10
 });
+
+// Blind review ide7ta: the newest reading defines the window and its usage,
+// whichever source it came from. A live snapshot older than the newest history
+// line is only an earlier reading; it must not stand in for the latest one.
+test('the newest reading, not an older live snapshot, sets the window and its usage', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const windowStart = WEEK_RESETS - WINDOW_KEYS.weekly.windowMs;
+  // Bullswarm had dispatched long before any reading: the whole window counts.
+  const minutesBetween = (from) => (from === windowStart ? 500 : 10);
+  const snapshotAt = (ms, util, resetsMs) => ({ captured_at: new Date(ms).toISOString(), seven_day: { utilization: util, resets_at: new Date(resetsMs).toISOString() } });
+
+  // (a) Same window: the newer history line (90%) wins over the older snapshot (60%).
+  const sameWindow = spendRateFor('claude-code:cowcow', {
+    history: [reading(windowStart + 200 * MIN, { weekly: { util: 90, resets: WEEK_RESETS } })],
+    snapshot: snapshotAt(windowStart + 100 * MIN, 60, WEEK_RESETS),
+    workerMinutesBetween: minutesBetween,
+    nowMs: NOW,
+  });
+  assert.equal(sameWindow.weekly.windowUsedPct, 90);
+  assert.equal(sameWindow.weekly.source, 'bootstrap');
+  assert.equal(sameWindow.weekly.ratePerMinute, 0.18); // 90 / 500, not 60 / 500
+});
+
+test('the newest history line defines the window even when an older live snapshot is in another window', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const snapshotAt = (ms, util, resetsMs) => ({ captured_at: new Date(ms).toISOString(), seven_day: { utilization: util, resets_at: new Date(resetsMs).toISOString() } });
+  // (b) The newest history line is in the next window: it defines the window,
+  // so the older snapshot's window (78%) is not the one evaluated.
+  const NEXT_RESETS = WEEK_RESETS + WINDOW_KEYS.weekly.windowMs;
+  const rolled = spendRateFor('claude-code:cowcow', {
+    history: [reading(NOW - MIN, { weekly: { util: 5, resets: NEXT_RESETS } })],
+    snapshot: snapshotAt(NOW - 60 * MIN, 78, WEEK_RESETS),
+    workerMinutesBetween: (from) => (from === WEEK_RESETS ? 500 : 10),
+    nowMs: NOW,
+  });
+  assert.equal(rolled.weekly.windowUsedPct, 5);
+  assert.equal(rolled.weekly.ratePerMinute, 0.01); // 5 / 500
+});
