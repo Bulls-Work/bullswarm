@@ -842,3 +842,28 @@ test('the newest history line defines the window even when an older live snapsho
   assert.equal(rolled.weekly.windowUsedPct, 5);
   assert.equal(rolled.weekly.ratePerMinute, 0.01); // 5 / 500
 });
+
+// Blind review 4cvsp2: a live snapshot and a history line can carry the same
+// capturedAtMs with different usage. The snapshot wins the tie (it sets
+// `latest` and windowUsedPct), so it is also the end point the bootstrap uses.
+test('a live snapshot tied with a history line wins as the bootstrap end point', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const windowStart = WEEK_RESETS - WINDOW_KEYS.weekly.windowMs;
+  const early = windowStart + MIN;
+  const tied = windowStart + 60 * MIN;
+  // Bullswarm dispatched nothing before the earliest reading, 10 minutes since.
+  const minutesBetween = (from, to) => (from === windowStart && to === early ? 0 : 10);
+  const snapshot = { captured_at: new Date(tied).toISOString(), seven_day: { utilization: 55, resets_at: new Date(WEEK_RESETS).toISOString() } };
+  const rate = spendRateFor('claude-code:cowcow', {
+    history: [
+      reading(early, { weekly: { util: 40, resets: WEEK_RESETS } }),
+      reading(tied, { weekly: { util: 50, resets: WEEK_RESETS } }),
+    ],
+    snapshot,
+    workerMinutesBetween: minutesBetween,
+    nowMs: NOW,
+  });
+  assert.equal(rate.weekly.windowUsedPct, 55);
+  assert.equal(rate.weekly.source, 'bootstrap');
+  assert.equal(rate.weekly.ratePerMinute, 1.5); // (55 - 40) / 10, not (50 - 40) / 10
+});
