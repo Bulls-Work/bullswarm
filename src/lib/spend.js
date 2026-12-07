@@ -491,7 +491,11 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
   if (current && (!series.length || current.capturedAtMs > series[series.length - 1].capturedAtMs)) {
     series.push(current);
   }
-  const latest = current ?? series[series.length - 1] ?? null;
+  // The newest reading defines the window and its usage, whichever source it
+  // came from: a live snapshot older than the history is only an earlier
+  // reading. The snapshot wins a tie.
+  const last = series[series.length - 1] ?? null;
+  const latest = current && (!last || current.capturedAtMs >= last.capturedAtMs) ? current : last;
   const windowUsedPct = latest?.usedPct ?? null;
   const minutesBetween = typeof workerMinutesBetween === 'function' ? workerMinutesBetween : null;
 
@@ -553,7 +557,11 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
     // and a history line can be two objects for one reading (review paiii2).
     const resetsKey = normalizeResetsAt(latest.resetsAt);
     const readings = series.filter((entry) => normalizeResetsAt(entry.resetsAt) === resetsKey);
-    if (current && !readings.some((entry) => entry.capturedAtMs === current.capturedAtMs)) readings.push(current);
+    if (current
+      && normalizeResetsAt(current.resetsAt) === resetsKey
+      && !readings.some((entry) => entry.capturedAtMs === current.capturedAtMs)) {
+      readings.push(current);
+    }
     readings.sort((a, b) => a.capturedAtMs - b.capturedAtMs);
     const first = readings[0] ?? latest;
     const end = readings[readings.length - 1] ?? latest;
