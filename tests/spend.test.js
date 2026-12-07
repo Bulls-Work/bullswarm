@@ -696,3 +696,59 @@ test('spend.pacing and projectedPacingPct follow the pool pacing window', () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A shared login (6 Dec 2026): other sessions had spent 82% of the week before
+// Bullswarm dispatched anything in it. The bootstrap divided that 82% by
+// Bullswarm's own ~10 worker-minutes (8.2 %/min), so a 10-minute build
+// forecast past 150% and the pool was refused as "nearly spent". Usage that
+// was already there at a reading taken before Bullswarm had dispatched an
+// assignment's worth of work in the window is not Bullswarm's: the bootstrap
+// measures from that reading instead of from the window start.
+test('a bootstrap does not charge Bullswarm with usage that predates its dispatch in the window', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const windowStart = WEEK_RESETS - WINDOW_KEYS.weekly.windowMs;
+  const first = NOW - 30 * MIN;
+  const minutesBetween = (from, to) => {
+    if (from === windowStart && to === first) return 0; // nothing dispatched before the first reading
+    if (from === windowStart && to === NOW) return 10;
+    if (from === first && to === NOW) return 10;
+    return 0;
+  };
+  const history = [
+    reading(first, { weekly: { util: 82, resets: WEEK_RESETS } }),
+    reading(NOW, { weekly: { util: 82.5, resets: WEEK_RESETS } }),
+  ];
+  const rate = spendRateFor('claude-code:kipwise', { history, workerMinutesBetween: minutesBetween, nowMs: NOW });
+  assert.equal(rate.weekly.source, 'bootstrap');
+  assert.equal(rate.weekly.ratePerMinute, 0.05); // (82.5 - 82) / 10, not 82.5 / 10
+  assert.equal(rate.weekly.windowUsedPct, 82.5);
+
+  // Nothing spent since that reading: nothing of Bullswarm's to measure (S3).
+  const flat = spendRateFor('claude-code:kipwise', {
+    history: [reading(first, { weekly: { util: 82, resets: WEEK_RESETS } }), reading(NOW, { weekly: { util: 82, resets: WEEK_RESETS } })],
+    workerMinutesBetween: minutesBetween,
+    nowMs: NOW,
+  });
+  assert.equal(flat.weekly.ratePerMinute, null);
+  assert.equal(flat.weekly.source, null);
+  assert.equal(flat.weekly.windowUsedPct, 82);
+});
+
+test('a bootstrap keeps the whole window when Bullswarm had dispatched before the first reading', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const windowStart = WEEK_RESETS - WINDOW_KEYS.weekly.windowMs;
+  const first = NOW - 30 * MIN;
+  const history = [
+    reading(first, { weekly: { util: 82, resets: WEEK_RESETS } }),
+    reading(NOW, { weekly: { util: 82.5, resets: WEEK_RESETS } }),
+  ];
+  const rate = spendRateFor('p', {
+    history,
+    workerMinutesBetween: (from, to) => (from === windowStart ? (to === first ? 400 : 410) : 10),
+    nowMs: NOW,
+  });
+  // Bullswarm ran 400 worker-minutes before the first reading: the window's
+  // usage may be its own, so the whole-window bootstrap stands: 82.5 / 410.
+  assert.equal(rate.weekly.source, 'bootstrap');
+  assert.equal(rate.weekly.ratePerMinute, Math.round((82.5 / 410) * 1e6) / 1e6);
+});
