@@ -545,8 +545,12 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
     // shared login: 82% spent by other sessions, divided by ~10 of our
     // minutes, forecast a 10-minute build past 150%, 2026-12-06). Measure
     // from the earliest such reading instead of from the window start.
-    const first = series.find((entry) => normalizeResetsAt(entry.resetsAt) === normalizeResetsAt(latest.resetsAt));
-    if (first && first !== latest && first.capturedAtMs < nowMs) {
+    // A single reading is its own baseline: until the window grows past it
+    // there is nothing of Bullswarm's to measure. The match is by window and
+    // time, never by object: the live snapshot and the last history line can
+    // be two objects for one reading (review paiii2).
+    const first = series.find((entry) => normalizeResetsAt(entry.resetsAt) === normalizeResetsAt(latest.resetsAt)) ?? latest;
+    if (first.capturedAtMs <= latest.capturedAtMs) {
       const before = num(minutesBetween(windowStartMs, first.capturedAtMs));
       if (before != null && before < MIN_RATE_MINUTES) {
         const spent = latest.usedPct - first.usedPct;
