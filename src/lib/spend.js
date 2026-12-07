@@ -546,14 +546,21 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
     // minutes, forecast a 10-minute build past 150%, 2026-12-06). Measure
     // from the earliest such reading instead of from the window start.
     // A single reading is its own baseline: until the window grows past it
-    // there is nothing of Bullswarm's to measure. The match is by window and
-    // time, never by object: the live snapshot and the last history line can
-    // be two objects for one reading (review paiii2).
-    const first = series.find((entry) => normalizeResetsAt(entry.resetsAt) === normalizeResetsAt(latest.resetsAt)) ?? latest;
-    if (first.capturedAtMs <= latest.capturedAtMs) {
+    // there is nothing of Bullswarm's to measure. Baseline and end point are
+    // the earliest and newest same-window readings of the history and the
+    // live snapshot together, so a snapshot older than the history still
+    // counts. The match is by window and time, never by object: the snapshot
+    // and a history line can be two objects for one reading (review paiii2).
+    const resetsKey = normalizeResetsAt(latest.resetsAt);
+    const readings = series.filter((entry) => normalizeResetsAt(entry.resetsAt) === resetsKey);
+    if (current && !readings.some((entry) => entry.capturedAtMs === current.capturedAtMs)) readings.push(current);
+    readings.sort((a, b) => a.capturedAtMs - b.capturedAtMs);
+    const first = readings[0] ?? latest;
+    const end = readings[readings.length - 1] ?? latest;
+    {
       const before = num(minutesBetween(windowStartMs, first.capturedAtMs));
       if (before != null && before < MIN_RATE_MINUTES) {
-        const spent = latest.usedPct - first.usedPct;
+        const spent = end.usedPct - first.usedPct;
         const since = num(minutesBetween(first.capturedAtMs, nowMs));
         if (spent > 0 && since != null && since >= MIN_RATE_MINUTES) {
           return { ratePerMinute: round(spent / since, 6), source: 'bootstrap', samples: 1, windowUsedPct };
