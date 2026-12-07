@@ -867,3 +867,26 @@ test('a live snapshot tied with a history line wins as the bootstrap end point',
   assert.equal(rate.weekly.source, 'bootstrap');
   assert.equal(rate.weekly.ratePerMinute, 1.5); // (55 - 40) / 10, not (50 - 40) / 10
 });
+
+test('a live snapshot replaces every history line tied with it, not only the first', () => {
+  const WEEK_RESETS = NOW + 12 * HOUR;
+  const windowStart = WEEK_RESETS - WINDOW_KEYS.weekly.windowMs;
+  const early = windowStart + MIN;
+  const tied = windowStart + 90 * MIN;
+  // No time passes between two readings at the same moment.
+  const minutesBetween = (from, to) => (to <= from || (from === windowStart && to === early) ? 0 : 10);
+  const snapshot = { captured_at: new Date(tied).toISOString(), seven_day: { utilization: 25, resets_at: new Date(WEEK_RESETS).toISOString() } };
+  const rate = spendRateFor('claude-code:cowcow', {
+    history: [
+      reading(early, { weekly: { util: 10, resets: WEEK_RESETS } }),
+      reading(tied, { weekly: { util: 20, resets: WEEK_RESETS } }),
+      reading(tied, { weekly: { util: 22, resets: WEEK_RESETS } }),
+    ],
+    snapshot,
+    workerMinutesBetween: minutesBetween,
+    nowMs: NOW,
+  });
+  assert.equal(rate.weekly.windowUsedPct, 25);
+  assert.equal(rate.weekly.source, 'bootstrap');
+  assert.equal(rate.weekly.ratePerMinute, 1.5); // (25 - 10) / 10, not (22 - 10) / 10
+});
