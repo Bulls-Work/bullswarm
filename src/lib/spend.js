@@ -556,14 +556,12 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
     // counts. The match is by window and time, never by object: the snapshot
     // and a history line can be two objects for one reading (review paiii2).
     const resetsKey = normalizeResetsAt(latest.resetsAt);
-    const readings = series.filter((entry) => normalizeResetsAt(entry.resetsAt) === resetsKey);
-    if (current && normalizeResetsAt(current.resetsAt) === resetsKey) {
-      // On a tie in time the snapshot is the reading (it sets latest and
-      // windowUsedPct), so it replaces the matching history line.
-      const tied = readings.findIndex((entry) => entry.capturedAtMs === current.capturedAtMs);
-      if (tied >= 0) readings[tied] = current;
-      else readings.push(current);
-    }
+    const inWindow = current && normalizeResetsAt(current.resetsAt) === resetsKey;
+    // On a tie in time the snapshot is the reading (it sets latest and
+    // windowUsedPct), so it replaces every history line taken at that moment.
+    const readings = series.filter((entry) => normalizeResetsAt(entry.resetsAt) === resetsKey
+      && !(inWindow && entry.capturedAtMs === current.capturedAtMs));
+    if (inWindow) readings.push(current);
     readings.sort((a, b) => a.capturedAtMs - b.capturedAtMs);
     const first = readings[0] ?? latest;
     const end = readings[readings.length - 1] ?? latest;
