@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.42.1 — Shared logins are no longer refused as nearly spent
+
 - A pool on a login that other sessions also use is no longer refused as `nearly spent` after a few minutes of Bullswarm work. The bootstrap spend rate charged the whole window's usage to Bullswarm: on 7 Dec, cowcow at 80% with 5 Bullswarm minutes forecast a build at 174.4% and failed it. Usage already there before Bullswarm dispatched in the window now counts as someone else's.
 
 ## 0.42.0 — Fewer failed steps: waits instead of failures, refusals that keep the retry, checked citations
