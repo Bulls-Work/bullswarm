@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.42.4 — Fleet previews a build with a check
+
 - Fleet's `next pick` line now previews each build tier as a build that
   carries a check (`run --check`), the way builds are sent across the fleet.
   Pools that take only checked builds (Manus, Workers AI) were left out of
