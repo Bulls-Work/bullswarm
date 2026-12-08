@@ -329,19 +329,31 @@ export async function loadFleetPicks(bullswarmDir, nowMs = Date.now(), { getRead
   return fleetPicks(bullswarmDir, built.pools, built.state, nowMs);
 }
 
+/**
+ * The step Fleet's `next pick` previews for one tier. A build carries a check
+ * (`run --check`, the fleet rule since 8 Dec 2026), so pools that take only
+ * checked builds (connector buildsNeedCheck: Manus, Workers AI) are in the
+ * preview as they are for real builds. The check is never run.
+ */
+export function fleetPickAction(effort, lane) {
+  const action = { id: `fleet-${effort}`, lane, effort };
+  if (lane === 'build') action.evidence = [{ type: 'command', cmd: 'true' }];
+  return action;
+}
+
 async function fleetPicks(bullswarmDir, pools, state, nowMs) {
   const out = {};
   for (const [effort, lane] of Object.entries(FLEET_PICK_LANES)) {
     try {
       const preview = await previewStepPick({
-        action: { id: `fleet-${effort}`, lane, effort },
+        action: fleetPickAction(effort, lane),
         pools, bullswarmDir, coreState: state, targetDir: bullswarmDir, now: nowMs,
       });
       // The page names pools by their labels (pool-labels.json), so the pick does too.
       const why = preview.why ? withPoolLabels(String(preview.why), bullswarmDir) : null;
       out[effort] = preview.ok
-        ? { lane, pool: poolLabel(preview.pick.pool, bullswarmDir), model: preview.pick.model ?? null, why }
-        : { lane, pool: null, why };
+        ? { lane, checked: lane === 'build', pool: poolLabel(preview.pick.pool, bullswarmDir), model: preview.pick.model ?? null, why }
+        : { lane, checked: lane === 'build', pool: null, why };
     } catch {
       // A preview that cannot be made says nothing; Fleet draws as before.
     }

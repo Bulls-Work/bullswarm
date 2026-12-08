@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.42.4 — Fleet previews a build with a check
+
+- Fleet's `next pick` line now previews each build tier as a build that
+  carries a check (`run --check`), the way builds are sent across the fleet.
+  Pools that take only checked builds (Manus, Workers AI) were left out of
+  the preview before, so it could name a different pool than a real build
+  would get. The line now reads `build lane with a check`; the check is
+  never run.
+
 ## 0.42.3 — A meter can state its own window length
 
 - A meter reading's window can carry `window_ms`, its own length, for a quota that is not 5 hours, 7 days or a calendar month (a 72-hour credit grant). Pacing, meter history, the bootstrap spend rate, the Budget share range and the usage rows then start the window at `resets_at` minus that length, so the reset shown is the true end and expiring-soon can fire. The Budget row is named by the length (`72h`), not `7d`. A reading without `window_ms` behaves as before.

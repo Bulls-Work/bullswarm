@@ -150,7 +150,7 @@ function pickLine(pick, width, ansi) {
   if (!pick) return null;
   const why = pick.why ? ` · ${String(pick.why).replace(/\s+/g, ' ')}` : '';
   if (!pick.pool) return fit(`  ${painted(`next pick · none can start${why}`, METER_COLORS.amber, ansi)}`, width, ansi);
-  return fit(`  ${painted('next pick →', METER_COLORS.dim, ansi)} ${painted(pick.pool, METER_COLORS.green, ansi)}${painted(`${pick.lane ? ` · ${pick.lane} lane` : ''}${why}`, METER_COLORS.dim, ansi)}`, width, ansi);
+  return fit(`  ${painted('next pick →', METER_COLORS.dim, ansi)} ${painted(pick.pool, METER_COLORS.green, ansi)}${painted(`${pick.lane ? ` · ${pick.lane} lane${pick.checked ? ' with a check' : ''}` : ''}${why}`, METER_COLORS.dim, ansi)}`, width, ansi);
 }
 
 function providerGroups(pools, rungs, nowMs) {
