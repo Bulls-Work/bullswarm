@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Routing: a meter window that states its own length shorter than a week
+  (Manus event credits: a 72 h grant read as `seven_day`) now counts as
+  expiring soon for its whole length, as a 5h-only seat already does. Such a
+  pool is ranked on urgency (its surplus over the share of the window left)
+  instead of on raw surplus, so a grant that expires in two days is no longer
+  passed over for a weekly pool with a few more points and five days left
+  (2026-12-08 13:50Z: manus +22.3 with 45 h left lost every pick to agy +24.3
+  with 111 h left). The reason names the stated window: `63.2% of the 72h
+  window left`. A window with no stated length, or a stated full week, keeps
+  the 24 h lead time.
+
 ## 0.42.4 — Fleet previews a build with a check
 
 - Fleet's `next pick` line now previews each build tier as a build that
