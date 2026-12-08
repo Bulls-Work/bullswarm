@@ -12,7 +12,7 @@ import { finiteOrNull } from '../lib/num.js';
 import { getAllMeterReadings } from '../meters/registry.js';
 import { previewStepPick } from './pick-preview.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
-import { guessedRefusalWindow, usedPctOf } from '../meters/framework.js';
+import { declaredWindowMs, guessedRefusalWindow, usedPctOf } from '../meters/framework.js';
 import { attachForecast } from '../lib/forecast.js';
 import { readDecisionLog } from '../lib/state.js';
 import { asciiGlyphsPreferred } from '../lib/glyphs.js';
@@ -188,10 +188,11 @@ export function poolWindows(pool, nowMs = Date.now()) {
       } else if (resetsAt) {
         const left = Date.parse(resetsAt) - nowMs;
         if (Number.isFinite(left)) {
-          elapsedPct = Math.max(0, Math.min(100, 100 - (left / WINDOW_MS[key]) * 100));
+          elapsedPct = Math.max(0, Math.min(100, 100 - (left / (declaredWindowMs(raw) ?? WINDOW_MS[key])) * 100));
         }
       }
-      windows.push({ key, usedPct, resetsAt, elapsedPct });
+      const windowMs = declaredWindowMs(raw);
+      windows.push(windowMs == null ? { key, usedPct, resetsAt, elapsedPct } : { key, usedPct, resetsAt, elapsedPct, windowMs });
     }
   }
   windows.credits = creditsOf(snapshot);

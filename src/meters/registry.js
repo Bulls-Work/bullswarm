@@ -8,6 +8,7 @@ import {
 import {
   MeterCache, paceSnapshot, FRESH_MS, STALE_MS, WINDOW_MS,
   normalizePacingWindow, meterResolutionPct, usedPctOf, monotonicIntervalDelta, refusalResetKnown,
+  declaredWindowMs,
 } from './framework.js';
 import { loadProviders, providerFor } from '../lib/providers.js';
 import { migratePoolNameHome } from '../lib/state.js';
@@ -852,6 +853,8 @@ export function meterHistoryEntry(snapshot, opts = {}) {
       resolution_pct: resolutionPct,
       resolutionPct,
     };
+    const windowMs = declaredWindowMs(window);
+    if (windowMs != null) entry[key].window_ms = windowMs;
   }
   return hasWindow ? entry : null;
 }

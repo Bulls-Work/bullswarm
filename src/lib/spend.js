@@ -15,6 +15,7 @@
 
 import {
   WINDOW_KEYS,
+  declaredWindowMs,
   monthlyWindowMs,
   normalizePacingWindow,
   projectedUtilization,
@@ -465,7 +466,7 @@ function seriesFor(history, meta) {
     if (usedPct == null) continue;
     const capturedAtMs = num(entry.capturedAtMs) ?? num(Date.parse(entry.captured_at ?? ''));
     if (capturedAtMs == null) continue;
-    out.push({ capturedAtMs, usedPct, resetsAt: window.resets_at ?? null });
+    out.push({ capturedAtMs, usedPct, resetsAt: window.resets_at ?? null, windowMs: declaredWindowMs(window) });
   }
   out.sort((a, b) => a.capturedAtMs - b.capturedAtMs);
   return out;
@@ -480,6 +481,7 @@ function currentFor(snapshot, meta, nowMs) {
     capturedAtMs: num(Date.parse(snapshot?.captured_at ?? '')) ?? nowMs,
     usedPct,
     resetsAt: window.resets_at ?? null,
+    windowMs: declaredWindowMs(window),
   };
 }
 
@@ -540,7 +542,7 @@ function rateForWindow(meta, { history, snapshot, workerMinutesBetween, nowMs })
   //    same resets_at — the calendar month ending on it — so the start is
   //    still the provider's, never a 30-day assumption.
   const resetsAtMs = num(Date.parse(latest?.resetsAt ?? ''));
-  const windowMs = meta.windowMs ?? (resetsAtMs != null ? monthlyWindowMs(resetsAtMs) : null);
+  const windowMs = latest?.windowMs ?? meta.windowMs ?? (resetsAtMs != null ? monthlyWindowMs(resetsAtMs) : null);
   if (latest && resetsAtMs != null && num(windowMs) != null && latest.usedPct > 0 && minutesBetween) {
     const windowStartMs = resetsAtMs - windowMs;
     // The bootstrap charges the window's whole usage to Bullswarm's dispatch.

@@ -22,7 +22,7 @@
 //   B5. Every figure with no source is null, never 0, and the model says
 //       which ones are null.
 
-import { usedPctOf } from '../meters/framework.js';
+import { declaredWindowMs, usedPctOf } from '../meters/framework.js';
 import { DAYS_PER_MONTH, planPriceFor, priceFor, subscriptionCostUsd } from '../lib/prices.js';
 import { formatDashboardValue } from './dash-kit.js';
 import { spendFacts } from './spend-facts.js';
@@ -42,6 +42,19 @@ const DAY_MS = 86_400_000;
 // one is the shared month length, so a window's start and the pro-rated money
 // over it are divided by the same constant (prices.js DAYS_PER_MONTH).
 const WINDOW_MS = { weekly: 7 * DAY_MS, monthly: DAYS_PER_MONTH * DAY_MS };
+/** `72h` / `3d12h` for a declared window length; null when none is declared. */
+function declaredKeyOf(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return null;
+  const hours = Math.round(ms / 3_600_000);
+  if (hours < 1) return `${Math.max(1, Math.round(ms / 60_000))}m`;
+  return hours <= 96 || hours % 24 !== 0 ? `${hours}h` : `${hours / 24}d`;
+}
+function declaredLabelOf(ms) {
+  const key = declaredKeyOf(ms);
+  if (key == null) return null;
+  const unit = { m: 'minute', h: 'hour', d: 'day' }[key.slice(-1)];
+  return `${key.slice(0, -1)}-${unit}`;
+}
 const WINDOW_LABELS = Object.freeze({ '5h': '5-hour', '7d': '7-day', mo: 'monthly' });
 const MODEL_WINDOW_FIELDS = Object.freeze([
   ['opus', 'seven_day_opus'],
@@ -230,8 +243,10 @@ function licenceWindowRange(pool, now) {
   const window = pacingWindowOf(pool);
   const resetMs = parseIso(pool?.paceResetsAt);
   if (window == null || resetMs == null) return null;
+  const field = window === 'monthly' ? 'monthly' : 'seven_day';
+  const lengthMs = declaredWindowMs(pool?.meterSnapshot?.[field]) ?? WINDOW_MS[window];
   return {
-    from: resetMs - WINDOW_MS[window],
+    from: resetMs - lengthMs,
     to: now,
     window,
     source: `the pool's ${window} meter window, back from its reset time`,
@@ -397,8 +412,10 @@ export function poolBudget(pool, { rollups = [], prices = null, period = 'week',
       } catch { resetClock = null; }
     }
     return {
-      key: window.key,
-      label: WINDOW_LABELS[window.key] ?? window.key,
+      // A window that declares its own length (a 72 h credit grant) is named
+      // by that length, never by the slot it is reported in ("7d").
+      key: declaredKeyOf(window.windowMs) ?? window.key,
+      label: declaredLabelOf(window.windowMs) ?? WINDOW_LABELS[window.key] ?? window.key,
       usedPct: finite(window.usedPct),
       elapsedPct: finite(window.elapsedPct),
       pacePoints: window.usedPct == null || window.elapsedPct == null
