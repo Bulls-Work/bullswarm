@@ -73,3 +73,37 @@ test('rungServesLane is true with no setting, and parseLanesArg reads the flag',
   assert.deepEqual(parseLanesArg('analyze', 'usage'), ['analyze']);
   assert.equal(parseLanesArg('default', 'usage'), null);
 });
+
+// Blind review iqj4qs (8 Dec) findings.
+
+test('an action with no lane is held to the limit as chore', () => {
+  const strategy = {};
+  setRung(strategy, { pool: 'manus', tier: 'medium', model: 'manus-standard', lanes: ['analyze'] });
+  const pools = poolsFrom(strategy);
+  assert.deepEqual(names(preparePools(pools, { id: 's1' }, 'medium', { now: NOW })), ['opus']);
+});
+
+test('setRung stores lanes in lane order and drops an empty list', () => {
+  const strategy = {};
+  setRung(strategy, { pool: 'manus', tier: 'high', model: 'm1', lanes: ['chore', 'analyze'] });
+  assert.deepEqual(strategy.rungLanes.manus.high, ['analyze', 'chore']);
+  setRung(strategy, { pool: 'manus', tier: 'high', model: 'm1', lanes: [] });
+  assert.equal(strategy.rungLanes, undefined);
+});
+
+test('the rung reason is not given for a pool something else keeps out', () => {
+  const spent = { fiveHourUsedPct: 100, fiveHourResetsAt: new Date(NOW + 10 * 60e3).toISOString() };
+  const pools = poolsFrom(strategyWithAnalyzeOnlyHigh()).map((p) => (p.name === 'manus' ? { ...p, ...spent } : p));
+  assert.deepEqual(tierOffReasons(pools, build, 'high', { now: NOW }), []);
+});
+
+test('strategy inventory routes leave a limited rung out of the other lanes', async () => {
+  const { strategyInventory } = await import('../src/strategy-cli.js');
+  const strategy = { configuredTiers: ['high'] };
+  setRung(strategy, { pool: 'manus', tier: 'high', model: 'm', lanes: ['analyze'] });
+  setRung(strategy, { pool: 'opus', tier: 'high', model: 'm' });
+  const pool = (name) => mk(name, { costRank: 1, connector: { name, model: 'm', lanes: ['analyze', 'build', 'chore'], spawn: { cmd: ['fake'] } } });
+  const report = { suggestions: { high: { requirements: { lane: 'build', capabilities: [] } } }, discoveries: {} };
+  const inv = strategyInventory({ pools: [pool('manus'), pool('opus')], state: { strategy }, report });
+  assert.equal(inv.routes.high.pool, 'opus', JSON.stringify(inv.routes.high));
+});

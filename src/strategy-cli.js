@@ -36,7 +36,7 @@ import { priceFor } from './lib/prices.js';
 import { formatMoney } from './lib/usage-basis.js';
 import { poolLabel, resolvePoolId, withPoolLabel, withPoolLabels } from './lib/pool-labels.js';
 import { connectorCopyWarnings, inspectConnectorCopies } from './lib/connector-copies.js';
-import { lanesOf, parseLanesArg, resolvePoolLanes, rungLanesFor, setLaneOverride } from './lib/pool-lanes.js';
+import { lanesOf, parseLanesArg, resolvePoolLanes, rungLanesFor, rungServesLane, setLaneOverride } from './lib/pool-lanes.js';
 
 // Strategy operates on what ships with the package plus what the operator
 // installed, so the packaged tiers load here even under node:test, where the
@@ -723,7 +723,9 @@ export function strategyInventory({ pools, state, report, evidence = null }) {
     const assignment = state.strategy?.assignments?.[tier] ?? null;
     // The same exclusion as a dispatch (dispatch-pools.js preparePools): a
     // pool whose latest meter read says its sign-in failed is no tier's route.
-    const candidates = pools.filter((pool) => !meterSignInDead(pool)).map((pool) => ({
+    // ... and a pool whose rung for this tier serves other lanes (set-rung --lanes).
+    const candidates = pools.filter((pool) => !meterSignInDead(pool)
+      && rungServesLane({ ...pool, strategyRungLanes: state.strategy?.rungLanes }, tier, context.lane)).map((pool) => ({
       ...pool,
       modelPolicy: resolveDispatchModel(pool.connector ?? pool, tier, {
         assignment,
@@ -1168,7 +1170,7 @@ export async function cmdStrategy(args, {
       }
       // --lanes analyze[,build,chore] limits this rung to those lanes; default drops it.
       const lanes = opts.lanes === undefined ? undefined
-        : parseLanesArg(typeof opts.lanes === 'string' ? opts.lanes : '', rungUsage('--lanes needs <lane,...|default>'));
+        : parseLanesArg(typeof opts.lanes === 'string' ? opts.lanes : '', rungUsage('missing --lanes <lane,...|default>'));
       const connectors = loadConnectors(bullswarmDir, PACKAGED);
       if (!connectors[pool]) throw new Error(`unknown pool "${pool}"`);
       ensureHome?.();

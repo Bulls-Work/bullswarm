@@ -105,8 +105,9 @@ export function rungLanesFor(strategy, poolName, tier) {
 }
 
 /** Write (or with null, drop) the lanes one pool's tier serves, on a strategy object. */
-export function setRungLanes(strategy, poolName, tier, lanes) {
-  if (lanes) {
+export function setRungLanes(strategy, poolName, tier, given) {
+  const lanes = Array.isArray(given) ? LANES.filter((lane) => given.includes(lane)) : null;
+  if (lanes?.length) {
     strategy.rungLanes ??= {};
     strategy.rungLanes[poolName] ??= {};
     strategy.rungLanes[poolName][tier] = [...lanes];
