@@ -94,3 +94,18 @@ test('usage windows other than the pacing one use their declared window_ms', asy
   const m = rows.find((r) => r.key === 'mo');
   assert.equal(Math.round(m.elapsedPct * 10) / 10, 8.3);
 });
+
+test('the Budget row names a declared 72 h window "72h", not "7d"', async () => {
+  const { poolBudget } = await import('../src/workflow/budget-model.js');
+  const seven = { utilization: 5.6, resets_at: new Date(END).toISOString(), window_ms: 72 * H };
+  const pool = {
+    name: 'manus', pacingWindow: 'weekly', paceResetsAt: seven.resets_at,
+    usedPct: 5.6, elapsedPct: 8.3, pace: 2.7,
+    meterSnapshot: { captured_at: new Date(NOW).toISOString(), seven_day: seven },
+  };
+  const w = poolBudget(pool, { now: NOW }).windows.find((x) => x.usedPct === 5.6);
+  assert.equal(w.key, '72h');
+  assert.equal(w.label, '72-hour');
+  const plain = poolBudget({ ...pool, meterSnapshot: { seven_day: { utilization: 5.6, resets_at: seven.resets_at } } }, { now: NOW });
+  assert.equal(plain.windows.find((x) => x.usedPct === 5.6).key, '7d');
+});

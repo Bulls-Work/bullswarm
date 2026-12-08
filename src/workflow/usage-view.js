@@ -191,7 +191,8 @@ export function poolWindows(pool, nowMs = Date.now()) {
           elapsedPct = Math.max(0, Math.min(100, 100 - (left / (declaredWindowMs(raw) ?? WINDOW_MS[key])) * 100));
         }
       }
-      windows.push({ key, usedPct, resetsAt, elapsedPct });
+      const windowMs = declaredWindowMs(raw);
+      windows.push(windowMs == null ? { key, usedPct, resetsAt, elapsedPct } : { key, usedPct, resetsAt, elapsedPct, windowMs });
     }
   }
   windows.credits = creditsOf(snapshot);
