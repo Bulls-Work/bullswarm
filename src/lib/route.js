@@ -140,7 +140,7 @@
 //       Sonnet step placed on claude-code:wati, its meter 429-stale at 75% of
 //       5h).
 
-import { FIVE_HOUR_NEAR_LIMIT_PCT, BURST_BLOCK_PCT, WINDOW_MS, usedPctOf, windowSpent } from '../meters/framework.js';
+import { FIVE_HOUR_NEAR_LIMIT_PCT, BURST_BLOCK_PCT, WINDOW_MS, declaredWindowMs, usedPctOf, windowSpent } from '../meters/framework.js';
 import { holdPins, operatorLimit, operatorLimitText, poolIsPinned } from './pool-limits.js';
 import { modelFamilyOf } from './model-family.js';
 // One strict numeric coercion for the whole codebase (src/lib/num.js): a
@@ -639,6 +639,25 @@ export function pacingForecast(pool, candidateMinutes = null, now = Date.now(), 
 }
 
 /**
+ * R11 lead time for one pool. A pacing window whose meter states its own
+ * length shorter than its key (a 72 h credit grant read as `seven_day`) loses
+ * what it leaves unused at that reset, as a 5h-only seat does every five
+ * hours, so its whole stated length is its lead time: it is ranked on urgency
+ * (surplus over the share of the window left) from its first hour, not only
+ * in the 24 h before its reset. (2026-12-08 13:50Z: manus +22.3 with 45 h of
+ * a 72 h grant left lost every pick to agy +24.3 with 111 h of a week left.)
+ * A stated length equal to or longer than the key keeps the key's lead time.
+ */
+function expiringLeadMs(pool, window) {
+  const nominal = EXPIRING_SOON_MS[window] ?? null;
+  if (nominal == null) return null;
+  // Weekly only: a monthly window has no fixed length to compare with.
+  if (window !== 'weekly') return nominal;
+  const stated = declaredWindowMs(pool?.meterSnapshot?.seven_day);
+  return stated != null && stated < WINDOW_MS.weekly ? Math.max(nominal, stated) : nominal;
+}
+
+/**
  * R11 view of one pool: is its pacing window about to close, how urgent is the
  * quota it still holds, and what will that window read once in-flight work and
  * this candidate land.
@@ -666,7 +685,7 @@ export function expiringSoonView(pool, opts = {}) {
     effective = null,
   } = opts;
   const window = pool?.pacingWindow ?? null;
-  const leadMs = EXPIRING_SOON_MS[window] ?? null;
+  const leadMs = expiringLeadMs(pool, window);
   const minutesToReset = minutesUntilPacingReset(pool, now);
   const notSoon = {
     fit: null,
