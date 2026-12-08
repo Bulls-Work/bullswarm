@@ -71,3 +71,26 @@ test('the bootstrap rate starts at resets_at - window_ms', () => {
   assert.equal(rate.weekly.source, 'bootstrap');
   assert.equal(rate.weekly.ratePerMinute, 0.05);
 });
+
+test('the Budget share window starts at resets_at - window_ms', async () => {
+  const { poolBudget } = await import('../src/workflow/budget-model.js');
+  const seven = { utilization: 5, resets_at: new Date(END).toISOString(), window_ms: 72 * H };
+  const pool = {
+    name: 'manus', pacingWindow: 'weekly', paceResetsAt: seven.resets_at,
+    usedPct: 5, elapsedPct: 8.3, pace: 3.3,
+    meterSnapshot: { captured_at: new Date(NOW).toISOString(), seven_day: seven },
+  };
+  const b = poolBudget(pool, { now: NOW });
+  assert.equal(new Date(b.share.from).toISOString(), new Date(START).toISOString());
+  const plain = poolBudget({ ...pool, meterSnapshot: { seven_day: { utilization: 5, resets_at: seven.resets_at } } }, { now: NOW });
+  assert.equal(plain.share.from, END - 7 * 24 * H);
+});
+
+test('usage windows other than the pacing one use their declared window_ms', async () => {
+  const { poolWindows } = await import('../src/workflow/usage-view.js');
+  const mo = { utilization: 5, resets_at: new Date(END).toISOString(), window_ms: 72 * H };
+  const rows = poolWindows({ pacingWindow: 'weekly', elapsedPct: 50, meterSnapshot: {
+    seven_day: { utilization: 10, resets_at: new Date(NOW + 24 * H).toISOString() }, monthly: mo } }, NOW);
+  const m = rows.find((r) => r.key === 'mo');
+  assert.equal(Math.round(m.elapsedPct * 10) / 10, 8.3);
+});
