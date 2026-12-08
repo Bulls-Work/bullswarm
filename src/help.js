@@ -928,7 +928,7 @@ const strategyRungsText = rich({
 });
 
 const strategySetRungText = rich({
-  usage: 'bullswarm strategy set-rung <pool> <tier> --model <model> [--reasoning <low|medium|high|xhigh|max|default>] [--force]',
+  usage: 'bullswarm strategy set-rung <pool> <tier> --model <model> [--reasoning <low|medium|high|xhigh|max|default>] [--lanes <lane,...|default>] [--force]',
   purpose: 'Set one rung — the model AND the reasoning level a pool uses for one effort tier — in a single '
     + 'atomic state save, so the two halves can never land separately.',
   args: [
@@ -938,6 +938,7 @@ const strategySetRungText = rich({
   options: [
     { flag: '--model <model>', desc: 'model to run on that tier; must appear in the pool\'s cached discovery unless --force' },
     { flag: '--reasoning <level>', desc: 'low, medium, high, xhigh, max, or default (append nothing and let the worker CLI decide)', default: 'leaves the configured level untouched' },
+    { flag: '--lanes <lane,...|default>', desc: 'limit this rung to analyze, build and/or chore: on this tier the pool takes no step on another lane (a caller --model pin is not held to it); default drops the limit', default: 'leaves the rung\'s lanes untouched' },
     { flag: '--force', desc: 'accept a model the cached discovery has not seen', default: 'off' },
   ],
   safety: [
@@ -946,7 +947,10 @@ const strategySetRungText = rich({
     'a level the connector cannot express is clamped down to the strongest level it accepts, and the clamp is printed under "notes"',
     'never spawns model discovery — an unknown pool, tier, or model exits 2 instead',
   ],
-  examples: [{ cmd: 'bullswarm strategy set-rung codex high --model gpt-5.6-sol --reasoning xhigh' }],
+  examples: [
+    { cmd: 'bullswarm strategy set-rung codex high --model gpt-5.6-sol --reasoning xhigh' },
+    { cmd: 'bullswarm strategy set-rung manus high --model manus-standard --lanes analyze', note: 'high-tier reviews on manus, high-tier builds elsewhere' },
+  ],
   next: 'bullswarm strategy rungs to read the rung back with its evidence and local record.',
 });
 

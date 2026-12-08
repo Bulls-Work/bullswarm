@@ -89,3 +89,49 @@ export function setLaneOverride(strategy, poolName, lanes) {
   delete strategy.laneOverrides[poolName];
   if (!Object.keys(strategy.laneOverrides).length) delete strategy.laneOverrides;
 }
+
+// Lanes per rung (strategy set-rung --lanes): a pool may keep a tier for some
+// lanes only, e.g. manus high = manus-standard for analyze but not builds.
+// Stored at state.strategy.rungLanes[pool][tier]; no entry means every lane
+// the pool serves. A caller's exact model pin is not held to it (the caller
+// chose the model), the same as a pin replaces the tier's model.
+
+/** The lanes one pool's tier is limited to, in lane order, or null when it is not limited. */
+export function rungLanesFor(strategy, poolName, tier) {
+  const stored = strategy?.rungLanes?.[poolName]?.[tier];
+  if (!Array.isArray(stored)) return null;
+  const lanes = LANES.filter((lane) => stored.includes(lane));
+  return lanes.length ? lanes : null;
+}
+
+/** Write (or with null, drop) the lanes one pool's tier serves, on a strategy object. */
+export function setRungLanes(strategy, poolName, tier, lanes) {
+  if (lanes) {
+    strategy.rungLanes ??= {};
+    strategy.rungLanes[poolName] ??= {};
+    strategy.rungLanes[poolName][tier] = [...lanes];
+    return;
+  }
+  const forPool = strategy.rungLanes?.[poolName];
+  if (!forPool) return;
+  delete forPool[tier];
+  if (!Object.keys(forPool).length) delete strategy.rungLanes[poolName];
+  if (!Object.keys(strategy.rungLanes).length) delete strategy.rungLanes;
+}
+
+/** Whether a built pool's `tier` rung serves `lane` (true when the rung is not limited). */
+export function rungServesLane(pool, tier, lane) {
+  if (!lane || !tier) return true;
+  const lanes = rungLanesFor({ rungLanes: pool?.strategyRungLanes }, pool?.name, tier);
+  return !lanes || lanes.includes(lane);
+}
+
+/** Why a pool's rung does not take this lane, with the command that clears it. */
+export function offRungLaneText(pool, tier) {
+  const lanes = rungLanesFor({ rungLanes: pool?.strategyRungLanes }, pool?.name, tier) ?? [];
+  const model = pool?.strategyModelTiers?.[pool?.name]
+    ? Object.entries(pool.strategyModelTiers[pool.name]).find(([, tiers]) => tiers.includes(tier))?.[0]
+    : null;
+  return `${pool?.name}'s ${tier} rung serves ${lanes.join(', ')} only `
+    + `(bullswarm strategy set-rung ${pool?.name} ${tier} --model ${model ?? '<model>'} --lanes default clears it)`;
+}

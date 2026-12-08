@@ -20,7 +20,7 @@ import { pacingWindowFor, windowSpent } from '../meters/framework.js';
 import { DEFAULT_EFFORT_BY_LANE, KIND_DEFAULTS } from '../workflow/action-validator.js';
 import { formatMoney } from './usage-basis.js';
 import { withPoolEnv } from './worker-argv.js';
-import { lanesOf } from './pool-lanes.js';
+import { lanesOf, rungLanesFor, setRungLanes } from './pool-lanes.js';
 import { POOL_TOGGLE_HISTORY, toggleActor } from './pool-toggle.js';
 
 function unique(values) {
@@ -936,6 +936,8 @@ export function rungsFor({
         },
         evidence: found,
         record: rungRecord(decisionLog, pool.name, tier),
+        // The lanes this rung is limited to (strategy set-rung --lanes); null = every lane.
+        lanes: rungLanesFor(strategy, pool.name, tier),
         // The models this rung passed over because the pool's plan does not
         // include them, with when that was seen: the reason, not a pool state.
         ...(notInPlan.length ? { notInPlan } : {}),
@@ -952,7 +954,7 @@ export function rungsFor({
  * A rung is singular per pool and tier, so the tier moves off whichever model
  * held it before; the model's OTHER tiers are preserved.
  */
-export function setRung(strategy, { pool, tier, model, reasoning = null } = {}) {
+export function setRung(strategy, { pool, tier, model, reasoning = null, lanes = undefined } = {}) {
   if (!pool) throw new Error('setRung needs a pool');
   if (!model) throw new Error('setRung needs a model');
   assertReasoningTier(tier);
@@ -965,6 +967,8 @@ export function setRung(strategy, { pool, tier, model, reasoning = null } = {}) 
   const existing = normalizeModelTiers(strategy.modelTiers)[pool]?.[model] ?? [];
   setModelTierSelection(strategy, pool, model, [...existing, tier]);
   if (reasoning != null) setStrategyReasoning(strategy, { tier, level: reasoning, pool });
+  // `lanes` undefined keeps the rung's lanes; null drops them (all lanes).
+  if (lanes !== undefined) setRungLanes(strategy, pool, tier, lanes);
   // A rung configures its tier. Without this the model half is inert
   // (configuredModel ignores tiers outside configuredTiers) and rungsFor
   // never lists the row; `strategy set-model` has always done the same.

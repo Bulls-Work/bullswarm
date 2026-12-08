@@ -5,7 +5,7 @@ import { poolCanRunModel } from '../lib/model-pin.js';
 import { modelFamilyOf } from '../lib/route.js';
 import { windowSpent } from '../meters/framework.js';
 import { poolPassesRoute } from './step-route.js';
-import { offLaneText, servesLane } from '../lib/pool-lanes.js';
+import { offLaneText, offRungLaneText, rungServesLane, servesLane } from '../lib/pool-lanes.js';
 import { buildCheckRefusal, meterSignInDead, meterSignInText, planExcludedIds, planExcludes, preparePools } from './dispatch-pools.js';
 
 const STRATEGY_TIER_ORDER = ['low', 'medium', 'high'];
@@ -55,6 +55,10 @@ export function tierOffReasons(allPools, action, effort, opts, keep = () => true
     if (plan.has(pool.name)) return [planOffText(pool, effort, opts.preferredModel)];
     // A pool that has the tier but takes builds only with a check (cf, 24 Nov).
     if (keep(pool) && pool.enabled !== false && checkWouldAdmit(pool, action, effort, opts)) return [buildCheckRefusal(pool, action)];
+    // A pool whose rung for this tier serves other lanes only (set-rung --lanes).
+    if (keep(pool) && pool.enabled !== false && !opts.preferredModel && !rungServesLane(pool, effort, action?.lane)) {
+      return [offRungLaneText(pool, effort)];
+    }
     return [];
   });
 }
