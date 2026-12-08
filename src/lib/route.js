@@ -62,7 +62,9 @@
 //       later; the owner had been pinning grok by hand.) So a pool whose
 //       PACING window resets within a fixed lead time — EXPIRING_SOON_MS: 24
 //       hours weekly, 3 days monthly, the whole window for a 5h-only seat, the owner's
-//       chosen values, about a seventh of a week and a tenth of a month — is ranked on
+//       chosen values, about a seventh of a week and a tenth of a month; the whole
+//       window when the meter states a length under a week, e.g. a 72 h credit
+//       grant, 2026-12-08) — is ranked on
 //       urgency = effective surplus / the fraction of its window still to run
 //       (floored at MIN_WINDOW_LEFT_FRACTION so a reset seconds away cannot
 //       divide by zero) instead of on the surplus alone. Three states:
@@ -1293,7 +1295,10 @@ function urgencyClause(entry, detail) {
 /** `surplus 7.8 over 1.2% of the week left → urgency 650, forecast 91.0%`. */
 function urgencyArithmetic(entry, detail) {
   const { windowLeftFraction, urgency, window } = entry.expiring;
-  const word = window === 'monthly' ? 'month' : window === '5h' ? '5h window' : 'week';
+  const stated = window === 'weekly' ? declaredWindowMs(entry.pool?.meterSnapshot?.seven_day) : null;
+  const word = window === 'monthly' ? 'month' : window === '5h' ? '5h window'
+    : stated != null && stated < WINDOW_MS.weekly ? `${Math.round(stated / 3600_000)}h window`
+    : 'week';
   const left = tenth(windowLeftFraction * 100);
   const tail = detail ? ` (${detail})` : '';
   // R15: a task that does not wholly fit before the reset is scored on the
