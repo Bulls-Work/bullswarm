@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.42.5 — A 72 h credit grant is expiring for its whole window
+
 - Routing: a meter window that states its own length shorter than a week
   (Manus event credits: a 72 h grant read as `seven_day`) now counts as
   expiring soon for its whole length, as a 5h-only seat already does. Such a
