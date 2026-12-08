@@ -22,7 +22,7 @@
 //   B5. Every figure with no source is null, never 0, and the model says
 //       which ones are null.
 
-import { usedPctOf } from '../meters/framework.js';
+import { declaredWindowMs, usedPctOf } from '../meters/framework.js';
 import { DAYS_PER_MONTH, planPriceFor, priceFor, subscriptionCostUsd } from '../lib/prices.js';
 import { formatDashboardValue } from './dash-kit.js';
 import { spendFacts } from './spend-facts.js';
@@ -230,8 +230,10 @@ function licenceWindowRange(pool, now) {
   const window = pacingWindowOf(pool);
   const resetMs = parseIso(pool?.paceResetsAt);
   if (window == null || resetMs == null) return null;
+  const field = window === 'monthly' ? 'monthly' : 'seven_day';
+  const lengthMs = declaredWindowMs(pool?.meterSnapshot?.[field]) ?? WINDOW_MS[window];
   return {
-    from: resetMs - WINDOW_MS[window],
+    from: resetMs - lengthMs,
     to: now,
     window,
     source: `the pool's ${window} meter window, back from its reset time`,
