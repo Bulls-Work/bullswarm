@@ -107,3 +107,17 @@ test('strategy inventory routes leave a limited rung out of the other lanes', as
   const inv = strategyInventory({ pools: [pool('manus'), pool('opus')], state: { strategy }, report });
   assert.equal(inv.routes.high.pool, 'opus', JSON.stringify(inv.routes.high));
 });
+
+// Blind review bbswua (8 Dec): the no-pool listing must not blame the rung
+// limit when removing it would not admit the pool either.
+test('noPoolCandidates names the rung limit only when it alone keeps the pool out', async () => {
+  const { noPoolCandidates } = await import('../src/workflow/dispatch-no-pool.js');
+  const base = { lane: 'build', strictPool: null, preferredModel: null, routeFilter: null,
+    failedProbes: new Set(), onLane: () => true, held: [], now: NOW, ignoreBurstGate: false };
+  const only = poolsFrom(strategyWithAnalyzeOnlyHigh());
+  const rungOnly = noPoolCandidates(only, build, 'high', base).find((r) => r.pool === 'manus');
+  assert.match(rungOnly.excluded, /high rung serves analyze only/);
+  const off = only.map((p) => (p.name === 'manus' ? { ...p, strategyExcludedModels: ['m'] } : p));
+  const both = noPoolCandidates(off, build, 'high', base).find((r) => r.pool === 'manus');
+  assert.doesNotMatch(both.excluded, /rung serves/);
+});

@@ -108,7 +108,7 @@ export function noPoolCandidates(allPools, action, effort, {
     else if (preferredModel && planExcludes(pool, preferredModel)) excluded = `${preferredModel} is not in ${pool.name}'s plan`;
     else if (!tiers.includes(effort) && freeModelsOffPools([pool], action, effort, { preferredModel, now }).length) excluded = `free models are off for ${pool.name}`;
     else if (!tiers.includes(effort) && planExcludedOffPools([pool], action, effort, { preferredModel, now }).length) excluded = planOffText(pool, effort, preferredModel);
-    else if (!tiers.includes(effort) && !preferredModel && !rungServesLane(pool, effort, lane)) excluded = offRungLaneText(pool, effort);
+    else if (!tiers.includes(effort) && rungLaneAlone(pool, action, effort, { preferredModel, now, ignoreBurstGate: true })) excluded = offRungLaneText(pool, effort);
     else if (!tiers.includes(effort)) excluded = `no model on the ${effort} tier for ${lane} work (has ${tiers.length ? tiers.join(', ') : 'none'})`;
     else if (heldText.has(pool.name)) excluded = heldText.get(pool.name);
     else if (notPicked?.pools.includes(pool.name)) excluded = `not picked: ${notPicked.why}`;
