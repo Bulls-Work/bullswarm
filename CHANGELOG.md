@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.42.3 — A meter can state its own window length
+
+- A meter reading's window can carry `window_ms`, its own length, for a quota that is not 5 hours, 7 days or a calendar month (a 72-hour credit grant). Pacing, meter history, the bootstrap spend rate, the Budget share range and the usage rows then start the window at `resets_at` minus that length, so the reset shown is the true end and expiring-soon can fire. The Budget row is named by the length (`72h`), not `7d`. A reading without `window_ms` behaves as before.
+
 ## 0.42.2 — Spend forecasts trust the newest reading
 
 - An archive file replaced by an atomic rename with the same size and timestamps is now re-read: the cached archive's key includes the inode, so spend windows no longer come back stale.
