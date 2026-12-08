@@ -225,6 +225,16 @@ export function windowSpent(pool, nowMs = Date.now()) {
   return spent;
 }
 
+/**
+ * The window length a reading declares for itself (`window_ms`), for a quota
+ * that is not 5 h, 7 days or a calendar month (a 72 h credit grant). Null when
+ * absent or not a positive finite number: the window then keeps its usual length.
+ */
+export function declaredWindowMs(window) {
+  const ms = window?.window_ms;
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
 export function paceSnapshot(snapshot, nowMs = Date.now(), opts = {}) {
   if (!snapshot) {
     return {
@@ -246,9 +256,10 @@ export function paceSnapshot(snapshot, nowMs = Date.now(), opts = {}) {
     if (!w || usedPctOf(w.utilization) == null || guessedRefusalWindow(w)) continue;
     const resetsAtMs = w.resets_at ? Date.parse(w.resets_at) : NaN;
     const windowMs =
-      kind === 'five_hour' ? WINDOW_MS['5h']
-      : kind === 'monthly' ? monthlyWindowMs(resetsAtMs)
-      : WINDOW_MS.weekly;
+      declaredWindowMs(w)
+      ?? (kind === 'five_hour' ? WINDOW_MS['5h']
+        : kind === 'monthly' ? monthlyWindowMs(resetsAtMs)
+          : WINDOW_MS.weekly);
     windows[kind] = windowPace({
       usedPct: w.utilization,
       resetsAtMs,
