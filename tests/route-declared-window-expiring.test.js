@@ -34,6 +34,7 @@ test('with the 13:50Z numbers the pick is manus, not agy with more raw surplus',
     const r = pickPool(lane, [agy, manus], { now });
     assert.equal(r.pick.pool, 'manus', `${lane}: ${r.why}`);
     assert.match(r.why, /expiring soon: manus/);
+    assert.match(r.why, /of the 72h window left/, 'names the stated window, not a week');
   }
 });
 
