@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.42.6 — A rung can serve some lanes only
+
 - Strategy: `strategy set-rung <pool> <tier> --model <m> --lanes <lane,...|default>`
   limits one rung to some lanes. On that tier the pool is no longer a
   candidate for a step on another lane (`manus high --lanes analyze`: high-tier
