@@ -193,6 +193,7 @@ export function buildPools(bullswarmDir, now = Date.now(), readings = {}, opts =
       strategyExcludedModels: state.strategy?.excludedModels ?? [],
       strategyModelTiers: state.strategy?.modelTiers ?? {},
       strategyConfiguredTiers: state.strategy?.configuredTiers ?? [],
+      strategyRungLanes: state.strategy?.rungLanes ?? {},
       strategyDisabledModels: state.strategy?.disabledModels ?? {},
       // The models this pool's plan does not include (model-not-in-plan):
       // dispatch passes them over on this pool only.

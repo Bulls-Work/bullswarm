@@ -36,7 +36,7 @@ import { priceFor } from './lib/prices.js';
 import { formatMoney } from './lib/usage-basis.js';
 import { poolLabel, resolvePoolId, withPoolLabel, withPoolLabels } from './lib/pool-labels.js';
 import { connectorCopyWarnings, inspectConnectorCopies } from './lib/connector-copies.js';
-import { lanesOf, parseLanesArg, resolvePoolLanes, setLaneOverride } from './lib/pool-lanes.js';
+import { lanesOf, parseLanesArg, resolvePoolLanes, rungLanesFor, rungServesLane, setLaneOverride } from './lib/pool-lanes.js';
 
 // Strategy operates on what ships with the package plus what the operator
 // installed, so the packaged tiers load here even under node:test, where the
@@ -654,7 +654,7 @@ export function renderRungs(rows) {
   const body = rows.map((row) => [
     row.pool,
     row.tier,
-    row.model ?? `— (${row.modelSource})`,
+    (row.model ?? `— (${row.modelSource})`) + (row.lanes ? ` [${row.lanes.join(',')} only]` : ''),
     rungReasoningCell(row.reasoning),
     rungEvidenceCell(row.evidence),
     rungRecordCell(row.record),
@@ -723,7 +723,9 @@ export function strategyInventory({ pools, state, report, evidence = null }) {
     const assignment = state.strategy?.assignments?.[tier] ?? null;
     // The same exclusion as a dispatch (dispatch-pools.js preparePools): a
     // pool whose latest meter read says its sign-in failed is no tier's route.
-    const candidates = pools.filter((pool) => !meterSignInDead(pool)).map((pool) => ({
+    // ... and a pool whose rung for this tier serves other lanes (set-rung --lanes).
+    const candidates = pools.filter((pool) => !meterSignInDead(pool)
+      && rungServesLane({ ...pool, strategyRungLanes: state.strategy?.rungLanes }, tier, context.lane)).map((pool) => ({
       ...pool,
       modelPolicy: resolveDispatchModel(pool.connector ?? pool, tier, {
         assignment,
@@ -1166,6 +1168,9 @@ export async function cmdStrategy(args, {
           throw new Error(`--reasoning must be ${[...REASONING_LEVELS, 'default'].join(', ')}`);
         }
       }
+      // --lanes analyze[,build,chore] limits this rung to those lanes; default drops it.
+      const lanes = opts.lanes === undefined ? undefined
+        : parseLanesArg(typeof opts.lanes === 'string' ? opts.lanes : '', rungUsage('missing --lanes <lane,...|default>'));
       const connectors = loadConnectors(bullswarmDir, PACKAGED);
       if (!connectors[pool]) throw new Error(`unknown pool "${pool}"`);
       ensureHome?.();
@@ -1182,7 +1187,7 @@ export async function cmdStrategy(args, {
       // the state the mutator actually wrote.
       const state = updateState(bullswarmDir, (fresh) => {
         fresh.strategy ??= {};
-        setRung(fresh.strategy, { pool, tier, model, reasoning: level });
+        setRung(fresh.strategy, { pool, tier, model, reasoning: level, lanes });
       });
       const applied = resolveReasoningLevel({
         connector: connectors[pool], tier, model, strategy: state.strategy,
@@ -1209,6 +1214,7 @@ export async function cmdStrategy(args, {
         pool,
         tier,
         model,
+        lanes: rungLanesFor(state.strategy, pool, tier),
         reasoning: {
           requested: level,
           applied: applied.applied,

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Strategy: `strategy set-rung <pool> <tier> --model <m> --lanes <lane,...|default>`
+  limits one rung to some lanes. On that tier the pool is no longer a
+  candidate for a step on another lane (`manus high --lanes analyze`: high-tier
+  reviews may go to manus, high-tier builds go elsewhere); its other tiers
+  are unchanged and a caller's `--model` pin is not held to it. `strategy
+  rungs` marks the rung `[analyze only]`, a step no pool takes names the
+  limit and the command that clears it, and `--lanes default` drops it.
+  Stored at `state.strategy.rungLanes`. Before this, lanes could only be
+  limited per pool (`set-lanes`), which also refused a pinned run.
+
 ## 0.42.5 — A 72 h credit grant is expiring for its whole window
 
 - Routing: a meter window that states its own length shorter than a week

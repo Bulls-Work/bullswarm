@@ -128,7 +128,7 @@ const TABLE = {
   'strategy set-reasoning': ['tier', 'level', 'pool', 'model', 'yes'],
   'strategy reset-reasoning': ['tier', 'pool', 'model', 'yes'],
   'strategy rungs': ['json', 'pool'],
-  'strategy set-rung': ['model', 'reasoning', 'force'],
+  'strategy set-rung': ['model', 'reasoning', 'lanes', 'force'],
   'strategy configure': ['file', 'yes'],
   'strategy refresh': ['json', 'apply', 'yes', 'refresh-hours'],
   'strategy recommend': ['json', 'apply', 'yes', 'refresh-hours'],

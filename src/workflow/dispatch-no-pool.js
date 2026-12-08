@@ -5,7 +5,7 @@ import { poolCanRunModel } from '../lib/model-pin.js';
 import { modelFamilyOf } from '../lib/route.js';
 import { windowSpent } from '../meters/framework.js';
 import { poolPassesRoute } from './step-route.js';
-import { offLaneText, servesLane } from '../lib/pool-lanes.js';
+import { offLaneText, offRungLaneText, rungServesLane, servesLane } from '../lib/pool-lanes.js';
 import { buildCheckRefusal, meterSignInDead, meterSignInText, planExcludedIds, planExcludes, preparePools } from './dispatch-pools.js';
 
 const STRATEGY_TIER_ORDER = ['low', 'medium', 'high'];
@@ -55,8 +55,17 @@ export function tierOffReasons(allPools, action, effort, opts, keep = () => true
     if (plan.has(pool.name)) return [planOffText(pool, effort, opts.preferredModel)];
     // A pool that has the tier but takes builds only with a check (cf, 24 Nov).
     if (keep(pool) && pool.enabled !== false && checkWouldAdmit(pool, action, effort, opts)) return [buildCheckRefusal(pool, action)];
+    // A pool whose rung for this tier serves other lanes only (set-rung --lanes).
+    if (keep(pool) && pool.enabled !== false && rungLaneAlone(pool, action, effort, opts)) return [offRungLaneText(pool, effort)];
     return [];
   });
+}
+
+// True when the rung's lane limit is the only thing keeping this pool out: it
+// would be admitted with the limit ignored (route, model, holds all as given).
+function rungLaneAlone(pool, action, effort, opts) {
+  if (opts.preferredModel || rungServesLane(pool, effort, action?.lane ?? 'chore')) return false;
+  return preparePools([pool], action, effort, { ...opts, ignoreRungLanes: true }).length > 0;
 }
 
 function checkWouldAdmit(pool, action, effort, opts) {
@@ -99,6 +108,7 @@ export function noPoolCandidates(allPools, action, effort, {
     else if (preferredModel && planExcludes(pool, preferredModel)) excluded = `${preferredModel} is not in ${pool.name}'s plan`;
     else if (!tiers.includes(effort) && freeModelsOffPools([pool], action, effort, { preferredModel, now }).length) excluded = `free models are off for ${pool.name}`;
     else if (!tiers.includes(effort) && planExcludedOffPools([pool], action, effort, { preferredModel, now }).length) excluded = planOffText(pool, effort, preferredModel);
+    else if (!tiers.includes(effort) && rungLaneAlone(pool, action, effort, { preferredModel, now, ignoreBurstGate: true })) excluded = offRungLaneText(pool, effort);
     else if (!tiers.includes(effort)) excluded = `no model on the ${effort} tier for ${lane} work (has ${tiers.length ? tiers.join(', ') : 'none'})`;
     else if (heldText.has(pool.name)) excluded = heldText.get(pool.name);
     else if (notPicked?.pools.includes(pool.name)) excluded = `not picked: ${notPicked.why}`;

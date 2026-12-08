@@ -10,6 +10,7 @@ import { authHoldText } from '../lib/auth-hold.js';
 import { coolActive } from '../lib/throttle-cool.js';
 import { disabledModelsForPool, resolveDispatchModel, selectedModelsForTier } from '../lib/strategy.js';
 import { poolPassesRoute } from './step-route.js';
+import { rungServesLane } from '../lib/pool-lanes.js';
 
 // The models this pool's plan was seen not to include (config.js attaches
 // strategy.js planExclusionsForPool): passed over like a model turned off for
@@ -87,6 +88,8 @@ export function preparePools(pools, action, effort, {
   // Leave cooling pools in: which pools a step would have were no pool
   // cooling (v2-dispatch.js, a pick that waits for a cool-off to end).
   ignoreCool = false,
+  // Leave rung lane limits out: whether the limit alone keeps a pool out (dispatch-no-pool.js).
+  ignoreRungLanes = false,
 } = {}) {
   const available = [];
   for (const pool of pools) {
@@ -102,6 +105,10 @@ export function preparePools(pools, action, effort, {
     if (pool.enabled === false || (!ignoreBurstGate && (windowSpent(pool, now) || signInDead || cooling))) continue;
     if (routeFilter && !poolPassesRoute(pool, routeFilter)) continue;
     if (buildCheckRefusal(pool, action)) continue;
+    // A rung limited to some lanes (strategy set-rung --lanes) leaves the pool
+    // out of this tier for other lanes; a caller's exact model pin is not held to it.
+    // An action with no lane runs as chore, as everywhere else (v2-dispatch.js, pick-preview.js).
+    if (!preferredModel && !ignoreRungLanes && !rungServesLane(pool, effort, action?.lane ?? 'chore')) continue;
     const connector = pool.connector ?? pool;
     // A discovered provider clone represents one concrete credential and its
     // meter. Retargeting it to another provider-qualified model would make the
