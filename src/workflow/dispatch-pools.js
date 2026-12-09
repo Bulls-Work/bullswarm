@@ -90,6 +90,10 @@ export function preparePools(pools, action, effort, {
   ignoreCool = false,
   // Leave rung lane limits out: whether the limit alone keeps a pool out (dispatch-no-pool.js).
   ignoreRungLanes = false,
+  // Who chose preferredModel: 'caller-model' (a pin) or 'connector-escalation'
+  // (a retry moved to the connector's stronger model, escalation.js). Only a
+  // caller pin skips a rung's lane limit.
+  pinSource = 'caller-model',
 } = {}) {
   const available = [];
   for (const pool of pools) {
@@ -108,7 +112,7 @@ export function preparePools(pools, action, effort, {
     // A rung limited to some lanes (strategy set-rung --lanes) leaves the pool
     // out of this tier for other lanes; a caller's exact model pin is not held to it.
     // An action with no lane runs as chore, as everywhere else (v2-dispatch.js, pick-preview.js).
-    if (!preferredModel && !ignoreRungLanes && !rungServesLane(pool, effort, action?.lane ?? 'chore')) continue;
+    if ((!preferredModel || pinSource !== 'caller-model') && !ignoreRungLanes && !rungServesLane(pool, effort, action?.lane ?? 'chore')) continue;
     const connector = pool.connector ?? pool;
     // A discovered provider clone represents one concrete credential and its
     // meter. Retargeting it to another provider-qualified model would make the
@@ -123,7 +127,7 @@ export function preparePools(pools, action, effort, {
     if (preferredModel && !poolCanRunModel(pool, preferredModel).ok) continue;
     if (preferredModel && planExcludes(pool, preferredModel)) continue;
     const assignment = pool.strategyAssignments?.[effort] ?? null;
-    const modelPolicy = preferredModel ? { eligible: true, model: preferredModel, source: 'caller-model' } : resolveDispatchModel(connector, effort, {
+    const modelPolicy = preferredModel ? { eligible: true, model: preferredModel, source: pinSource } : resolveDispatchModel(connector, effort, {
       assignment,
       excludedModels: [
         ...(pool.strategyExcludedModels ?? []),
