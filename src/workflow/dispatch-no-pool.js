@@ -15,8 +15,8 @@ const STRATEGY_TIER_ORDER = ['low', 'medium', 'high'];
  * are off for them (`strategy set-free never`): each is prepared again with
  * free models allowed, and the ones that then qualify are returned.
  */
-function freeModelsOffPools(allPools, action, effort, { preferredModel = null, strictPool = null, routeFilter = null, now } = {}) {
-  const opts = { preferredModel, strictPool, routeFilter, now, ignoreBurstGate: true };
+function freeModelsOffPools(allPools, action, effort, { preferredModel = null, pinSource = 'caller-model', strictPool = null, routeFilter = null, now } = {}) {
+  const opts = { preferredModel, pinSource, strictPool, routeFilter, now, ignoreBurstGate: true };
   return allPools.filter((pool) => pool.enabled !== false && pool.strategyFreeModels === 'never'
     && !preparePools([pool], action, effort, opts).length
     && preparePools([{ ...pool, strategyFreeModels: 'allow' }], action, effort, opts).length);
@@ -28,8 +28,8 @@ function freeModelsOffPools(allPools, action, effort, { preferredModel = null, s
  * prepared again without those plan facts, and the ones that then qualify
  * are returned.
  */
-function planExcludedOffPools(allPools, action, effort, { preferredModel = null, strictPool = null, routeFilter = null, now } = {}) {
-  const opts = { preferredModel, strictPool, routeFilter, now, ignoreBurstGate: true };
+function planExcludedOffPools(allPools, action, effort, { preferredModel = null, pinSource = 'caller-model', strictPool = null, routeFilter = null, now } = {}) {
+  const opts = { preferredModel, pinSource, strictPool, routeFilter, now, ignoreBurstGate: true };
   return allPools.filter((pool) => pool.enabled !== false && planExcludedIds(pool).length
     && !preparePools([pool], action, effort, opts).length
     && preparePools([{ ...pool, strategyPlanExcludedModels: [] }], action, effort, opts).length);
@@ -86,13 +86,13 @@ function checkWouldAdmit(pool, action, effort, opts) {
  * route refusal name the other providers' pools.
  */
 export function noPoolCandidates(allPools, action, effort, {
-  lane, strictPool, preferredModel, routeFilter, failedProbes, onLane, held, now, ignoreBurstGate, notPicked = null,
+  lane, strictPool, preferredModel, pinSource = 'caller-model', routeFilter, failedProbes, onLane, held, now, ignoreBurstGate, notPicked = null,
 }) {
   const heldText = new Map(held.map((entry) => [entry.pool, entry.text]));
   const withoutIndependence = routeFilter ? { ...routeFilter, independentProviders: [] } : null;
   return allPools.filter((pool) => pool.enabled !== false).map((pool) => {
     const provider = modelFamilyOf(pool);
-    const tiers = STRATEGY_TIER_ORDER.filter((tier) => preparePools([pool], action, tier, { preferredModel, now, ignoreBurstGate: true }).length);
+    const tiers = STRATEGY_TIER_ORDER.filter((tier) => preparePools([pool], action, tier, { preferredModel, pinSource, now, ignoreBurstGate: true }).length);
     const inRoute = !withoutIndependence || poolPassesRoute(pool, withoutIndependence);
     const lanes = onLane(pool) && servesLane(pool, lane);
     const sharedWith = Object.entries(routeFilter?.independentOf ?? {}).filter(([, providers]) => providers.includes(provider)).map(([step]) => step);
@@ -107,9 +107,9 @@ export function noPoolCandidates(allPools, action, effort, {
     else if (!ignoreBurstGate && windowSpent(pool, now)) excluded = 'a usage window is at its limit';
     else if (preferredModel && !poolCanRunModel(pool, preferredModel).ok) excluded = poolCanRunModel(pool, preferredModel).reason;
     else if (preferredModel && planExcludes(pool, preferredModel)) excluded = `${preferredModel} is not in ${pool.name}'s plan`;
-    else if (!tiers.includes(effort) && freeModelsOffPools([pool], action, effort, { preferredModel, now }).length) excluded = `free models are off for ${pool.name}`;
-    else if (!tiers.includes(effort) && planExcludedOffPools([pool], action, effort, { preferredModel, now }).length) excluded = planOffText(pool, effort, preferredModel);
-    else if (!tiers.includes(effort) && rungLaneAlone(pool, action, effort, { preferredModel, now, ignoreBurstGate: true })) excluded = offRungLaneText(pool, effort);
+    else if (!tiers.includes(effort) && freeModelsOffPools([pool], action, effort, { preferredModel, pinSource, now }).length) excluded = `free models are off for ${pool.name}`;
+    else if (!tiers.includes(effort) && planExcludedOffPools([pool], action, effort, { preferredModel, pinSource, now }).length) excluded = planOffText(pool, effort, preferredModel);
+    else if (!tiers.includes(effort) && rungLaneAlone(pool, action, effort, { preferredModel, pinSource, now, ignoreBurstGate: true })) excluded = offRungLaneText(pool, effort);
     else if (!tiers.includes(effort)) excluded = `no model on the ${effort} tier for ${lane} work (has ${tiers.length ? tiers.join(', ') : 'none'})`;
     else if (heldText.has(pool.name)) excluded = heldText.get(pool.name);
     else if (notPicked?.pools.includes(pool.name)) excluded = `not picked: ${notPicked.why}`;

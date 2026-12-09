@@ -125,3 +125,19 @@ test('an escalated retry no pool can run says it needed the stronger model, not 
   assert.match(result.verdict.why, /the escalated retry needs m-max/);
   assert.equal(result.attempts[0].willRetry, false);
 });
+
+// Review mt5nms: the no-pool reasons treat an escalated model as one, not a caller pin.
+import { tierOffV2DispatchReasons as tierOffReasons } from '../src/workflow/v2-dispatch.js';
+import { noPoolCandidates } from '../src/workflow/dispatch-no-pool.js';
+
+test('no-pool reasons keep the rung lane limit for an escalated model', () => {
+  const p = manus({ strategyRungLanes: { manus: { low: ['analyze'] } } });
+  const build = { id: 'x', lane: 'build' };
+  const esc = { preferredModel: 'm-max', pinSource: 'connector-escalation', now: Date.parse('2026-12-09T02:00:00Z') };
+  assert.match(tierOffReasons([p], build, 'low', esc).join(' '), /analyze/);
+  assert.deepEqual(tierOffReasons([p], build, 'low', { ...esc, pinSource: 'caller-model' }), []);
+  const [row] = noPoolCandidates([p], build, 'low', {
+    ...esc, lane: 'build', strictPool: null, routeFilter: null, failedProbes: new Set(), onLane: () => true, held: [], ignoreBurstGate: true,
+  });
+  assert.match(row.excluded ?? '', /analyze/, JSON.stringify(row));
+});

@@ -1793,7 +1793,7 @@ async function dispatchUncapped({
   // A step no pool took records what ruled each enabled pool out, so its
   // result says why without re-deriving the pick (QA37).
   const ruledOut = last ? null : noPoolCandidates(allPools, action, effort, {
-    lane, strictPool, preferredModel, routeFilter, failedProbes, onLane, held, now: endAt, ignoreBurstGate: true,
+    lane, strictPool, preferredModel, pinSource: pinSourceNow(), routeFilter, failedProbes, onLane, held, now: endAt, ignoreBurstGate: true,
     notPicked: notPicked.length ? { pools: notPicked, why: routerRefusal.why } : null,
   });
   const routeOffLane = !capable.length && routeFilter && !pinnedPool ? routeOffLaneTexts(allPools, routeFilter, lane) : [];
