@@ -33,9 +33,10 @@ export function checkTimedOut(evidenceResults) {
  * @param {boolean} [p.checkFault]
  * @param {string|null} [p.callerModel]  a model the caller pinned
  * @param {boolean} [p.escalated]        the step already escalated once
+ * @param {boolean} [p.outsideBlocked]   the worker's report names an outside blocker
  */
-export function escalationFor({ connector, model, kind, evidenceResults = null, checkFault = false, callerModel = null, escalated = false } = {}) {
-  if (escalated || callerModel || !model) return null;
+export function escalationFor({ connector, model, kind, evidenceResults = null, checkFault = false, callerModel = null, escalated = false, outsideBlocked = false } = {}) {
+  if (escalated || callerModel || outsideBlocked || !model) return null;
   const table = connector?.escalation;
   if (!table || typeof table !== 'object') return null;
   const target = typeof table[model] === 'string' ? table[model].trim() : '';

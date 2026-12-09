@@ -101,3 +101,27 @@ test('a connector without an escalation table keeps today\'s retry', async () =>
   const { result } = await dispatch({ pool: manus({ escalation: undefined }) });
   assert.deepEqual(result.attempts.map((a) => a.model), ['m-std', 'm-std']);
 });
+
+// Review txcpja findings.
+import { preparePools } from '../src/workflow/dispatch-pools.js';
+
+test('an outside blocker in the report stops escalation for every kind (schema included)', () => {
+  assert.equal(escalationFor({ connector: { escalation: ESC }, model: 'm-std', kind: 'schema', outsideBlocked: true }), null);
+});
+
+test('an escalated model is not a caller pin: it keeps the rung lane limit and records connector-escalation', () => {
+  const p = manus({ strategyRungLanes: { manus: { low: ['analyze'] } } });
+  const build = { id: 'x', lane: 'build' };
+  assert.equal(preparePools([p], build, 'low', { preferredModel: 'm-max', pinSource: 'connector-escalation' }).length, 0);
+  assert.equal(preparePools([p], build, 'low', { preferredModel: 'm-max' }).length, 1, 'a caller pin still skips the lane limit');
+  const [kept] = preparePools([manus()], build, 'low', { preferredModel: 'm-max', pinSource: 'connector-escalation' });
+  assert.equal(kept.modelPolicy.source, 'connector-escalation');
+});
+
+test('an escalated retry no pool can run says it needed the stronger model, not "clear your pin"', async () => {
+  const { result } = await dispatch({ pool: manus({ discoveredModels: ['m-std'] }) });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.attempts.map((a) => a.model), ['m-std']);
+  assert.match(result.verdict.why, /the escalated retry needs m-max/);
+  assert.equal(result.attempts[0].willRetry, false);
+});

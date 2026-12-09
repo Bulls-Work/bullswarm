@@ -64,7 +64,8 @@ export function tierOffReasons(allPools, action, effort, opts, keep = () => true
 // True when the rung's lane limit is the only thing keeping this pool out: it
 // would be admitted with the limit ignored (route, model, holds all as given).
 function rungLaneAlone(pool, action, effort, opts) {
-  if (opts.preferredModel || rungServesLane(pool, effort, action?.lane ?? 'chore')) return false;
+  const callerPin = opts.preferredModel && (opts.pinSource ?? 'caller-model') === 'caller-model';
+  if (callerPin || rungServesLane(pool, effort, action?.lane ?? 'chore')) return false;
   return preparePools([pool], action, effort, { ...opts, ignoreRungLanes: true }).length > 0;
 }
 

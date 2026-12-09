@@ -444,7 +444,7 @@ async function dispatchUncapped({
   const prepare = (poolList, { coolExempt = null } = {}) => {
     const at = now();
     const prepared = preparePools(withLiveCools(poolList, at), action, effort, {
-      preferredModel, strictPool, now: at, routeFilter, coolExempt,
+      preferredModel, pinSource: pinSourceNow(), strictPool, now: at, routeFilter, coolExempt,
     }).filter((pool) => !failedProbes.has(pool.name) && inLiveGroup(pool));
     keptOffDraining = drainingAt(prepared, at);
     return keptOffDraining.size ? prepared.filter((pool) => !keptOffDraining.has(pool.name)) : prepared;
@@ -549,6 +549,7 @@ async function dispatchUncapped({
   // whether this step already moved to a connector's stronger model once.
   const callerModel = preferredModel;
   let escalated = false;
+  const pinSourceNow = () => (escalated && !callerModel ? 'connector-escalation' : 'caller-model');
   let lastPool = null;
   // The prior attempt's durable facts, carried into the next attempt's task as
   // a `## Prior attempt on this step` handoff block. Null on the first attempt.
@@ -692,7 +693,7 @@ async function dispatchUncapped({
       if (!backoffReplay && !gatePin && !coolWaited && bullswarmDir) {
         const at = now();
         const wouldTake = preparePools(withLiveCools(allPools, at), action, effort, {
-          preferredModel, strictPool, now: at, routeFilter, ignoreCool: true,
+          preferredModel, pinSource: pinSourceNow(), strictPool, now: at, routeFilter, ignoreCool: true,
         }).filter((pool) => !failedProbes.has(pool.name) && inLiveGroup(pool) && !tried.has(pool.name));
         const ends = wouldTake.map((pool) => toMs(pool.throttleCool?.until));
         if (wouldTake.length && ends.every((end) => end != null && end > at)) {
@@ -769,6 +770,12 @@ async function dispatchUncapped({
         // The closed pools are why this step stops, so they own the verdict's
         // why and kind even after an earlier attempt failed: that attempt's
         // other facts stay for the readers of the result's verdict.
+        // An attempt that promised a retry is settled first (review txcpja).
+        if (promisedRecord?.willRetry) {
+          Object.assign(promisedRecord, { status: 'failed', willRetry: false, why: `${promisedRecord.why ?? promisedRecord.failureKind} · no retry: ${why}` });
+          onAttempt?.('corrected', clone(promisedRecord));
+          promisedRecord = null;
+        }
         return {
           ok: false, status: 'failed', failureKind: 'unavailable', why, attempts,
           verdict: { ...(last ?? {}), ok: false, failureKind: 'unavailable', why },
@@ -1602,6 +1609,7 @@ async function dispatchUncapped({
     const upgrade = escalationFor({
       connector, model: record.model ?? model, kind, evidenceResults,
       checkFault: evidenceRun?.checkFault === true, callerModel, escalated,
+      outsideBlocked: readOutsideBlockers(files.outFile).length > 0,
     });
     if (upgrade) {
       escalated = true;
@@ -1685,7 +1693,7 @@ async function dispatchUncapped({
   // (§2.1). A pool off the step's lane is not capable there.
   const onLane = (pool) => servesLane(pool, lane);
   const capable = preparePools(withLiveCools(allPools, now()), action, effort, {
-    preferredModel, strictPool, now: now(), routeFilter, ignoreBurstGate: true,
+    preferredModel, pinSource: pinSourceNow(), strictPool, now: now(), routeFilter, ignoreBurstGate: true,
   }).filter((pool) => !failedProbes.has(pool.name) && onLane(pool));
   const endAt = now();
   const lastKind = last ? failureKindOf(last, lastPool) : null;
@@ -1745,6 +1753,9 @@ async function dispatchUncapped({
   if (last && (backoffBlocked || promisedRecord?.willRetry)) {
     const texts = held.map((entry) => entry.text);
     if (backoffBlocked && !blocked) texts.unshift(`${backoffBlocked} cannot take work now`);
+    if (escalated && !callerModel) {
+      texts.unshift(`the escalated retry needs ${preferredModel}: ${modelPinWhy(allPools, preferredModel) ?? 'no pool can run it now'}`);
+    }
     noRetry = ` · no retry: ${texts.length ? texts.join('; ') : 'no pool can take it now'}`;
   }
   // An attempt that promised a retry no pool could take is corrected (the
@@ -1757,10 +1768,10 @@ async function dispatchUncapped({
     promisedRecord = null;
   }
   const offTier = capable.length ? [] : tierOffReasons(allPools, action, effort, {
-    preferredModel, strictPool, routeFilter, now: endAt,
+    preferredModel, pinSource: pinSourceNow(), strictPool, routeFilter, now: endAt,
   }, (pool) => !failedProbes.has(pool.name) && onLane(pool));
   const offLane = capable.length || strictPool ? [] : preparePools(withLiveCools(allPools, endAt), action, effort, {
-    preferredModel, strictPool, now: endAt, routeFilter, ignoreBurstGate: true,
+    preferredModel, pinSource: pinSourceNow(), strictPool, now: endAt, routeFilter, ignoreBurstGate: true,
   }).filter((pool) => !failedProbes.has(pool.name) && !onLane(pool)).map((pool) => offLaneText(pool, lane));
   let why = noPoolWhy({ capableCount: capable.length, held, failureKind, strictPool, lane, effort, offTier, offLane });
   // Capable pools the router refused that no hold explains: name them with
@@ -1792,7 +1803,7 @@ async function dispatchUncapped({
   } else if (!capable.length && routeFilter) {
     // §2.4: the route, not the tier or the pin, emptied the capable set.
     const unrouted = preparePools(allPools, action, effort, {
-      preferredModel, strictPool, now: now(), ignoreBurstGate: true,
+      preferredModel, pinSource: pinSourceNow(), strictPool, now: now(), ignoreBurstGate: true,
     }).filter((pool) => !failedProbes.has(pool.name) && onLane(pool));
     if (unrouted.length) {
       const withoutIndependence = { ...routeFilter, independentProviders: [] };
@@ -1806,7 +1817,7 @@ async function dispatchUncapped({
   // A model no enabled pool can run is the reason before any other, as
   // `run --dry-run` says it (review p4puw2 on #162). Launch refuses such a
   // pin; this is reached when the pools changed after.
-  const pinWhy = !capable.length ? modelPinWhy(allPools, preferredModel) : null;
+  const pinWhy = !capable.length && !(escalated && !callerModel) ? modelPinWhy(allPools, preferredModel) : null;
   if (pinWhy) why = pinWhy;
   return {
     ok: false,
