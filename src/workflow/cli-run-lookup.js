@@ -3,7 +3,7 @@
 // before any verb drives it.
 
 import { withV2Cancellation } from './v2-cancellation.js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { resolveRunId, isLegacyRunDir, isLegacyRunState, legacyRunLine, runStartingFacts, startingRunLine } from './short-id.js';
@@ -22,6 +22,20 @@ function bullswarmDir() {
 }
 
 export const BULLSWARM_DIR = bullswarmDir; // back-compat for any external import
+
+/**
+ * Why a verb that may relaunch a run's kernel must refuse before it writes
+ * anything: the durable goal is unreadable or its cwd is gone (a kernel cannot
+ * start there). Null when the cwd is usable.
+ */
+export function goalCwdIssue(runDir, id) {
+  let doc;
+  try { doc = JSON.parse(readFileSync(join(runDir, 'goal.json'), 'utf8')); }
+  catch (err) { return `cannot read the durable goal for ${id}: ${err.message}`; }
+  const cwd = doc?.intent?.cwd;
+  if (typeof cwd === 'string' && existsSync(cwd) && statSync(cwd).isDirectory()) return null;
+  return `goal cwd is not an existing directory: ${cwd ?? '(missing)'}`;
+}
 
 // Legacy (pre-0.27.0 authored-graph) runs are read-only history. The verbs
 // that act on one without a view of it (cancel, action show, tui --cancel)

@@ -4,9 +4,9 @@
 import { existsSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveRunId, v2RunnerLiveness } from './short-id.js';
-import { isProgramV3Run, readRunFeatures } from './run-features.js';
 import { validateV2GoalDocument } from './v2-state.js';
 import { runV2AutonomousWorkflow } from './v2-runtime.js';
+import { acquireKernelLease } from './v2-process.js';
 import { pauseV2Run, reopenV2RunForRetry, unpauseV2Run } from './run-control.js';
 import { requestCancel } from './dashboard.js';
 import { runWorkflowWatch } from './watch-cli.js';
@@ -84,20 +84,22 @@ export async function wfCancel(opts, { ensureHome } = {}) {
   }
   // A caller-planner run paused at a boundary, or a run stopped by workflow
   // pause, has no kernel alive to honor the request; finalize it here. So is a
-  // view-only run whose kernel stopped, since resume refuses it. The kernel
-  // reads the cancellation at the top of its loop and records the cancelled
-  // result without dispatching.
-  const viewOnly = !isProgramV3Run(readRunFeatures(resolvedRun.runDir));
+  // run whose kernel stopped: resume refuses a view-only run, and a v3 run
+  // whose goal cwd was removed. The kernel reads the cancellation at the top
+  // of its loop and records the cancelled result without dispatching. A
+  // kernel that is alive but silent still holds its lease and is left to stop
+  // itself (acquireKernelLease throws while its owner process lives).
   const parked = requested.planner?.awaiting || ['paused', 'waiting'].includes(requested.lifecycle?.status);
-  const noKernel = !parked && viewOnly && !v2RunnerLiveness(requested, { runDir: resolvedRun.runDir }).alive;
+  const leaseFree = () => { try { acquireKernelLease(resolvedRun.runDir).release(); return true; } catch { return false; } };
+  const noKernel = !parked && !v2RunnerLiveness(requested, { runDir: resolvedRun.runDir }).alive && leaseFree();
   if (parked || noKernel) {
     let finished;
     try {
       const doc = JSON.parse(readFileSync(join(resolvedRun.runDir, 'goal.json'), 'utf8'));
       finished = await runV2AutonomousWorkflow({ bullswarmDir: BULLSWARM_DIR(), goalDocument: doc, pools: [], resumeRunId: state.runId });
     } catch (err) {
-      const finalize = viewOnly ? `bullswarm workflow cancel ${id}` : `bullswarm workflow resume ${id} --foreground`;
-      console.error(`✗ cancellation recorded for ${id} but it could not be finalized here: ${err.message}; run ${finalize} to finalize`);
+      // Cancel again, never resume: resume refuses a view-only run and a run whose goal cwd is gone.
+      console.error(`✗ cancellation recorded for ${id} but it could not be finalized here: ${err.message}; run bullswarm workflow cancel ${id} to finalize`);
       return 1;
     }
     const payload = {
@@ -112,17 +114,13 @@ export async function wfCancel(opts, { ensureHome } = {}) {
     }
     return 0;
   }
-  // A view-only run is never resumed: if its kernel stops before it records
-  // the cancellation, this cancel, run again, finalizes it.
+  // If the kernel stops before it records the cancellation, this cancel, run
+  // again, finalizes the run (resume cannot when its goal cwd is gone).
   const payload = {
     action: 'cancel', runId: state.runId, shortId: state.shortId ?? null, alreadyFinished: false, finalized: false,
     status: requested.lifecycle?.status ?? state.lifecycle?.status,
-    note: viewOnly
-      ? 'cooperative: the running kernel stops at its next safe checkpoint; if it stops first, run this cancel again to finalize the run'
-      : 'cooperative: the running kernel stops at its next safe checkpoint; an interrupted kernel records the cancelled result on its next resume',
-    next: viewOnly
-      ? { watch: `bullswarm workflow watch ${id}`, cancel: `bullswarm workflow cancel ${id} --json` }
-      : { watch: `bullswarm workflow watch ${id}`, resume: `bullswarm workflow resume ${id} --foreground --json` },
+    note: 'cooperative: the running kernel stops at its next safe checkpoint; if it stops first, run this cancel again to finalize the run',
+    next: { watch: `bullswarm workflow watch ${id}`, cancel: `bullswarm workflow cancel ${id} --json` },
   };
   if (opts.json) console.log(JSON.stringify(payload, null, 2));
   else {

@@ -33,7 +33,7 @@ import { showsCancelled } from './control-nodes.js';
 import { appendedProgramV3, blocksIssues, fragmentShapeIssues } from './revision-v3.js';
 import { isProgramV3Run, readRunFeatures, runFeatureFlags } from './run-features.js';
 import { isLegacyRunDir, resolveRunId, v2RunnerLiveness, runStartingFacts, startingRunLine } from './short-id.js';
-import { drivableRunRefusal, viewOnlyRunLine } from './cli-run-lookup.js';
+import { drivableRunRefusal, goalCwdIssue, viewOnlyRunLine } from './cli-run-lookup.js';
 import { createRevisionRequest, exportV2Plan, planV2Revision } from './v2-revision.js';
 import { workspacePathIssues } from './v2-planner.js';
 import { acquireKernelLease } from './v2-process.js';
@@ -106,6 +106,10 @@ export async function continueV2Run({
   if (V2_TERMINAL_STATUSES.has(state.lifecycle.status)) {
     return { code: 1, status: 'refused', why: `the run is ${state.lifecycle.status}; start a new run or reopen it with bullswarm workflow resume ${id}`, ...base };
   }
+  // Checked before the intent is written, as add does: applied offline, the
+  // continue sets the run running, and a kernel cannot relaunch in a removed cwd.
+  const cwdIssue = goalCwdIssue(runDir, id);
+  if (cwdIssue) return { code: 1, status: 'refused', why: `${cwdIssue}; nothing was continued (restore it, or stop the run with bullswarm workflow cancel ${id})`, ...base };
   const intent = requestContinue(runDir, { nodeId, rounds, source: 'cli', now });
   const features = runFeatureFlags(readRunFeatures(runDir));
   const settledByKernel = () => {
@@ -141,7 +145,7 @@ export async function continueV2Run({
   if (line) result.line = line;
   if (result.status === 'applied' && result.appliedBy === 'offline' && result.lifecycle === 'running' && typeof relaunch === 'function') {
     try { result.relaunch = await relaunch(state.runId); }
-    catch (err) { return { code: 1, status: 'applied', why: `continue applied but the kernel did not relaunch: ${err.message}`, ...result }; }
+    catch (err) { return { ...result, code: 1, why: `continue applied but the kernel did not relaunch: ${err.message}` }; }
   }
   return result;
 }

@@ -1357,7 +1357,7 @@ const workflowCancelText = rich({
   usage: 'bullswarm workflow cancel <runId> [--json]',
   purpose: 'Stop a run. A running kernel is asked to stop cooperatively and does so at its next safe '
     + 'checkpoint (active workers are never killed mid-write). A run with no kernel alive — stopped by '
-    + 'workflow pause, or left waiting for its caller by an older version — is finalized here and now: the cancelled result '
+    + 'workflow pause, left waiting for its caller, or interrupted (its kernel stopped, even with its goal cwd removed) — is finalized here and now: the cancelled result '
     + 'envelope is written, the pause record is cleared, and no program can be submitted afterwards. A plan '
     + 'revision can still reopen a cancelled run.',
   args: [{ name: '<runId>', desc: 'shortId (6 chars) or full wf-... runId' }],
@@ -1846,6 +1846,7 @@ const workflowStepRerunText = rich({
   safety: [
     'writes a plan revision into the run and one restart intent (restart-<step>.json) carrying the handoff; a rejected revision leaves the run unchanged and removes the intent',
     'refused on a running step (use step restart), on a blocked step (act on the failed dependency first), and on a step that has not run yet unless --avoid is given',
+    'refused (exit 1, nothing written) when the run\'s goal cwd no longer exists: its kernel could not start there',
     'exit 2 when a pool is unknown, when avoiding it leaves the step\'s route.pools.use empty, or when no configured pool could run the step after avoiding it',
     'the step\'s route is checked against the configured pools on every rerun, with or without --avoid: a pool or provider that is not configured, or a route no pool can run, is rejected with exit 2 and nothing is written',
     'dispatches the step again (and anything that depends on it) on the run\'s kernel',
@@ -1879,6 +1880,7 @@ const workflowStepAcceptText = rich({
   safety: [
     'writes a plan revision into the run; the durable result shows the step as accepted by choice, never as proven or verified',
     'refused on a step that is running, waiting, pending, blocked, cancelled, or interrupted, on a succeeded step with nothing failing, and on a writer of an isolated run whose work was never merged back',
+    'refused (exit 1, nothing written) when the run\'s goal cwd no longer exists: its kernel could not start there',
     'undo: bullswarm workflow step rerun <runId> <step>',
   ],
   examples: [
@@ -1912,7 +1914,7 @@ const workflowContinueText = rich({
     { flag: '--json', desc: 'print {action: "workflow-continue", status, node, rounds, appliedBy, relaunch}', default: 'human text' },
   ],
   safety: [
-    'writes a continue request next to the run; refused (exit 1, nothing written) for a gate or loop that is not waiting, and (exit 2) for --rounds on a gate',
+    'writes a continue request next to the run; refused (exit 1, nothing written) for a gate or loop that is not waiting or a run whose goal cwd no longer exists, and (exit 2) for --rounds on a gate',
     'relaunches the run\'s kernel when none is running; the steps behind the gate or the next rounds dispatch real coding-agent CLI processes',
   ],
   examples: [
