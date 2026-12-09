@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.42.7 — Retry escalation to a connector's stronger model
+
 - Retries: a connector may name a stronger model for a model it runs
   (`"escalation": { "manus-standard": "manus-max" }` in its connector.json).
   A step that failed on the weaker model for a reason the task caused (a
