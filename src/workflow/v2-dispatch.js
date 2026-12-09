@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { handoffBlock } from './retry-handoff.js';
+import { escalationFor, escalationNote } from './escalation.js';
 import { outsideBlockers } from './time-box.js';
 import {
   PACING_FORECAST_BLOCK_PCT, expiringSoonView, pickPool,
@@ -544,6 +545,10 @@ async function dispatchUncapped({
   let forceRefresh = false;
   let replayPool = null;
   let fallbackWhy = null;
+  // Retry escalation (escalation.js): the model the caller pinned, if any, and
+  // whether this step already moved to a connector's stronger model once.
+  const callerModel = preferredModel;
+  let escalated = false;
   let lastPool = null;
   // The prior attempt's durable facts, carried into the next attempt's task as
   // a `## Prior attempt on this step` handoff block. Null on the first attempt.
@@ -1591,6 +1596,19 @@ async function dispatchUncapped({
       else leftAfterProcessFailure.add(pool.name);
       fallbackWhy = `picked again: ${pool.name} refused at start (${REFUSAL_TEXT[kind]})`;
       continue;
+    }
+    // A task-caused failure on a model its connector can escalate retries on
+    // the stronger model, in a fresh session (escalation.js).
+    const upgrade = escalationFor({
+      connector, model: record.model ?? model, kind, evidenceResults,
+      checkFault: evidenceRun?.checkFault === true, callerModel, escalated,
+    });
+    if (upgrade) {
+      escalated = true;
+      preferredModel = upgrade;
+      currentSession = null;
+      const note = escalationNote(record.model ?? model, upgrade, kind);
+      fallbackWhy = fallbackWhy ? `${fallbackWhy} · ${note}` : note;
     }
     if (failureClassOf(kind) === 'process' && !next.replay) leftAfterProcessFailure.add(pool.name);
     if (next.correction) {

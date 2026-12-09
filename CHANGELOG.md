@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Retries: a connector may name a stronger model for a model it runs
+  (`"escalation": { "manus-standard": "manus-max" }` in its connector.json).
+  A step that failed on the weaker model for a reason the task caused (a
+  check that ran and failed, a bad answer, nothing produced) retries once on
+  the stronger model, in a fresh session; the retry's route says
+  `escalated to <model> after <kind> on <model>`. A check that could not run
+  or ran past its time limit (including exit 124 from a `timeout` inside the
+  check), an outside blocker, a refusal at start, a process failure, and a
+  step whose caller pinned a model keep the old retry. No connector ships a
+  table, so nothing changes until one is set.
+
 ## 0.42.6 — A rung can serve some lanes only
 
 - Strategy: `strategy set-rung <pool> <tier> --model <m> --lanes <lane,...|default>`
