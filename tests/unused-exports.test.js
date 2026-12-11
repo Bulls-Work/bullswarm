@@ -31,6 +31,7 @@ const TEST_SEAMS = {
   'src/help.js': ['HELP_PATHS'], // the help test walks every command path
   'src/lib/glyphs.js': ['SUBSTITUTED_GLYPHS'], // frames are checked against the ASCII table
   'src/lib/pool-labels.js': ['clearPoolLabelCache'], // a test rewrites a home's label file
+  'src/lib/restricted-code.js': ['clearRestrictedCodeCache'], // a test rewrites a home's restricted-code file
   'src/workflow/time-box.js': ['clearTimeBoxHistoryCache'], // a test rewrites a home's history
   'src/workflow/v2-state.js': ['createV2State'], // the tests' name for createV2DurableState
   // 0.38.0 removed plan revise and plan contract --v2, their only product

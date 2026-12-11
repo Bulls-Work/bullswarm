@@ -74,7 +74,7 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
 export async function previewStepPick({ action, pools, bullswarmDir, coreState, targetDir, runReasoning = null, now = Date.now() }) {
   const lane = action.lane ?? 'chore';
   const effort = action.effort ?? DEFAULT_EFFORT_BY_LANE[lane] ?? 'medium';
-  const routeFilter = action.route ? resolveRouteFilter({ attempts: [] }, action, pools) : null;
+  const routeFilter = resolveRouteFilter({ attempts: [], intent: { cwd: targetDir } }, action, pools);
   const decisionLog = resolveDecisionLog(coreState?.decisionLog, bullswarmDir);
   const inflightPenaltyPct = inflightPenaltyFrom(coreState);
   // expectedMinutesFor skips stopped and stalled rows itself (isDurationSample).
