@@ -80,11 +80,16 @@ export function clearPoolLabel(home, pool, knownPoolIds) {
 
 /** Replace pool ids inside human prose, longest first to avoid prefix damage. */
 export function withPoolLabels(text, home) {
-  let out = String(text ?? '');
-  for (const [pool, label] of Object.entries(loadPoolLabels(home)).sort((a, b) => b[0].length - a[0].length)) {
-    if (pool !== label) out = out.split(pool).join(label);
-  }
-  return out;
+  const out = String(text ?? '');
+  const labels = Object.entries(loadPoolLabels(home)).filter(([pool, label]) => pool !== label);
+  if (!labels.length) return out;
+  // Whole pool ids only, in one pass: a label for `claude-code` must not
+  // rename `claude-code:kipwise`, and a label already written is not
+  // relabelled. Longest id first, so `a:b` wins over `a`.
+  const byId = new Map(labels);
+  const ids = [...byId.keys()].sort((a, b) => b.length - a.length).map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const pattern = new RegExp(`(?<![\\w:-])(${ids.join('|')})(?![\\w:-]|\\.\\w)`, 'g');
+  return out.replace(pattern, (id) => byId.get(id) ?? id);
 }
 
 /** Add a sibling poolLabel without changing a JSON contract's pool id. */
