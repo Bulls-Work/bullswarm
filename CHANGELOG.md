@@ -11,6 +11,18 @@
 - Budget card: a stale meter reading whose every window has reset since now
   reads `no live meter` instead of drawing the old bars (a signed-out pool kept
   40% and "resets now" for 29 days).
+- Restricted code: `restricted-code.json` in the home names folders whose
+  code may go only to named providers (`paths`, or `remotes` matched against
+  the folder's git origin, followed through local clones of clones). Every
+  route filter of a run in such a folder keeps only those providers, with or
+  without a step route; a pin to another provider finds no eligible pool and
+  is refused. The route note reads `restricted code <name>: <providers> only`.
+- Strategy apply and the auto-refresh keep the tiers of a pool you set by hand
+  (`strategy set-model` or `set-rung`) and say so (`kept as you set them`);
+  `strategy release-pool <pool> --yes` hands it back. Before, one apply
+  replaced every pool's tiers, including a model you had turned off.
+- Pool labels rename whole pool ids only: a label for `claude-code` no longer
+  renames `claude-code:kipwise` in printed lines.
 
 ## 0.42.7 — Retry escalation to a connector's stronger model
 
