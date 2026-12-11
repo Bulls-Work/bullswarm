@@ -26,6 +26,7 @@ import { attachForecast } from './lib/forecast.js';
 import {
   clearPoolLabel, loadPoolLabels, poolLabel, poolLabelEntries, resolvePoolId, setPoolLabel, withPoolLabels,
 } from './lib/pool-labels.js';
+import { hidePool, loadHiddenPools, unhidePool } from './lib/pool-display.js';
 import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, resolveAvoidPoolLabels, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
 import { normaliseProgramV3 } from './workflow/program-v3.js';
 import { meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
@@ -229,6 +230,48 @@ function cmdPoolsLabel(opts, { ensureHome } = {}) {
   }
 }
 
+// `pools hide`: take a pool off the meter views (pool-display.js). Display
+// only — routing, holds, caps and every JSON output keep the pool.
+function cmdPoolsHide(opts, { ensureHome } = {}) {
+  const home = getBullswarmDir();
+  const usage = usageLine(['pools', 'hide']);
+  if (opts.list === true) {
+    if (opts.rest.length !== 1 || opts.clear === true) {
+      console.error(`usage: ${usage}`);
+      reportUsageError({ message: 'wrong number of arguments', usage });
+      return 2;
+    }
+    ensureHome?.();
+    const hidden = loadHiddenPools(home);
+    if (opts.json) console.log(JSON.stringify({ hidden }, null, 2));
+    else if (!hidden.length) console.log('no pools hidden from meter views');
+    else for (const pool of hidden) console.log(pool);
+    return 0;
+  }
+  const typed = opts.rest[1];
+  try {
+    if (!typed || opts.rest.length !== 2) throw new UsageFault('wrong number of arguments', usage);
+    ensureHome?.();
+    if (opts.clear === true) {
+      const result = unhidePool(home, typed, knownPoolIds(home));
+      if (opts.json) console.log(JSON.stringify(result, null, 2));
+      else console.log(result.changed ? `${result.pool} shown in meter views again` : `${result.pool} was not hidden`);
+      return 0;
+    }
+    const result = hidePool(home, typed, knownPoolIds(home));
+    if (opts.json) console.log(JSON.stringify(result, null, 2));
+    else console.log(`${result.pool} hidden from meter views; routing and holds unchanged`);
+    return 0;
+  } catch (error) {
+    console.error(`✗ ${error.message}`);
+    // As pools label: every error exits 2, but only a bad argument is a usage
+    // error; a failed write leaves stdout empty.
+    if (error instanceof UsageFault) reportUsageError({ message: error.reason, usage: error.usage });
+    else if (error.usageError === true) reportUsageError({ message: error.message, usage });
+    return 2;
+  }
+}
+
 async function livePools(now, { force = false, only = null } = {}) {
   const { state, pools } = await buildPoolsLive(getBullswarmDir(), now, {
     packaged: true,
@@ -255,6 +298,7 @@ export async function liveDocForCache(name) {
 
 async function cmdPools(opts, { ensureHome } = {}) {
   if (opts.rest[0] === 'label') return cmdPoolsLabel(opts, { ensureHome });
+  if (opts.rest[0] === 'hide') return cmdPoolsHide(opts, { ensureHome });
   if (opts['max-age'] !== undefined) {
     // bin/bullswarm.js answers the valid form from the cache before the CLI
     // loads; reaching here means the form is not one the cache can answer.
@@ -352,6 +396,10 @@ async function cmdPools(opts, { ensureHome } = {}) {
       `${display.padEnd(14)} cost=${p.costRank} lanes=${poolLanesText(p)} ${meter} surplus=${p.pace ?? '-'} inflight=${p.inflight?.count ?? 0}${fiveHour}${free} ${status}${expiringNote}`,
     );
   }
+  // Every pool keeps its row above; the ones `pools hide` took off the meter
+  // views are named once, so the two never silently disagree.
+  const hidden = loadHiddenPools(getBullswarmDir());
+  if (hidden.length) console.log(`hidden from meter views: ${hidden.join(', ')}`);
   return 0;
 }
 
@@ -832,6 +880,7 @@ function topLevelHelpPath(verb, opts) {
   if (verb === '--version') return ['version'];
   if (OWN_PARSER.has(verb)) return null;
   if (verb === 'pools' && opts.rest[0] === 'label') return ['pools', 'label'];
+  if (verb === 'pools' && opts.rest[0] === 'hide') return ['pools', 'hide'];
   if (verb === 'integrate') {
     const sub = opts.rest[0] ?? 'status';
     return ['status', 'install', 'remove', 'retire-legacy'].includes(sub)

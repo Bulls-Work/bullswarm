@@ -19,6 +19,7 @@ import {
   cacheMaxAgeSec,
   freshDoc,
   type CacheName,
+  meterPools,
   parsePools,
   parseRungs,
   poolLine,
@@ -862,7 +863,7 @@ export function register(on: On, options: PluginOptions = {}) {
     const lines = [
       `bullswarm mod · auto-route ${autoRoute ? 'on' : 'off'} · ${routed.length} routed this session${inflight ? ` · ${inflight} in flight` : ''}`,
       ...(lastError ? [`meter read failed: ${lastError}`] : []),
-      ...pools.map(p => `  ${poolLine(p)}`),
+      ...meterPools(pools).map(p => `  ${poolLine(p)}`),
       ...runs.map(r => `  run ${runLine(r, assignments, nowMs)}`),
       ...(own.length
         ? [
@@ -900,7 +901,7 @@ export function register(on: On, options: PluginOptions = {}) {
         underHerdr,
       },
       {
-        pools,
+        pools: meterPools(pools),
         runs,
         assignments,
         autoRoute,
@@ -974,7 +975,7 @@ export function register(on: On, options: PluginOptions = {}) {
         expandedStepTurn,
         promptPreview,
         outputTail,
-        pools,
+        pools: meterPools(pools),
         assignments,
         rungs,
         poolsPage,

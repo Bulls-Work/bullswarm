@@ -270,7 +270,11 @@ export function budgetLines(budget, { width = 120, ansi = true, nowMs = Date.now
   const cols = columns(width);
   const rows = rowsOf(budget);
   const regions = [];
-  if (!rows.length) return { lines: [cut('Budget · no pool budget data is available', cols)], regions };
+  if (!rows.length) {
+    const lines = [cut('Budget · no pool budget data is available', cols)];
+    if (budget?.hiddenPools?.length) lines.push(cut(paint(`hidden: ${budget.hiddenPools.join(', ')}`, METER_COLORS.dim, ansi), cols));
+    return { lines, regions };
+  }
 
   const lines = [];
   const metrics = windowMetrics(rows, cols);
@@ -297,6 +301,10 @@ export function budgetLines(budget, { width = 120, ansi = true, nowMs = Date.now
   }
   if (budget?.disabledPools?.length) {
     lines.push(cut(paint(`disabled: ${budget.disabledPools.join(', ')}`, METER_COLORS.dim, ansi), cols));
+  }
+  // Hiding a pool (`bullswarm pools hide`) is never silent: name them last.
+  if (budget?.hiddenPools?.length) {
+    lines.push(cut(paint(`hidden: ${budget.hiddenPools.join(', ')}`, METER_COLORS.dim, ansi), cols));
   }
   return { lines, regions };
 }
