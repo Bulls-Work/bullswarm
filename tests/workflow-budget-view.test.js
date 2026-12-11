@@ -162,3 +162,34 @@ test('a window that has spent anything at all keeps at least one filled cell', (
   // The mark still lands where the clock is, not where the fill ends.
   assert.match(bar('7d'), /^#\.*\|\./);
 });
+
+test('a stale reading whose every window has reset since shows no bars, not old numbers', () => {
+  const nowMs = Date.parse('2026-12-11T07:00:00Z');
+  const row = budgetRow({
+    sampledAt: '2026-11-12T03:00:00Z',
+    sampleAgeText: '29d ago',
+    windows: [
+      windowRow({ key: '5h', usedPct: 0, elapsedPct: 100, resetsAt: '2026-11-12T05:00:00Z' }),
+      windowRow({ key: '7d', usedPct: 40, elapsedPct: 100, resetsAt: '2026-11-16T03:00:00Z' }),
+    ],
+  });
+  const lines = budgetLines({ rows: [row] }, { width: 120, ansi: false, nowMs }).lines;
+  assert.equal(lines[0], 'claude-code · meter read 29d ago');
+  assert.equal(lines[1], '  no live meter · every window has reset since that reading');
+  assert.ok(!lines.some((line) => /40\.0%|resets now/.test(line)));
+});
+
+test('a stale reading with a window still open keeps its bars', () => {
+  const nowMs = Date.parse('2026-12-11T07:00:00Z');
+  const row = budgetRow({
+    sampledAt: '2026-12-11T05:00:00Z',
+    sampleAgeText: '2h ago',
+    windows: [
+      windowRow({ key: '5h', usedPct: 10, elapsedPct: 50, resetsAt: '2026-12-11T06:00:00Z' }),
+      windowRow({ key: '7d', usedPct: 40, elapsedPct: 50, resetsAt: '2026-12-14T03:00:00Z' }),
+    ],
+  });
+  const lines = budgetLines({ rows: [row] }, { width: 120, ansi: false, nowMs }).lines;
+  assert.ok(lines.some((line) => /^7d\s+.*40\.0%$/.test(line)));
+  assert.ok(!lines.some((line) => /no live meter/.test(line)));
+});

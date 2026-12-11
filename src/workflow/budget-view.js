@@ -206,6 +206,19 @@ function spendLine(row, ansi) {
   return paint(`spent ${text ?? '—'}`, METER_COLORS.dim, ansi);
 }
 
+/** Whether every metered window of a row has reset since it was read (none known: false). */
+function allWindowsLapsed(row, nowMs = Date.now()) {
+  const windows = windowsOf(row);
+  if (!windows.length) return false;
+  const sampled = Date.parse(row?.sampledAt ?? '');
+  return windows.every((window) => {
+    const at = Date.parse(window?.resetsAt ?? '');
+    if (Number.isFinite(at)) return at <= nowMs;
+    const minutes = finite(window?.resetsInMinutes);
+    return minutes != null && Number.isFinite(sampled) && sampled + minutes * 60_000 <= nowMs;
+  });
+}
+
 function windowsOf(row) {
   return (Array.isArray(row?.windows) ? row.windows : [])
     .filter((window) => finite(window?.usedPct) != null);
@@ -266,9 +279,17 @@ export function budgetLines(budget, { width = 120, ansi = true, nowMs = Date.now
     const status = refusalStatus(row, nowMs);
     const heading = status ? `${name} · ${status}` : name;
     // An old reading is said on the pool it belongs to, not on the page.
-    const age = isStaleSample(row, nowMs) && row.sampleAgeText ? ` · meter read ${row.sampleAgeText}` : '';
+    const stale = isStaleSample(row, nowMs);
+    const age = stale && row.sampleAgeText ? ` · meter read ${row.sampleAgeText}` : '';
     lines.push(cut(`${ansi ? `${BOLD}${heading}${RESET}` : heading}${age ? paint(age, METER_COLORS.amber, ansi) : ''}`, cols));
-    lines.push(...windowLines(row, metrics, ansi).map((line) => cut(line, cols)));
+    // A stale reading whose every window has reset since says nothing about
+    // now (a logged-out pool kept 40% and "resets now" for 29 days): say so
+    // instead of drawing old bars.
+    if (stale && allWindowsLapsed(row, nowMs)) {
+      lines.push(cut(paint('  no live meter · every window has reset since that reading', METER_COLORS.dim, ansi), cols));
+    } else {
+      lines.push(...windowLines(row, metrics, ansi).map((line) => cut(line, cols)));
+    }
     const plan = planLine(row, ansi);
     if (plan) lines.push(cut(plan, cols));
     lines.push(cut(spendLine(row, ansi), cols));
