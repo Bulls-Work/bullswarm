@@ -126,6 +126,7 @@ const TABLE = {
   'strategy recheck-not-produced': ['yes'],
   'strategy set-model': ['tiers', 'yes'],
   'strategy reset-tier': ['yes'],
+  'strategy release-pool': ['yes'],
   'strategy set-reasoning': ['tier', 'level', 'pool', 'model', 'yes'],
   'strategy reset-reasoning': ['tier', 'pool', 'model', 'yes'],
   'strategy rungs': ['json', 'pool'],

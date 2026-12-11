@@ -731,6 +731,7 @@ const strategyText = rich({
     { name: 'set-model', desc: 'assign one model to multiple effort tiers or turn it off' },
     { name: 'set-rung', desc: 'set one pool/tier model and reasoning level in one atomic write' },
     { name: 'reset-tier', desc: 'return one tier from an explicit allow-list to automatic routing' },
+    { name: 'release-pool', desc: 'let strategy apply set a pool you set by hand again' },
     { name: 'set-reasoning', desc: 'set how hard one effort tier thinks, globally or for one pool' },
     { name: 'reset-reasoning', desc: 'return reasoning depth to the connector defaults' },
     { name: 'configure', desc: 'atomically apply an agent-authored JSON strategy file' },
@@ -887,6 +888,12 @@ const strategyConfigureText = rich({
     'an invalid reasoning section rejects the whole document; nothing is written',
   ],
   examples: [{ cmd: 'bullswarm strategy configure --file strategy.json --yes' }], next: 'Use strategy inventory --json to verify the applied state.',
+});
+const strategyReleasePoolText = rich({
+  usage: 'bullswarm strategy release-pool <pool> --yes', purpose: 'Hand a pool whose tiers you set by hand (strategy set-model or set-rung) back to strategy apply and the auto-refresh.',
+  args: [{ name: '<pool>', desc: 'the pool to hand back' }], options: [{ flag: '--yes', desc: 'required approval' }],
+  safety: ['changes nothing now: the next strategy apply or auto-refresh sets the pool from its recommendations'],
+  examples: [{ cmd: 'bullswarm strategy release-pool command-code --yes' }], next: 'Use strategy apply to set it now.',
 });
 const strategyResetTierText = rich({
   usage: 'bullswarm strategy reset-tier <high|medium|low> --yes', purpose: 'Remove the explicit model allow-list for one effort tier and return it to automatic routing.',
@@ -2262,6 +2269,7 @@ const HELP = {
     'recheck-not-produced': { _text: strategyRecheckNotProducedText },
     'set-model': { _text: strategySetModelText },
     'reset-tier': { _text: strategyResetTierText },
+    'release-pool': { _text: strategyReleasePoolText },
     'set-reasoning': { _text: strategySetReasoningText },
     rungs: { _text: strategyRungsText },
     'set-rung': { _text: strategySetRungText },

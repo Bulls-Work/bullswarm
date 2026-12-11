@@ -67,7 +67,7 @@ function strategyHelpPath(sub, opts) {
     return ['status', 'off'].includes(mode) ? ['strategy', 'auto', mode] : ['strategy', 'auto'];
   }
   const LEAVES = [
-    'tui', 'inventory', 'routes', 'set-provider', 'set-model', 'reset-tier',
+    'tui', 'inventory', 'routes', 'set-provider', 'set-model', 'reset-tier', 'release-pool',
     'set-reasoning', 'rungs', 'set-rung', 'reset-reasoning', 'configure',
     'refresh', 'recommend', 'apply', 'show', 'assign', 'clear-assignment',
     'exclude-model', 'include-model', 'set-subscription', 'set-free',
@@ -898,6 +898,16 @@ function materializeTier(strategy, inventory, tier) {
   }
 }
 
+/**
+ * Marks a pool's tiers as set by the operator (strategy set-model or
+ * set-rung): strategy apply and the auto-refresh keep that pool's model per
+ * tier as it is, until strategy release-pool hands it back.
+ */
+export function markOperatorPool(strategy, pool) {
+  strategy.operatorPools ??= {};
+  strategy.operatorPools[pool] = new Date().toISOString();
+}
+
 function setModelTiers(bullswarmDir, pool, model, tiers, inventory) {
   const connectors = loadConnectors(bullswarmDir, PACKAGED);
   if (!connectors[pool]) throw new Error(`unknown pool "${pool}"`);
@@ -906,6 +916,7 @@ function setModelTiers(bullswarmDir, pool, model, tiers, inventory) {
       state.strategy ??= {};
       setModelDisabled(state.strategy, pool, model, true);
       setModelTierSelection(state.strategy, pool, model, []);
+      markOperatorPool(state.strategy, pool);
     });
     return { action: 'model-tiers-updated', pool, model, tiers: [], disabled: true };
   }
@@ -920,6 +931,7 @@ function setModelTiers(bullswarmDir, pool, model, tiers, inventory) {
     selected = setModelTierSelection(state.strategy, pool, model, tiers);
     state.strategy.configuredTiers = [...new Set([...(state.strategy.configuredTiers ?? []), ...tiers])];
     for (const tier of tiers) clearTierAssignment(state.strategy, tier);
+    markOperatorPool(state.strategy, pool);
   });
   return { action: 'model-tiers-updated', pool, model, tiers: selected };
 }
@@ -937,6 +949,10 @@ function setModelTiers(bullswarmDir, pool, model, tiers, inventory) {
  * from each pool's rung. A pin an earlier apply wrote is removed (`unpinned`);
  * a pin the user made stays (`keptPins`, releaseAppliedPins). `bestNow` is the
  * tier-wide pick of the report, for display only.
+ *
+ * A pool the operator set by hand (strategy set-model or set-rung,
+ * `operatorPools`) keeps its model per tier and gets no recommendation
+ * (`keptOperatorPools`); strategy release-pool hands it back.
  */
 export function applyStrategyRecommendations(bullswarmDir, report, {
   refreshHours = 24, enableAutoRefresh = true,
@@ -950,6 +966,7 @@ export function applyStrategyRecommendations(bullswarmDir, report, {
   const rungs = {};
   let pins = { unpinned: [], keptPins: [] };
   let reasoning = { written: [], kept: [], cleared: [] };
+  let keptOperatorPools = [];
   // Under the lock (S5): apply always follows a refresh (seconds of discovery)
   // or a TUI session, so it rewrites the rungs on a fresh load and reports
   // the policy the mutator actually wrote.
@@ -958,10 +975,15 @@ export function applyStrategyRecommendations(bullswarmDir, report, {
     state.strategy.assignments ??= {};
     // Against the stored report, which is replaced below.
     pins = releaseAppliedPins(state.strategy);
+    const operator = Object.keys(state.strategy.operatorPools ?? {}).sort();
+    const keptTiers = {};
+    for (const pool of operator) keptTiers[pool] = structuredClone(state.strategy.modelTiers?.[pool] ?? {});
+    keptOperatorPools = operator;
     state.strategy.modelTiers = {};
     state.strategy.configuredTiers = [...STRATEGY_TIERS];
     const levels = {};
     for (const [pool, tiers] of Object.entries(report?.providerSuggestions ?? {})) {
+      if (operator.includes(pool)) continue;
       for (const tier of STRATEGY_TIERS) {
         const recommended = tiers?.[tier]?.recommended ?? null;
         const model = recommended?.model ?? null;
@@ -972,6 +994,12 @@ export function applyStrategyRecommendations(bullswarmDir, report, {
         if (isReasoningLevel(recommended.reasoning) && recommended.reasoning !== 'default') {
           (levels[pool] ??= {})[tier] = { level: recommended.reasoning, model, why: recommended.why ?? null };
         }
+      }
+    }
+    for (const pool of operator) {
+      if (Object.keys(keptTiers[pool]).length) state.strategy.modelTiers[pool] = keptTiers[pool];
+      for (const [model, tiers] of Object.entries(keptTiers[pool])) {
+        for (const tier of tiers) (rungs[pool] ??= {})[tier] = model;
       }
     }
     // A kept pin runs its own model: with the tier configured, dispatch reads
@@ -1000,7 +1028,7 @@ export function applyStrategyRecommendations(bullswarmDir, report, {
       state.strategy.lastReport = report;
     }
   });
-  return { bestNow, rungs, ...pins, reasoning, policy: written.strategy.policy };
+  return { bestNow, rungs, ...pins, keptOperatorPools, reasoning, policy: written.strategy.policy };
 }
 
 /**
@@ -1021,6 +1049,9 @@ export function applySummaryLines(result, { refreshHours = result?.policy?.refre
   if (best.length) lines.push(`best now (not pins): ${best.join(', ')}`);
   for (const pin of result?.unpinned ?? []) {
     lines.push(`unpinned: ${pin.tier} ${pin.pool}/${pin.model} (an earlier setup pinned it)`);
+  }
+  if (result?.keptOperatorPools?.length) {
+    lines.push(`kept as you set them: ${result.keptOperatorPools.join(', ')} (strategy release-pool <pool> --yes hands one back)`);
   }
   for (const pin of result?.keptPins ?? []) {
     lines.push(`kept pin: ${pin.tier} ${pin.pool}/${pin.model} (you set it; strategy clear-assignment ${pin.tier} removes it)`);
@@ -1188,6 +1219,7 @@ export async function cmdStrategy(args, {
       const state = updateState(bullswarmDir, (fresh) => {
         fresh.strategy ??= {};
         setRung(fresh.strategy, { pool, tier, model, reasoning: level, lanes });
+        markOperatorPool(fresh.strategy, pool);
       });
       const applied = resolveReasoningLevel({
         connector: connectors[pool], tier, model, strategy: state.strategy,
@@ -1346,6 +1378,20 @@ export async function cmdStrategy(args, {
       const provider = inventory.providers.find((entry) => entry.name === pool);
       if (!provider?.models.some((entry) => entry.id === model)) throw new Error(`unknown model "${model}" for pool "${pool}"`);
       console.log(JSON.stringify(setModelTiers(bullswarmDir, pool, model, tiers, inventory), null, 2));
+      return 0;
+    }
+    if (sub === 'release-pool') {
+      if (opts.yes !== true) throw new Error('release-pool changes routing; pass --yes to approve');
+      const pool = opts.rest[0];
+      if (!pool) throw new UsageFault('missing or invalid arguments', usageLine(['strategy', 'release-pool']));
+      ensureHome?.();
+      let was = false;
+      updateState(bullswarmDir, (state) => {
+        state.strategy ??= {};
+        was = Boolean(state.strategy.operatorPools?.[pool]);
+        if (was) delete state.strategy.operatorPools[pool];
+      });
+      console.log(JSON.stringify({ action: 'pool-released-to-apply', pool, wasOperatorSet: was }, null, 2));
       return 0;
     }
     if (sub === 'reset-tier') {
@@ -1628,7 +1674,7 @@ export async function cmdStrategy(args, {
   } catch (err) {
     console.error(`✗ ${err.message}`);
     if (err instanceof UsageFault) reportUsageError({ message: err.reason, usage: err.usage });
-    const usage = /^(usage:|missing |assignment needs |--apply changes|(?:strategy )?(?:apply|auto off|configure|set-provider|set-model|reset-tier|set-reasoning|reset-reasoning|set-free|hold|unhold|set-reserve|set-lanes) changes|--until must be|--window must be|free models must be|--tiers? must be|--level must be|--reasoning must be|--quota-window must be|--resets-at must be|reasoning(?:\.|\s)|refresh-hours must be|.* must be a non-negative number|.* needs --pool|unknown phase|unknown command|unknown pool|unknown lane|unknown tier|unknown model)/i.test(err.message);
+    const usage = /^(usage:|missing |assignment needs |--apply changes|(?:strategy )?(?:apply|auto off|configure|set-provider|set-model|reset-tier|release-pool|set-reasoning|reset-reasoning|set-free|hold|unhold|set-reserve|set-lanes) changes|--until must be|--window must be|free models must be|--tiers? must be|--level must be|--reasoning must be|--quota-window must be|--resets-at must be|reasoning(?:\.|\s)|refresh-hours must be|.* must be a non-negative number|.* needs --pool|unknown phase|unknown command|unknown pool|unknown lane|unknown tier|unknown model)/i.test(err.message);
     // Main decides exit 2 from the message (the pattern above); a usage error
     // thrown without UsageFault reports under that same rule (first report wins).
     if (usage && !(err instanceof UsageFault)) {
