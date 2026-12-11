@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Budget page: on a terminal 160 columns or wider, pool blocks sit two per
+  row, filled row by row in the page's order, each column with half the width
+  for its bars (93 lines become 54 on a 240-column terminal with 13 pools).
+  Below 160 columns the page is unchanged. Every field stays; the `disabled`
+  and `hidden` lines stay full width.
+
 ## 0.43.0 — Restricted code and hand-set tiers kept
 
 - Meter views: `bullswarm pools hide <pool>` takes a pool off the meter views

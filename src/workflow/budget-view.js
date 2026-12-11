@@ -266,6 +266,36 @@ function windowLines(row, metrics, ansi) {
   return lines;
 }
 
+// Two columns from 160: each column is then 78 wide, which keeps the bars as
+// long as the single column gives an 80-column terminal; narrower and the
+// bars of a two-column page would be too short to read.
+export const TWO_COLUMN_MIN_WIDTH = 160;
+const COLUMN_GAP = 4;
+
+/** One pool's block (heading, window bars, plan, spend), each line cut to width. */
+function poolBlock(row, metrics, ansi, nowMs, width) {
+  const lines = [];
+  const name = String(row?.name ?? 'pool');
+  const status = refusalStatus(row, nowMs);
+  const heading = status ? `${name} \u00b7 ${status}` : name;
+  // An old reading is said on the pool it belongs to, not on the page.
+  const stale = isStaleSample(row, nowMs);
+  const age = stale && row.sampleAgeText ? ` \u00b7 meter read ${row.sampleAgeText}` : '';
+  lines.push(cut(`${ansi ? `${BOLD}${heading}${RESET}` : heading}${age ? paint(age, METER_COLORS.amber, ansi) : ''}`, width));
+  // A stale reading whose every window has reset since says nothing about
+  // now (a logged-out pool kept 40% and "resets now" for 29 days): say so
+  // instead of drawing old bars.
+  if (stale && allWindowsLapsed(row, nowMs)) {
+    lines.push(cut(paint('  no live meter \u00b7 every window has reset since that reading', METER_COLORS.dim, ansi), width));
+  } else {
+    lines.push(...windowLines(row, metrics, ansi).map((line) => cut(line, width)));
+  }
+  const plan = planLine(row, ansi);
+  if (plan) lines.push(cut(plan, width));
+  lines.push(cut(spendLine(row, ansi), width));
+  return lines;
+}
+
 export function budgetLines(budget, { width = 120, ansi = true, nowMs = Date.now() } = {}) {
   const cols = columns(width);
   const rows = rowsOf(budget);
@@ -276,28 +306,27 @@ export function budgetLines(budget, { width = 120, ansi = true, nowMs = Date.now
     return { lines, regions };
   }
 
+  // Wide terminals get two columns of pool blocks, filled row by row in the
+  // page's order; each column takes half the width for its bars.
+  const twoColumns = cols >= TWO_COLUMN_MIN_WIDTH && rows.length > 1;
+  const blockWidth = twoColumns ? Math.floor((cols - COLUMN_GAP) / 2) : cols;
+  const metrics = windowMetrics(rows, blockWidth);
+  const blocks = rows.map((row) => poolBlock(row, metrics, ansi, nowMs, blockWidth));
   const lines = [];
-  const metrics = windowMetrics(rows, cols);
-  for (const [index, row] of rows.entries()) {
-    const name = String(row?.name ?? 'pool');
-    const status = refusalStatus(row, nowMs);
-    const heading = status ? `${name} · ${status}` : name;
-    // An old reading is said on the pool it belongs to, not on the page.
-    const stale = isStaleSample(row, nowMs);
-    const age = stale && row.sampleAgeText ? ` · meter read ${row.sampleAgeText}` : '';
-    lines.push(cut(`${ansi ? `${BOLD}${heading}${RESET}` : heading}${age ? paint(age, METER_COLORS.amber, ansi) : ''}`, cols));
-    // A stale reading whose every window has reset since says nothing about
-    // now (a logged-out pool kept 40% and "resets now" for 29 days): say so
-    // instead of drawing old bars.
-    if (stale && allWindowsLapsed(row, nowMs)) {
-      lines.push(cut(paint('  no live meter · every window has reset since that reading', METER_COLORS.dim, ansi), cols));
-    } else {
-      lines.push(...windowLines(row, metrics, ansi).map((line) => cut(line, cols)));
+  const step = twoColumns ? 2 : 1;
+  for (let at = 0; at < blocks.length; at += step) {
+    if (at > 0) lines.push('');
+    if (!twoColumns || at + 1 >= blocks.length) {
+      lines.push(...blocks[at]);
+      continue;
     }
-    const plan = planLine(row, ansi);
-    if (plan) lines.push(cut(plan, cols));
-    lines.push(cut(spendLine(row, ansi), cols));
-    if (index < rows.length - 1) lines.push('');
+    const [left, right] = [blocks[at], blocks[at + 1]];
+    const height = Math.max(left.length, right.length);
+    for (let line = 0; line < height; line += 1) {
+      const leftText = left[line] ?? '';
+      const pad = ' '.repeat(Math.max(0, blockWidth - visible(leftText).length) + COLUMN_GAP);
+      lines.push(right[line] == null ? leftText : `${leftText}${pad}${right[line]}`);
+    }
   }
   if (budget?.disabledPools?.length) {
     lines.push(cut(paint(`disabled: ${budget.disabledPools.join(', ')}`, METER_COLORS.dim, ansi), cols));

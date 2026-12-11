@@ -193,3 +193,63 @@ test('a stale reading with a window still open keeps its bars', () => {
   assert.ok(lines.some((line) => /^7d\s+.*40\.0%$/.test(line)));
   assert.ok(!lines.some((line) => /no live meter/.test(line)));
 });
+
+// --- two columns on wide terminals (Charlie 12 Dec) ---------------------------
+
+function threePools() {
+  return {
+    rows: [
+      budgetRow({ name: 'pool-a' }),
+      budgetRow({ name: 'pool-b', subscription: null }),
+      budgetRow({ name: 'pool-c' }),
+    ],
+    notes: [],
+    hiddenPools: ['opencode'],
+  };
+}
+
+test('below 160 columns the Budget page stays one pool per block, full width', () => {
+  const { lines } = budgetLines(threePools(), { width: 159, ansi: false });
+  const headings = lines.filter((line) => /^pool-[abc]/.test(line));
+  assert.deepEqual(headings, ['pool-a', 'pool-b', 'pool-c']);
+  assert.ok(lines.some((line) => /^5h\s/.test(line) && visible(line) === 159), 'bars span the full width');
+});
+
+test('from 160 columns pool blocks pair up two per row, filling row by row, every field kept', () => {
+  for (const width of [160, 240]) {
+    const { lines } = budgetLines(threePools(), { width, ansi: false });
+    const half = Math.floor((width - 4) / 2);
+    assert.ok(lines.every((line) => visible(line) <= width), `no line past ${width}`);
+    // Row 1: pool-a left, pool-b right, starting one gap past the left column.
+    assert.equal(lines[0].slice(0, 6), 'pool-a');
+    assert.equal(lines[0].slice(half + 4, half + 10), 'pool-b');
+    // Each 5h bar is half width: the left one ends with its percent at the column edge.
+    const bar = lines.find((line) => /^5h\s/.test(line));
+    assert.equal(bar.slice(half - 5, half), '25.0%');
+    assert.equal(bar.slice(-5), '25.0%');
+    // Row 2: pool-c alone on the left.
+    const c = lines.indexOf('pool-c');
+    assert.ok(c > 0 && lines[c - 1] === '', 'a blank line separates the rows');
+    // Every field survives: three windows, two reset lines each... per pool.
+    const text = lines.join('\n');
+    assert.equal(text.match(/resets 1h30m/g).length, 3);
+    assert.equal(text.match(/plan · \$200\.00\/mo/g).length, 2);
+    // The footer stays full width and last.
+    assert.equal(lines.at(-1), 'hidden: opencode');
+  }
+});
+
+test('two columns need two pools: one pool on a wide terminal keeps the full-width block', () => {
+  const { lines } = budgetLines(budget(), { width: 240, ansi: false });
+  assert.equal(visible(lines.find((line) => /^5h\s/.test(line))), 240);
+});
+
+test('two columns with colour: the right column starts at the same place on every line', () => {
+  const { lines } = budgetLines(threePools(), { width: 200, ansi: true });
+  const half = Math.floor((200 - 4) / 2);
+  const firstRow = lines.slice(0, lines.indexOf(''));
+  for (const line of firstRow) {
+    const plain = strip(line);
+    if (plain.length > half + 4) assert.equal(plain.slice(half, half + 4), '    ', JSON.stringify(plain));
+  }
+});
