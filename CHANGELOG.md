@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.1 — Two-column Budget page
+
 - Budget page: on a terminal 160 columns or wider, pool blocks sit two per
   row, filled row by row in the page's order, each column with half the width
   for its bars (93 lines become 54 on a 240-column terminal with 13 pools).
