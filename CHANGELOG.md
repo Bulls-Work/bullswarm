@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Meter views: `bullswarm pools hide <pool>` takes a pool off the meter views
+  (Budget, dashboard, the Claude mod's pool rows and `/bullswarm`). Display only:
+  routing, holds, caps, the `pools` table rows and every JSON output keep the
+  pool (`pools --json` marks it `hiddenFromMeter: true`). `--clear` shows it
+  again; `--list` lists them. The Budget view names hidden pools in a dim
+  `hidden:` line, so hiding is never silent.
+- Budget card: a stale meter reading whose every window has reset since now
+  reads `no live meter` instead of drawing the old bars (a signed-out pool kept
+  40% and "resets now" for 29 days).
+
 ## 0.42.7 — Retry escalation to a connector's stronger model
 
 - Retries: a connector may name a stronger model for a model it runs
