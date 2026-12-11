@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.0 — Restricted code and hand-set tiers kept
+
 - Meter views: `bullswarm pools hide <pool>` takes a pool off the meter views
   (Budget, dashboard, the Claude mod's pool rows and `/bullswarm`). Display only:
   routing, holds, caps, the `pools` table rows and every JSON output keep the
