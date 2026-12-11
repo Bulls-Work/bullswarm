@@ -26,6 +26,7 @@ export function parsePools(stdout: string): BullswarmPool[] {
         name: p.name as string,
         poolLabel: str(p.poolLabel),
         enabled: p.enabled === true,
+        hiddenFromMeter: p.hiddenFromMeter === true,
         ...windowsOf(p, num(p.elapsedPct), str(p.pacingWindow)),
         usedPct: num(p.usedPct),
         elapsedPct: num(p.elapsedPct),
@@ -46,6 +47,17 @@ export function parsePools(stdout: string): BullswarmPool[] {
             : null,
       }
     })
+}
+
+/**
+ * The pools the meter views draw: every pool but the ones `bullswarm pools
+ * hide` took off them. Routing and the prompt context keep the full list.
+ *
+ * @param pools the parsed pools
+ * @returns the pools shown on the strip, the pane and `/bullswarm`
+ */
+export function meterPools(pools: readonly BullswarmPool[]): BullswarmPool[] {
+  return pools.filter(p => p.hiddenFromMeter !== true)
 }
 
 /**

@@ -38,6 +38,7 @@ import {
   resolveDispatchModel, selectedModelsForTier, STRATEGY_TIERS,
 } from './strategy.js';
 import { poolLabel } from './pool-labels.js';
+import { isPoolHidden } from './pool-display.js';
 import { resolvePoolLanes } from './pool-lanes.js';
 
 /**
@@ -135,6 +136,9 @@ export function buildPools(bullswarmDir, now = Date.now(), readings = {}, opts =
     const pool = {
       name,
       poolLabel: poolLabel(name, bullswarmDir),
+      // `pools hide` (pool-display.js): meter views leave this pool out;
+      // routing and every JSON output keep it. Present only when true.
+      ...(isPoolHidden(name, bullswarmDir) ? { hiddenFromMeter: true } : {}),
       connector: conn,
       testFixture: conn.flags?.testFixture === true,
       enabled: poolEnabled(conn, ps),

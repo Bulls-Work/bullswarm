@@ -694,6 +694,9 @@ test('an explicit reasoning setting survives strategy apply', async () => {
   const f = fixture();
   try {
     assert.equal((await runStrategy(['set-rung', 'codex', 'medium', '--model', 'gpt-6-luna', '--reasoning', 'high', '--force'], f.dir)).code, 0);
+    // set-rung makes the pool the operator's; handed back, apply sets its
+    // models again but still keeps the reasoning level the operator set.
+    assert.equal((await runStrategy(['release-pool', 'codex', '--yes'], f.dir)).code, 0);
     const result = applyStrategyRecommendations(f.dir, await codexFallbackReport(f.dir));
     assert.deepEqual(result.reasoning.written, []);
     assert.deepEqual(result.reasoning.kept, [{ pool: 'codex', tier: 'medium', level: 'high', source: 'strategy-pool' }]);
@@ -1495,4 +1498,34 @@ test('the strategy preview shows no pool whose meter read says its sign-in faile
   const none = strategyInventory({ pools: [dead], state: {}, report }).routes.high;
   assert.equal(none.pool, null);
   assert.match(none.reason, /pool-a sign-in failed \(meter read 401\)/);
+});
+
+test('apply keeps a pool the operator set by hand until release-pool hands it back', async () => {
+  const f = fixture();
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    const report = await refreshStrategy(f.dir, { executor: () => '', getReadings: async () => ({}) });
+    const first = applyStrategyRecommendations(f.dir, report, { enableAutoRefresh: false });
+    const [pool, rungs] = Object.entries(first.rungs)[0];
+    const model = Object.values(rungs)[0];
+    // set-rung marks the pool as the operator's (one tier only: the others stay empty).
+    assert.equal(await cmdStrategy(['set-rung', pool, 'low', '--model', model, '--force'], { bullswarmDir: f.dir }), 0);
+    const mine = structuredClone(loadState(f.dir).strategy.modelTiers[pool]);
+    assert.ok(loadState(f.dir).strategy.operatorPools[pool]);
+    const again = applyStrategyRecommendations(f.dir, report, { enableAutoRefresh: false });
+    assert.deepEqual(again.keptOperatorPools, [pool]);
+    assert.deepEqual(loadState(f.dir).strategy.modelTiers[pool], mine, 'apply leaves the operator\'s tiers as set');
+    assert.ok(Object.keys(first.rungs).filter((name) => name !== pool)
+      .every((name) => Object.keys(loadState(f.dir).strategy.modelTiers[name] ?? {}).length > 0), 'other pools still get theirs');
+
+    assert.equal(await cmdStrategy(['release-pool', pool, '--yes'], { bullswarmDir: f.dir }), 0);
+    assert.equal(loadState(f.dir).strategy.operatorPools[pool], undefined);
+    const released = applyStrategyRecommendations(f.dir, report, { enableAutoRefresh: false });
+    assert.deepEqual(released.keptOperatorPools, []);
+    assert.deepEqual(released.rungs[pool], first.rungs[pool], 'a released pool takes the recommendations again');
+  } finally {
+    console.log = originalLog;
+    f.cleanup();
+  }
 });

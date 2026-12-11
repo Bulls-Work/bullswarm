@@ -154,6 +154,8 @@ export type BullswarmPool = {
   /** Core per-home display label; the durable id remains `name`. */
   poolLabel?: string | null
   enabled: boolean
+  /** Set by `bullswarm pools hide`: the meter views leave this pool out. */
+  hiddenFromMeter?: boolean
   /** The provider's meter windows, in `5h`, `7d`, `mo` order, when reported. */
   windows: readonly BullswarmWindow[]
   /** When the meter snapshot was taken. */

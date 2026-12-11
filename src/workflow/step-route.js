@@ -6,6 +6,7 @@
 import { modelFamilyOf } from '../lib/route.js';
 import { offLaneText, servesLane } from '../lib/pool-lanes.js';
 import { checkRefusalWhy } from './check-refusal.js';
+import { restrictedCodeFor } from '../lib/restricted-code.js';
 
 const ROUTE_KEYS = Object.freeze(['pools', 'providers', 'independentOf']);
 const LIST_KEYS = Object.freeze(['use', 'avoid']);
@@ -264,7 +265,10 @@ function providerOf(poolName, pools) {
  */
 export function resolveRouteFilter(state, action, pools = []) {
   const definition = action?.route !== undefined ? action : definitionOf(state, action?.id);
-  const route = definition?.route;
+  // Restricted code (restricted-code.js): the run's folder may limit the
+  // providers whatever the step's route says, and with no route at all.
+  const restricted = restrictedCodeFor(state?.intent?.cwd);
+  const route = isObject(definition?.route) ? definition.route : (restricted ? {} : null);
   if (!isObject(route)) return null;
   const steps = route.independentOf === ROUTE_WRITERS
     ? writerSteps(state, definition)
@@ -284,6 +288,12 @@ export function resolveRouteFilter(state, action, pools = []) {
     independentOf,
   };
   filter.summary = routeSummary(route, filter);
+  if (restricted) {
+    filter.onlyProviders = restricted.providers;
+    filter.restricted = restricted.name;
+    const note = `restricted code ${restricted.name}: ${restricted.providers.join(', ')} only`;
+    filter.summary = filter.summary ? `${filter.summary} · ${note}` : note;
+  }
   return filter;
 }
 
@@ -297,6 +307,7 @@ export function poolPassesRoute(pool, filter) {
   if (filter.useProviders && !filter.useProviders.includes(provider)) return false;
   if ((filter.avoidProviders ?? []).includes(provider)) return false;
   if ((filter.independentProviders ?? []).includes(provider)) return false;
+  if (filter.onlyProviders && !filter.onlyProviders.includes(provider)) return false;
   return true;
 }
 

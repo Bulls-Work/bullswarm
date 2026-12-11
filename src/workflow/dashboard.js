@@ -127,6 +127,8 @@ const poolFrameDigest = (pool) => [
   pool?.enabled === false ? 0 : 1,
   pool?.pacingWindow ?? '',
   JSON.stringify(pool?.subscription ?? null),
+  // `pools hide` drops a pool from the Budget rows with no meter change.
+  pool?.hiddenFromMeter === true ? 'hidden' : '',
 ].join(':');
 
 /**

@@ -69,7 +69,7 @@ const top = rich({
     { name: 'integrate', desc: 'register Bullswarm guidance with Codex, Claude, Grok, and AGY' },
     { name: 'run', desc: 'run one bounded task as a one-step workflow' },
     { name: 'health', desc: 're-judge saved delegate outputs' },
-    { name: 'pools', desc: 'show routing pools, meters, load, and spent windows; label manages display names' },
+    { name: 'pools', desc: 'show routing pools, meters, load, and spent windows; label manages display names, hide takes pools off the meter views' },
     { name: 'place', desc: 'choose the Claude Code login a long-lived caller should start on' },
     { name: 'assignments', desc: 'list the work in flight right now across every Bullswarm process' },
     { name: 'caps', desc: 'show or set how many steps each caller and each pool may run at once (over a cap, steps queue)' },
@@ -461,7 +461,7 @@ const healthText = rich({
 });
 
 const poolsText = rich({
-  usage: 'bullswarm pools [label ...] [--pool <name,...>] [--force] [--json] [--max-age <seconds>]',
+  usage: 'bullswarm pools [label ... | hide ...] [--pool <name,...>] [--force] [--json] [--max-age <seconds>]',
   purpose: 'Show every configured pool: cost rank, lanes, live meter usage/elapsed percentage, '
     + 'pace surplus, in-flight assignment count, projected 5-hour utilization, and whether a '
     + 'window is spent. The status after the columns is `disabled`, or `ready` followed by '
@@ -482,12 +482,14 @@ const poolsText = rich({
     + 'A pool whose weekly window resets within 24 hours, whose monthly window resets within 3 days, or (a 5h-only seat with no weekly limit) any time in its 5h window, '
     + 'ends its line with `resets in <Nd Nh|Nh Nm|Nm> EXPIRING-SOON '
     + 'urgency=<n>`: quota about to be lost, scored as surplus divided by the fraction '
-    + 'of the window still to run, which is what routing ranks it on.',
+    + 'of the window still to run, which is what routing ranks it on. '
+    + 'Pools taken off the meter views with `pools hide` keep their row here, and a last line '
+    + '`hidden from meter views: <pools>` names them.',
   args: [],
   options: [
     { flag: '--pool', desc: 'read and show only these pools (comma-separated ids); the others are not polled', default: 'every enabled pool' },
     { flag: '--force', desc: 'bypass the meter cache and the snapshot directory and re-read live usage for every pool read; parallel forced reads of one pool share a single provider call', default: 'off (cached meter readings reused within their TTL)' },
-    { flag: '--json', desc: 'machine-readable { pools }, each pool carrying inflight {count, minutes, remainingMinutes, unknownExpected, records[]}, spend {fiveHour, weekly, monthly, pacing} rates with their source and sample count, pacingWindow, paceResetsAt, resetSource (provider | declared | null), and projectedFiveHourPct / projectedWeeklyPct / projectedMonthlyPct / projectedPacingPct', default: 'human-readable aligned table' },
+    { flag: '--json', desc: 'machine-readable { pools } (every pool; one hidden with `pools hide` adds hiddenFromMeter: true), each pool carrying inflight {count, minutes, remainingMinutes, unknownExpected, records[]}, spend {fiveHour, weekly, monthly, pacing} rates with their source and sample count, pacingWindow, paceResetsAt, resetSource (provider | declared | null), and projectedFiveHourPct / projectedWeeklyPct / projectedMonthlyPct / projectedPacingPct', default: 'human-readable aligned table' },
     { flag: '--max-age <seconds>', desc: 'with --json only (no --pool, no --force): answer from the shared pools cache (<home>/cache/pools.json) when it is at most this old, without loading the rest of the CLI. When it is older, one caller takes the cache lock and rebuilds while the others answer at once with the last good set; the reply adds cache {source: cache | built | stale, savedAt, file}. Every whole-set pools --json refreshes the cache. This is what the Claude mod asks on its timer, so N sessions cost one meter read', default: 'off (every call reads live)' },
   ],
   safety: [
@@ -530,6 +532,33 @@ const poolsLabelText = rich({
     { cmd: 'bullswarm pools label claude-code:acme --clear' },
   ],
   next: 'bullswarm pools to see the label in human output; use either the id or label as command input.',
+});
+
+const poolsHideText = rich({
+  usage: 'bullswarm pools hide <pool> | <pool> --clear | --list [--json]',
+  purpose: 'Take a pool off the meter views, put it back, or list the hidden pools. Display only: '
+    + 'the Budget page and the Claude Mod\'s usage and pool rows leave a hidden pool out, and the '
+    + 'Budget view ends with `hidden: <pools>` so it is never silent. Routing, holds, caps, '
+    + 'strategy, the `bullswarm pools` rows and every JSON output keep every pool.',
+  args: [
+    { name: '<pool>', desc: 'known pool id, or its `pools label` label; the pool id is stored' },
+  ],
+  options: [
+    { flag: '--list', desc: 'list the pools hidden from meter views' },
+    { flag: '--clear', desc: 'show the selected pool in meter views again' },
+    { flag: '--json', desc: 'machine-readable result' },
+  ],
+  safety: [
+    'writes only pool-display.json under $BULLSWARM_HOME (default ~/.bullswarm)',
+    'never changes routing, holds, caps, strategy, state, meters, history, or credentials',
+    'unknown pools are refused',
+  ],
+  examples: [
+    { cmd: 'bullswarm pools hide opencode' },
+    { cmd: 'bullswarm pools hide --list' },
+    { cmd: 'bullswarm pools hide opencode --clear' },
+  ],
+  next: 'bullswarm pools to see every pool, with a last line naming the hidden ones.',
 });
 
 const capsText = rich({
@@ -702,6 +731,7 @@ const strategyText = rich({
     { name: 'set-model', desc: 'assign one model to multiple effort tiers or turn it off' },
     { name: 'set-rung', desc: 'set one pool/tier model and reasoning level in one atomic write' },
     { name: 'reset-tier', desc: 'return one tier from an explicit allow-list to automatic routing' },
+    { name: 'release-pool', desc: 'let strategy apply set a pool you set by hand again' },
     { name: 'set-reasoning', desc: 'set how hard one effort tier thinks, globally or for one pool' },
     { name: 'reset-reasoning', desc: 'return reasoning depth to the connector defaults' },
     { name: 'configure', desc: 'atomically apply an agent-authored JSON strategy file' },
@@ -858,6 +888,12 @@ const strategyConfigureText = rich({
     'an invalid reasoning section rejects the whole document; nothing is written',
   ],
   examples: [{ cmd: 'bullswarm strategy configure --file strategy.json --yes' }], next: 'Use strategy inventory --json to verify the applied state.',
+});
+const strategyReleasePoolText = rich({
+  usage: 'bullswarm strategy release-pool <pool> --yes', purpose: 'Hand a pool whose tiers you set by hand (strategy set-model or set-rung) back to strategy apply and the auto-refresh.',
+  args: [{ name: '<pool>', desc: 'the pool to hand back' }], options: [{ flag: '--yes', desc: 'required approval' }],
+  safety: ['changes nothing now: the next strategy apply or auto-refresh sets the pool from its recommendations'],
+  examples: [{ cmd: 'bullswarm strategy release-pool command-code --yes' }], next: 'Use strategy apply to set it now.',
 });
 const strategyResetTierText = rich({
   usage: 'bullswarm strategy reset-tier <high|medium|low> --yes', purpose: 'Remove the explicit model allow-list for one effort tier and return it to automatic routing.',
@@ -2200,7 +2236,7 @@ const HELP = {
   },
   run: { _text: runText },
   health: { _text: healthText },
-  pools: { _text: poolsText, label: { _text: poolsLabelText } },
+  pools: { _text: poolsText, label: { _text: poolsLabelText }, hide: { _text: poolsHideText } },
   place: { _text: placeText },
   assignments: { _text: assignmentsText },
   caps: {
@@ -2233,6 +2269,7 @@ const HELP = {
     'recheck-not-produced': { _text: strategyRecheckNotProducedText },
     'set-model': { _text: strategySetModelText },
     'reset-tier': { _text: strategyResetTierText },
+    'release-pool': { _text: strategyReleasePoolText },
     'set-reasoning': { _text: strategySetReasoningText },
     rungs: { _text: strategyRungsText },
     'set-rung': { _text: strategySetRungText },

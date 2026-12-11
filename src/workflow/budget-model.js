@@ -645,8 +645,13 @@ export function budgetModel(pools, {
   const at = finite(now) ?? Date.now();
   const range = periodRange(period, at);
   const allPools = (Array.isArray(pools) ? pools : []).filter((pool) => poolName(pool));
-  const disabledPools = allPools.filter((pool) => pool?.enabled === false).map((pool) => poolName(pool));
-  const list = allPools.filter((pool) => pool?.enabled !== false);
+  // `pools hide` (pool-display.js): a hidden pool leaves the meter rows and
+  // every total built from them, and is named once at the foot of the view.
+  // Routing and the JSON pool outputs keep it; this is display only.
+  const hiddenPools = allPools.filter((pool) => pool?.hiddenFromMeter === true).map((pool) => poolName(pool));
+  const shown = allPools.filter((pool) => pool?.hiddenFromMeter !== true);
+  const disabledPools = shown.filter((pool) => pool?.enabled === false).map((pool) => poolName(pool));
+  const list = shown.filter((pool) => pool?.enabled !== false);
   const records = toRecords(rollups);
   const rows = list.map((pool) => poolBudget(pool, { rollups: records, prices, period, now: at }));
   // The usage loader's capturedAt is the oldest sample across the complete
@@ -738,6 +743,7 @@ export function budgetModel(pools, {
     totals,
     notes,
     disabledPools,
+    hiddenPools,
   };
   model.nulls = nullPaths({
     sampledAt: model.sampledAt,
