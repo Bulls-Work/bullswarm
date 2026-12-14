@@ -188,22 +188,50 @@ export function isUsable(creds, now = Date.now(), skewMs = EXPIRY_SKEW_MS) {
 const KEYCHAIN_CACHE_MS = 60_000;
 const keychainCache = new Map();
 
-export function readFromMacKeychain(service = DEFAULT_KEYCHAIN_SERVICE, { now = Date.now() } = {}) {
+// A service can hold more than one item, one per account name, and
+// `find-generic-password -s` returns only the first. Seen 14 Dec: an
+// `unknown` item holding only an MCP server's sign-in (`mcpOAuth`) came first,
+// hid the `claudeAiOauth` item beside it, and the login left `bullswarm pools`.
+// So when the first item has no Claude token, every account of the service is
+// tried and the token that lasts longest wins.
+export function readFromMacKeychain(service = DEFAULT_KEYCHAIN_SERVICE, { now = Date.now(), run = execFileSync } = {}) {
   const cached = keychainCache.get(service);
   if (cached && now - cached.at < KEYCHAIN_CACHE_MS) return cached.value;
-  let value = null;
-  try {
-    const blob = execFileSync(
-      'security',
-      ['find-generic-password', '-s', service, '-w'],
-      { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' },
-    );
-    value = extractCredentials(blob);
-  } catch {
-    value = null;
+  const security = (args) => run('security', args, { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
+  const read = (args) => {
+    try {
+      return extractCredentials(security(args));
+    } catch {
+      return null;
+    }
+  };
+  let value = read(['find-generic-password', '-s', service, '-w']);
+  if (!value) {
+    for (const account of keychainAccounts(service, security)) {
+      const got = read(['find-generic-password', '-s', service, '-a', account, '-w']);
+      if (got && (!value || got.expiresAt > value.expiresAt)) value = got;
+    }
   }
   keychainCache.set(service, { at: now, value });
   return value;
+}
+
+// The account names of the generic-password items under one service, read
+// from `security dump-keychain` without -d: attributes only, no secret.
+export function keychainAccounts(service, security) {
+  let dump = '';
+  try {
+    dump = security(['dump-keychain']);
+  } catch {
+    return [];
+  }
+  const accounts = [];
+  for (const item of String(dump).split(/^keychain: /m)) {
+    const svce = item.match(/"svce"<blob>="(.*)"\s*$/m)?.[1];
+    const acct = item.match(/"acct"<blob>="(.*)"\s*$/m)?.[1];
+    if (svce === service && acct !== undefined && !accounts.includes(acct)) accounts.push(acct);
+  }
+  return accounts;
 }
 
 export function extractCredentials(blob) {

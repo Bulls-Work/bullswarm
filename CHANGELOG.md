@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Claude logins: when a keychain service holds more than one item and the
+  first has no Claude token (seen with an `unknown` item holding only an MCP
+  server's sign-in), every account of that service is tried. A login hidden
+  this way left `bullswarm pools` although it still worked.
+
 ## 0.43.2 — Two-column Budget from 120 columns
 
 - Budget page: two columns now start at 120 columns, not 160 (a herdr pane
