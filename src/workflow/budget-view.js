@@ -266,10 +266,10 @@ function windowLines(row, metrics, ansi) {
   return lines;
 }
 
-// Two columns from 160: each column is then 78 wide, which keeps the bars as
-// long as the single column gives an 80-column terminal; narrower and the
-// bars of a two-column page would be too short to read.
-export const TWO_COLUMN_MIN_WIDTH = 160;
+// Two columns from 120: each column is then 58 wide, so a 5h/7d bar keeps
+// about 45 cells, still readable; below that a column's bar gets too short.
+// (0.43.1 started at 160, but a herdr pane at about 130 columns stayed in one.)
+export const TWO_COLUMN_MIN_WIDTH = 120;
 const COLUMN_GAP = 4;
 
 /** One pool's block (heading, window bars, plan, spend), each line cut to width. */

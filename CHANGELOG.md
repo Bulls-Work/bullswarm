@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Budget page: two columns now start at 120 columns, not 160 (a herdr pane
+  about 130 columns wide still showed one column). Each column is then at
+  least 58 wide; its bars shrink to fit. Below 120 the page is one column.
+- Dashboard: a pool label replaces whole pool ids only, as the CLI has since
+  0.43.0. A label for `claude-code` no longer shows `claude-code:amanda` as
+  `claude-personal:amanda` on the Budget tab and other pages.
+
 ## 0.43.1 — Two-column Budget page
 
 - Budget page: on a terminal 160 columns or wider, pool blocks sit two per
