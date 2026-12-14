@@ -208,15 +208,15 @@ function threePools() {
   };
 }
 
-test('below 160 columns the Budget page stays one pool per block, full width', () => {
-  const { lines } = budgetLines(threePools(), { width: 159, ansi: false });
+test('below 120 columns the Budget page stays one pool per block, full width', () => {
+  const { lines } = budgetLines(threePools(), { width: 119, ansi: false });
   const headings = lines.filter((line) => /^pool-[abc]/.test(line));
   assert.deepEqual(headings, ['pool-a', 'pool-b', 'pool-c']);
-  assert.ok(lines.some((line) => /^5h\s/.test(line) && visible(line) === 159), 'bars span the full width');
+  assert.ok(lines.some((line) => /^5h\s/.test(line) && visible(line) === 119), 'bars span the full width');
 });
 
-test('from 160 columns pool blocks pair up two per row, filling row by row, every field kept', () => {
-  for (const width of [160, 240]) {
+test('from 120 columns pool blocks pair up two per row, filling row by row, every field kept', () => {
+  for (const width of [120, 130, 159, 160, 240]) {
     const { lines } = budgetLines(threePools(), { width, ansi: false });
     const half = Math.floor((width - 4) / 2);
     assert.ok(lines.every((line) => visible(line) <= width), `no line past ${width}`);

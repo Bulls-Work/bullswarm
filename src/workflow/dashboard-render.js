@@ -24,6 +24,7 @@ import { taskStepModel } from './task-step.js';
 import { renderStepPage } from './step-view.js';
 import { dimText, truncate, visibleLength } from './dashboard-ansi.js';
 import { frameBuilder, windowOf, drawWindow } from './dashboard-frame.js';
+import { relabelPoolIds } from '../lib/pool-labels.js';
 import { pageTabs, navParts } from './dashboard-nav.js';
 import { budgetPage } from './dashboard-page-budget.js';
 import { fleetPage } from './dashboard-page-fleet.js';
@@ -54,11 +55,8 @@ export function renderDashboardPage(model, options = {}) {
   if (labels.size) {
     const ordered = [...labels].sort((a, b) => b[0].length - a[0].length);
     const signature = ordered.map(([pool, label]) => `${pool}\u0000${label}`).join('\u0001');
-    const replace = (text) => {
-      let out = String(text);
-      for (const [pool, label] of ordered) out = out.split(pool).join(label);
-      return out;
-    };
+    // Whole pool ids only: a label for `claude-code` leaves `claude-code:amanda` alone.
+    const replace = (text) => relabelPoolIds(text, ordered);
     // The dashboard paints several times a second and most of the model (the
     // rollup index, the cached aggregates, the active rows between refreshes)
     // is the same object frame after frame. Copy each object once per label

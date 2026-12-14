@@ -80,13 +80,19 @@ export function clearPoolLabel(home, pool, knownPoolIds) {
 
 /** Replace pool ids inside human prose, longest first to avoid prefix damage. */
 export function withPoolLabels(text, home) {
+  return relabelPoolIds(text, Object.entries(loadPoolLabels(home)));
+}
+
+/**
+ * Replace whole pool ids in text with their labels, in one pass: a label for
+ * `claude-code` must not rename `claude-code:kipwise`, and a label already
+ * written is not relabelled. Longest id first, so `a:b` wins over `a`.
+ * `labels` is an iterable of [poolId, label] pairs.
+ */
+export function relabelPoolIds(text, labels) {
   const out = String(text ?? '');
-  const labels = Object.entries(loadPoolLabels(home)).filter(([pool, label]) => pool !== label);
-  if (!labels.length) return out;
-  // Whole pool ids only, in one pass: a label for `claude-code` must not
-  // rename `claude-code:kipwise`, and a label already written is not
-  // relabelled. Longest id first, so `a:b` wins over `a`.
-  const byId = new Map(labels);
+  const byId = new Map([...labels].filter(([pool, label]) => pool && label && pool !== label));
+  if (!byId.size) return out;
   const ids = [...byId.keys()].sort((a, b) => b.length - a.length).map((id) => id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const pattern = new RegExp(`(?<![\\w:-])(${ids.join('|')})(?![\\w:-]|\\.\\w)`, 'g');
   return out.replace(pattern, (id) => byId.get(id) ?? id);
