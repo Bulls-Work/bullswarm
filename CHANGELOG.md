@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.3 — Claude login hidden by a second keychain item
+
 - Claude logins: when a keychain service holds more than one item and the
   first has no Claude token (seen with an `unknown` item holding only an MCP
   server's sign-in), every account of that service is tried. A login hidden
