@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.2 — Two-column Budget from 120 columns
+
 - Budget page: two columns now start at 120 columns, not 160 (a herdr pane
   about 130 columns wide still showed one column). Each column is then at
   least 58 wide; its bars shrink to fit. Below 120 the page is one column.
