@@ -419,8 +419,13 @@ function checkPool(pool, providerName, { enums, hasReadUsage }) {
 
   const reasoning = pool.reasoning;
   if (reasoning !== undefined) {
-    if ((reasoning?.flag === undefined) === (reasoning?.args === undefined)) {
-      errors.push('reasoning: declare exactly one of flag or args');
+    const forms = ['flag', 'args', 'modelSuffix'].filter((k) => reasoning?.[k] !== undefined);
+    if (forms.length !== 1) {
+      errors.push('reasoning: declare exactly one of flag, args or modelSuffix');
+    }
+    if (reasoning?.modelSuffix !== undefined
+      && !(typeof reasoning.modelSuffix === 'string' && reasoning.modelSuffix.includes('{level}'))) {
+      errors.push('reasoning.modelSuffix: must be a string holding {level}');
     }
     if (reasoning?.flag !== undefined && typeof reasoning.flag !== 'string') errors.push('reasoning.flag: must be a string');
     if (reasoning?.args !== undefined && !isStringArray(reasoning.args)) errors.push('reasoning.args: must be an array of strings');

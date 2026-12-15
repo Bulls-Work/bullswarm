@@ -292,7 +292,7 @@
     "mode": "replace-or-append"
   },
   "reasoning": {
-    "$comment": "Optional. How THIS CLI expresses a thinking level. Omit the block entirely when the CLI has no such control: core then appends nothing and reports source 'unsupported'. Declare exactly one of flag/args.",
+    "$comment": "Optional. How THIS CLI expresses a thinking level. Omit the block entirely when the CLI has no such control: core then appends nothing and reports source 'unsupported'. Declare exactly one of flag/args/modelSuffix. modelSuffix (e.g. \"#{level}\") puts the level on the end of the model value the modelSelection flag carries, replacing an earlier suffix: opencode 2.x takes `--model provider/model#variant` and has no --variant flag.",
     "flag": "--effort",
     "args": [
       "-c",
