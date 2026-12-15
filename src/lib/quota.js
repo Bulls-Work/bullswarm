@@ -629,11 +629,23 @@ export function meterReadingOf(snapshot, { now = Date.now() } = {}) {
  * The meter window that shows the pool spent: the fullest window at or above
  * QUOTA_METER_SPENT_PCT (ties: the one that resets first), or null.
  */
-function fullMeterWindow(reading) {
-  const full = (reading?.windows ?? []).filter((w) => w.usedPct >= QUOTA_METER_SPENT_PCT);
+function fullMeterWindow(reading, spentPct = QUOTA_METER_SPENT_PCT) {
+  const full = (reading?.windows ?? []).filter((w) => w.usedPct >= spentPct);
   if (!full.length) return null;
   full.sort((a, b) => (b.usedPct - a.usedPct) || (Date.parse(a.resetsAt) - Date.parse(b.resetsAt)));
   return full[0];
+}
+
+/**
+ * The meter level at which this connector's pool counts as spent once its
+ * provider has refused a turn for a limit: `quotaMeterSpentPct` (50-100) when
+ * the connector declares one, else QUOTA_METER_SPENT_PCT. Gemini web stops a
+ * 5-hour window at about 90% (`NATIVE_QUOTA_INSUFFICIENT`, 15 Dec), so its
+ * meter never reached 95% and no reset was named.
+ */
+export function meterSpentPctFor(connector) {
+  const pct = Number(connector?.quotaMeterSpentPct);
+  return Number.isFinite(pct) && pct >= 50 && pct <= 100 ? pct : QUOTA_METER_SPENT_PCT;
 }
 
 /** `5h 48% · weekly 78%` — the reading in plain words, or null. */
@@ -757,14 +769,15 @@ export function decideUsageLimit({
         + ` · meter ${summary ?? 'not read'}`,
     };
   }
-  const full = fullMeterWindow(reading);
+  const spentPct = meterSpentPctFor(connector);
+  const full = fullMeterWindow(reading, spentPct);
   if (full) {
     const until = Date.parse(full.resetsAt);
     return {
       ...base, rule: 'meter',
       until, resetsAt: full.resetsAt, meterWindow: full,
       why: `usage window spent: meter reads ${full.window} ${full.usedPct}% `
-        + `(>= ${QUOTA_METER_SPENT_PCT}%) · back at ${formatResetClock(until, clockOpts)} `
+        + `(>= ${spentPct}%) · back at ${formatResetClock(until, clockOpts)} `
         + `(${full.window} reset) · provider said ${said}`,
     };
   }
@@ -773,6 +786,6 @@ export function decideUsageLimit({
     why: classified.limit === 'window'
       ? `usage window spent: provider said ${said} · no reset named · meter ${summary ?? 'not read'}`
       : `rate limited (transient): ${said} · meter ${summary ?? 'not read'}, `
-        + `below ${QUOTA_METER_SPENT_PCT}%; no spent window with a reset named`,
+        + `below ${spentPct}%; no spent window with a reset named`,
   };
 }

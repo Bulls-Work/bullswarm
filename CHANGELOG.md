@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A connector can set the meter level that names a usage limit's reset, `quotaMeterSpentPct` (50-100, default 95). Gemini web refuses with `NATIVE_QUOTA_INSUFFICIENT` once its 5-hour meter reads about 90%, so the meter never reached 95% and the failure read `provider stream reported error`, counted as a worker fault, with no time to try again. With the provider's code listed in `quotaSignatures` and a level of 85, such a step now fails as a usage limit with the 5-hour reset (`back at 17:58`). Seen: 57 of 119 Gemini web attempts on 15 Dec.
+
 ## 0.43.3 — Claude login hidden by a second keychain item
 
 - Claude logins: when a keychain service holds more than one item and the
