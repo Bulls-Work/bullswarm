@@ -260,6 +260,8 @@ export function reasoningArgs(connector, applied) {
   if (typeof applied !== 'string' || !REASONING_LEVELS.includes(applied)) return [];
   const spec = connector?.reasoning ?? null;
   if (!spec) return [];
+  // The model-suffix form adds no argv of its own (argvWithModel edits the model value).
+  if (typeof spec.modelSuffix === 'string') return [];
   if (typeof spec.flag === 'string' && spec.flag) return [spec.flag, applied];
   if (Array.isArray(spec.args)) {
     return spec.args.map((arg) => String(arg).replaceAll('{level}', applied));

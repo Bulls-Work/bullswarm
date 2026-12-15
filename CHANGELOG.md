@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A connector can pass the reasoning level on the model value: `reasoning.modelSuffix` (e.g. `"#{level}"`) turns `--model cf/deepseek-v4.1-flash` into `--model cf/deepseek-v4.1-flash#max`, replacing an earlier suffix. opencode 2.x (`--model provider/model#variant`) dropped the `--variant` flag, so every opencode pool that sent a level got `opencode run --help` back and stopped. `provider validate` accepts exactly one of `flag`, `args` or `modelSuffix`.
+
 ## 0.43.4 — Gemini web usage limit names its reset
 
 - A connector can set the meter level that names a usage limit's reset, `quotaMeterSpentPct` (50-100, default 95). Gemini web refuses with `NATIVE_QUOTA_INSUFFICIENT` once its 5-hour meter reads about 90%, so the meter never reached 95% and the failure read `provider stream reported error`, counted as a worker fault, with no time to try again. With the provider's code listed in `quotaSignatures` and a level of 85, such a step now fails as a usage limit with the 5-hour reset (`back at 17:58`). Seen: 57 of 119 Gemini web attempts on 15 Dec.

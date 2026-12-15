@@ -64,7 +64,21 @@ export function argvWithModel(connector, paths, model = null, conversation = nul
     argv.push(...(template ?? []).map((arg) => fillPlaceholders(String(arg), { sessionId: conversation.sessionId })));
   }
   const reasoningLevel = appliedReasoningLevel(reasoning);
-  if (reasoningLevel) {
+  const suffix = connector.reasoning?.modelSuffix;
+  if (reasoningLevel && typeof suffix === 'string' && suffix.includes('{level}')) {
+    // opencode 2.x takes the level inside the model value
+    // (`--model provider/model#variant`); its 1.x `--variant` flag is gone.
+    // The level goes on the model the argv already carries; with no model
+    // flag there is nothing to attach it to, so nothing is added.
+    const modelFlag = connector.modelSelection?.flag;
+    const index = typeof modelFlag === 'string' && modelFlag ? argv.indexOf(modelFlag) : -1;
+    if (index >= 0 && index + 1 < argv.length) {
+      const marker = suffix.slice(0, suffix.indexOf('{level}'));
+      const value = String(argv[index + 1]);
+      const cut = marker ? value.lastIndexOf(marker) : -1;
+      argv[index + 1] = `${cut >= 0 ? value.slice(0, cut) : value}${suffix.replaceAll('{level}', reasoningLevel)}`;
+    }
+  } else if (reasoningLevel) {
     const flag = connector.reasoning?.flag;
     const index = typeof flag === 'string' && flag ? argv.indexOf(flag) : -1;
     if (index >= 0) {
