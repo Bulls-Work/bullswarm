@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.5 — opencode 2.x reasoning level on the model value
+
 - A connector can pass the reasoning level on the model value: `reasoning.modelSuffix` (e.g. `"#{level}"`) turns `--model cf/deepseek-v4.1-flash` into `--model cf/deepseek-v4.1-flash#max`, replacing an earlier suffix. opencode 2.x (`--model provider/model#variant`) dropped the `--variant` flag, so every opencode pool that sent a level got `opencode run --help` back and stopped. `provider validate` accepts exactly one of `flag`, `args` or `modelSuffix`.
 
 ## 0.43.4 — Gemini web usage limit names its reset
