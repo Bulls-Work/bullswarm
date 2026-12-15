@@ -35,7 +35,7 @@ bullswarm run --lane analyze --add-dir . --json "List every TODO in src/ with fi
 | `taskFile` | the prompt file the worker was given |
 | `contentUsableDespiteExit` | `true` when `ok` is false, the process exited non-zero, and the content judge still passed (with `--answer-schema`: the answer still passed its schema). Do not discard that `outFile` |
 | `failureKind` | `null` on success; on failure: `quota`, `throttle`, `auth`, `provider`, `process`, `schema`, `stalled`, `not-produced`, `unavailable`, `depth` (the recursion guard refused the run), `capped` (`--no-wait`: the caller had no free slot, so the step did not start) |
-| `retryAfter` | on a usage limit whose reset is known: that reset, as an ISO time. It is known when the provider's line named it, or when the pool's own meter reads 95% or more on a window still running (that window's reset). Absent otherwise. Nothing is stored about the pool: the next pick reads its meters again |
+| `retryAfter` | on a usage limit whose reset is known: that reset, as an ISO time. It is known when the provider's line named it, or when the pool's own meter reads 95% or more on a window still running (that window's reset; a connector may set a lower level with `quotaMeterSpentPct`). Absent otherwise. Nothing is stored about the pool: the next pick reads its meters again |
 | `cancelled` | `true` when a workflow cancellation stopped the worker |
 | `dryRun` | `true` on `--dry-run`. Nothing was spawned, logged, or registered in the assignment ledger |
 | `forecast` | the numbers routing compared: `inflight`, `projectedFiveHourPct`, `forecastFiveHourPct`, `expectedMinutes`, `ratePerMinute`, `estimateSource` |

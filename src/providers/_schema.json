@@ -44,6 +44,8 @@
     "strings in output that mean this credential's usage window is spent RIGHT NOW (session/weekly/monthly limit hit)"
   ],
   "$comment-quotaSignatures": "Optional. Spent-window wording. Merged on top of DEFAULT_WINDOW_SIGNATURES (src/lib/quota.js), matched case-insensitively, and only honored when the matched line is quota-shaped (<=300 chars and the phrase starts in the first 40 chars or the line is error-shaped) so agent prose and tool output that merely discuss limits are never killed. A hit is a limit notice (checked before authSignatures) and kills the attempt. A run started by this version and a single bullswarm run read it as a usage limit (quota) that goes back to the caller, with its reset when that is known (decideUsageLimit, doctrine Q6): the reset the notice names, or the reset of a window the pool's own meter reads at >= 95%. A run started by an earlier version reads it as quota only when its reset is known, else as a transient throttle it retries. No pool is ever paused for it. A phrase core knows as throttle wording stays a throttle even when listed here.",
+  "quotaMeterSpentPct": 95,
+  "$comment-quotaMeterSpentPct": "Optional, 50-100, default 95. After a limit notice (quotaSignatures or the defaults), the pool's own meter names the reset when a window reads at or above this percent (decideUsageLimit, Q6). Set it lower for a provider that refuses before its meter reaches 95%: Gemini web stops a 5-hour window at about 90% (NATIVE_QUOTA_INSUFFICIENT). It only matters once the provider has refused a turn; it never closes a pool by itself.",
   "modelPlanSignatures": [
     "strings in the provider's error output that mean this subscription's plan does not include the requested model"
   ],
