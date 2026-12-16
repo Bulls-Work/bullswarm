@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- A run whose goal cwd was removed is no longer stranded. `workflow
+  continue`, `step rerun` and `step accept` refuse before they write anything
+  (`goal cwd is not an existing directory: …; nothing was continued`), as
+  `workflow add` does. Before, they applied the change, set the run running
+  and could not relaunch its kernel, so the run was left interrupted.
+  `workflow cancel` finalizes any run whose kernel stopped, a v3 run
+  included, as its help says: before, it pointed an interrupted v3 run at
+  `resume`, which refuses a run whose goal cwd is gone, so nothing could
+  finish it. A kernel that is alive but silent still holds its lease and is
+  left to stop itself.
+- A relaunched kernel that fails is reported. A spawn failure (`spawn …
+  ENOENT`) was read before Node delivered it, so `continue`, `add`, `step
+  rerun`, `step accept` and `resume` printed `kernel relaunched` and exited
+  0; a child that exits before it takes over the run (another kernel holds
+  the lease) is now an error with its own stderr line, not `resumed
+  independently`. A continue whose kernel does not relaunch exits 1 (it
+  exited 0).
+
 ## 0.43.5 — opencode 2.x reasoning level on the model value
 
 - A connector can pass the reasoning level on the model value: `reasoning.modelSuffix` (e.g. `"#{level}"`) turns `--model cf/deepseek-v4.1-flash` into `--model cf/deepseek-v4.1-flash#max`, replacing an earlier suffix. opencode 2.x (`--model provider/model#variant`) dropped the `--variant` flag, so every opencode pool that sent a level got `opencode run --help` back and stopped. `provider validate` accepts exactly one of `flag`, `args` or `modelSuffix`.
