@@ -30,7 +30,7 @@ import { probeFreeModel, shouldProbeFreeModel } from '../lib/probe.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { REFUSAL_TEXT, declaredDeliverable, declaredEvidence, deliverableTypeOf, failureClassOf, roleOf } from './step-vocabulary.js';
 import { poolPassesRoute, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
-import { holdPins } from '../lib/pool-limits.js';
+import { holdPins, poolIsPinned } from '../lib/pool-limits.js';
 import { coolPart, drainingPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 import { isV3Step } from './program-v3.js';
 import {
@@ -66,6 +66,21 @@ export {
   requeueRestartedStep,
 } from './dispatch-restart.js';
 export { handoffBlock, deliverableVerdict, statDeliverablePaths };
+
+/**
+ * Why a step stops when every pool it could still use is closed (pool cap 0).
+ * When the caller pinned every one of them (`pins` from holdPins: the run's
+ * pin, a route's `pools.use` or `providers.use`) the why says so, since the
+ * pin is theirs to drop (bug fix 1219: 252 steps pinned to a closed pool in a
+ * week, and the callers kept pinning it). Both keep `closed (pool cap 0)`.
+ */
+export function closedPoolsWhy(closedPools, pins) {
+  const names = closedPools.map((pool) => pool.name).join(', ');
+  if (closedPools.length && closedPools.every((pool) => poolIsPinned(pool, pins))) {
+    return `no pool can take this step: it is pinned to ${names}, closed (pool cap 0); drop the pin or ask the pool's owner to reopen it (bullswarm caps show)`;
+  }
+  return `no pool can take this step: ${names} closed (pool cap 0) (bullswarm caps show)`;
+}
 
 export const GATE_RETRY_PIN_SOURCE = 'the same pool (gate retry)';
 // Gate failures whose one retry a report's `outside:` blocker cancels. A
@@ -763,10 +778,12 @@ async function dispatchUncapped({
         // Name every closed pool the step could still have used: a gate
         // retry's pick holds only the pinned pool, so the untried closed
         // pools are added after it, each once (cf review thkeks check 6).
-        const closedNames = [...new Set([...closed, ...remaining]
-          .filter((candidate) => capsNow.pools[candidate.name] === 0)
-          .map((candidate) => candidate.name))];
-        const why = `no pool can take this step: ${closedNames.join(', ')} closed (pool cap 0) (bullswarm caps show)`;
+        const closedByName = new Map();
+        for (const candidate of [...closed, ...remaining]) {
+          if (capsNow.pools[candidate.name] === 0 && !closedByName.has(candidate.name)) closedByName.set(candidate.name, candidate);
+        }
+        // A gate retry's same-pool pick is not a pin (holdPinsHere leaves it out).
+        const why = closedPoolsWhy([...closedByName.values()], holdPinsHere);
         // The closed pools are why this step stops, so they own the verdict's
         // why and kind even after an earlier attempt failed: that attempt's
         // other facts stay for the readers of the result's verdict.

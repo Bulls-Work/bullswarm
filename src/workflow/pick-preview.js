@@ -19,7 +19,7 @@ import { resolveDecisionLog } from '../lib/state.js';
 import { expectedMinutesFromSpendModel } from '../lib/assignments.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
-import { tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
+import { closedPoolsWhy, tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
 import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { lanesOf, offLaneText } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
@@ -98,10 +98,12 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   // Dispatch keeps the draining pools out before this check, so a step whose
   // only open pools are draining stops on the closed ones there too.
   const undrained = prepared.filter((pool) => !draining.has(pool.name));
-  const closed = undrained.filter((pool) => capsNow.pools[pool.name] === 0).map((pool) => pool.name);
+  const closedPools = undrained.filter((pool) => capsNow.pools[pool.name] === 0);
+  const closed = closedPools.map((pool) => pool.name);
   const routingPools = undrained.filter((pool) => capsNow.pools[pool.name] !== 0);
   if (closed.length && !routingPools.length) {
-    const why = `no pool can take this step: ${closed.join(', ')} closed (pool cap 0) (bullswarm caps show)`;
+    // As dispatch: a pin the caller made on every closed pool is named.
+    const why = closedPoolsWhy(closedPools, holdPins({ routeFilter }));
     return { ok: false, dryRun: true, why, failureKind: 'unavailable', routeWhy: null, routeCandidates: [], candidates: [] };
   }
   attachForecast(routingPools, bullswarmDir, { now, decisionLog });

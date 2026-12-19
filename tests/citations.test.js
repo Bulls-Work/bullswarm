@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkCitations, citationFailureWhy, findCitations } from '../src/workflow/citations.js';
@@ -148,4 +149,112 @@ test('review #153: a ./ cite to a file read in another repo resolves', () => {
   assert.deepEqual([dot.resolved, dot.bad], [2, []]);
   // a real bad ./ cite is still bad.
   assert.deepEqual(checkCitations({ value: './src/lib/watch.js:900', dirs: [cwd], calls: read, baseDir: cwd }).bad, [{ cite: './src/lib/watch.js:900', why: 'line 900 past the end (604 lines)' }]);
+});
+
+// Bug fix 1219: 76 of 137 rejected cites in a week named a real tracked file
+// by a shortened path, in a file the worker never opened.
+function gitTree(files, untracked = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'bs-cite-git-'));
+  for (const [path, n] of Object.entries({ ...files, ...untracked })) {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), lines(n));
+  }
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'ignore' });
+  git('init', '-q');
+  git('add', '--', ...Object.keys(files));
+  return root;
+}
+const someRead = (root) => [readCall(join(root, 'README.md'))];
+
+test('1219: a shortened path to exactly one tracked file resolves, with no read of that file', () => {
+  const repo = gitTree({ 'README.md': 3, 'src/apps/web/server/routes/documents.ts': 40 });
+  const record = checkCitations({ value: 'see routes/documents.ts:12-40', dirs: [repo], calls: someRead(repo), baseDir: repo });
+  assert.deepEqual(record, { checked: true, total: 1, resolved: 1, bad: [] });
+  // a dir inside the work tree lists its own tracked files.
+  const sub = checkCitations({ value: 'server/routes/documents.ts:1', dirs: [join(repo, 'src', 'apps')], calls: someRead(repo) });
+  assert.deepEqual([sub.resolved, sub.bad], [1, []]);
+  // the same file reached through two dirs counts once.
+  const twice = checkCitations({ value: 'routes/documents.ts:2', dirs: [repo, join(repo, 'src')], calls: someRead(repo) });
+  assert.deepEqual([twice.resolved, twice.bad], [1, []]);
+});
+
+test('1219: a shortened path to one tracked file with a line past the end is bad with the line why', () => {
+  const repo = gitTree({ 'README.md': 3, 'src/apps/web/routes/documents.ts': 40 });
+  const record = checkCitations({ value: 'routes/documents.ts:41', dirs: [repo], calls: someRead(repo) });
+  assert.deepEqual(record.bad, [{ cite: 'routes/documents.ts:41', why: 'line 41 past the end (40 lines)' }]);
+});
+
+test('1219: two tracked files ending with the cited path are ambiguous, never picked', () => {
+  const repo = gitTree({ 'README.md': 3, 'apps/web/routes/a.ts': 20, 'apps/api/routes/a.ts': 20 });
+  const record = checkCitations({ value: 'routes/a.ts:3', dirs: [repo], calls: someRead(repo) });
+  assert.equal(record.resolved, 0);
+  assert.deepEqual(record.bad, [{ cite: 'routes/a.ts:3', why: 'ambiguous: 2 tracked files end with routes/a.ts' }]);
+});
+
+test('1219: a dir with no git, a non-segment suffix, and an untracked file stay "no such file"', () => {
+  // no git: the same tree, never committed.
+  const plain = mkdtempSync(join(tmpdir(), 'bs-cite-plain-'));
+  mkdirSync(join(plain, 'src', 'routes'), { recursive: true });
+  writeFileSync(join(plain, 'src', 'routes', 'a.ts'), lines(5));
+  writeFileSync(join(plain, 'README.md'), lines(3));
+  assert.deepEqual(checkCitations({ value: 'routes/a.ts:1', dirs: [plain], calls: someRead(plain) }).bad, [{ cite: 'routes/a.ts:1', why: 'no such file' }]);
+  // `xroutes/a.ts` does not end with the segment `routes/a.ts`.
+  const repo = gitTree({ 'README.md': 3, 'src/xroutes/a.ts': 5 }, { 'src/other/routes/a.ts': 5 });
+  const record = checkCitations({ value: 'routes/a.ts:1', dirs: [repo], calls: someRead(repo) });
+  // ...and the untracked `src/other/routes/a.ts` does not count.
+  assert.deepEqual(record.bad, [{ cite: 'routes/a.ts:1', why: 'no such file' }]);
+  // a bare name and a ../ path are not looked up.
+  const named = gitTree({ 'README.md': 3, 'src/deep/a.ts': 5 });
+  assert.deepEqual(checkCitations({ value: '../deep/a.ts:1', dirs: [named], calls: someRead(named) }).bad, [{ cite: '../deep/a.ts:1', why: 'no such file' }]);
+  assert.equal(checkCitations({ value: 'a.ts:1', dirs: [named], calls: someRead(named) }).total, 0);
+});
+
+test('1219: with no reads, a shortened cite resolves as a direct match does; an ambiguous one stays checked: false', () => {
+  // A2: the one tracked file is used exactly like a direct match, which needs no read.
+  const repo = gitTree({ 'src/apps/web/routes/a.ts': 10 });
+  assert.deepEqual(checkCitations({ value: 'routes/a.ts:3', dirs: [repo], calls: [] }), { checked: true, total: 1, resolved: 1, bad: [] });
+  assert.deepEqual(checkCitations({ value: 'src/apps/web/routes/a.ts:3', dirs: [repo], calls: [] }), { checked: true, total: 1, resolved: 1, bad: [] });
+  // A5: a cite that does not resolve, with no reads, is `checked: false` as before.
+  const two = gitTree({ 'web/routes/a.ts': 10, 'api/routes/a.ts': 10 });
+  assert.deepEqual(checkCitations({ value: 'routes/a.ts:3', dirs: [two], calls: [] }), { checked: false, total: 1, resolved: 0, bad: [], why: 'no reads recorded' });
+});
+
+test('1219: a file the old rules found with the line past its end keeps that error (no tracked lookup)', () => {
+  // routes/a.ts is a direct match (10 lines); src/routes/a.ts (60 lines) also
+  // ends with the path, but a file exists where the cite points, so it is not
+  // looked up (lead review 19 Dec: a deeper file must not rescue a wrong line).
+  const repo = gitTree({ 'README.md': 3, 'routes/a.ts': 10, 'src/routes/a.ts': 60 });
+  assert.deepEqual(checkCitations({ value: 'routes/a.ts:50', dirs: [repo], calls: someRead(repo) }).bad, [{ cite: 'routes/a.ts:50', why: 'line 50 past the end (10 lines)' }]);
+  // A read file too short keeps its own line error too.
+  const two = gitTree({ 'README.md': 3, 'web/routes/a.ts': 5, 'api/routes/a.ts': 60 });
+  const record = checkCitations({ value: 'routes/a.ts:50', dirs: [two], calls: [readCall(join(two, 'web/routes/a.ts'))] });
+  assert.deepEqual(record.bad, [{ cite: 'routes/a.ts:50', why: 'line 50 past the end (5 lines)' }]);
+  // A cite the old rules resolve is never looked up.
+  assert.deepEqual(checkCitations({ value: 'routes/a.ts:4', dirs: [two], calls: [readCall(join(two, 'web/routes/a.ts'))] }).bad, []);
+});
+
+test('1219: one repo reached by two names (a symlink, /var and /private/var) counts its file once', () => {
+  const repo = gitTree({ 'README.md': 3, 'src/routes/a.ts': 5 });
+  const link = join(mkdtempSync(join(tmpdir(), 'bs-cite-link-')), 'repo');
+  symlinkSync(repo, link);
+  for (const dirs of [[repo, link], [repo, realpathSync(repo)]]) {
+    assert.deepEqual(checkCitations({ value: 'routes/a.ts:1', dirs, calls: someRead(repo) }), { checked: true, total: 1, resolved: 1, bad: [] });
+  }
+});
+
+test('1219 (lead review): a file that exists where the cite points keeps its line error; a deeper file with the same tail never rescues it', () => {
+  const repo = gitTree({ 'README.md': 3, 'src/a.js': 10, 'pkg/src/a.js': 100 });
+  const record = checkCitations({ value: 'src/a.js:50', dirs: [repo], calls: someRead(repo) });
+  assert.equal(record.resolved, 0);
+  assert.deepEqual(record.bad, [{ cite: 'src/a.js:50', why: 'line 50 past the end (10 lines)' }]);
+  // the deeper file is still found when nothing sits at the cited path itself.
+  assert.deepEqual(checkCitations({ value: 'pkg/src/a.js:50', dirs: [repo], calls: someRead(repo) }).bad, []);
+});
+
+test('1219 (review 7ini5a): a tracked file deleted from the work tree is no candidate, so it neither resolves a cite nor makes one ambiguous', () => {
+  const repo = gitTree({ 'README.md': 3, 'a/routes/x.ts': 10, 'b/routes/x.ts': 10 });
+  rmSync(join(repo, 'b', 'routes', 'x.ts'));
+  assert.deepEqual(checkCitations({ value: 'routes/x.ts:3', dirs: [repo], calls: someRead(repo) }).bad, []);
+  rmSync(join(repo, 'a', 'routes', 'x.ts'));
+  assert.deepEqual(checkCitations({ value: 'routes/x.ts:3', dirs: [repo], calls: someRead(repo) }).bad, [{ cite: 'routes/x.ts:3', why: 'no such file' }]);
 });

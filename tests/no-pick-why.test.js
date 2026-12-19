@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
 import { previewStepPick } from '../src/workflow/pick-preview.js';
+import { resolveRouteFilter } from '../src/workflow/step-route.js';
 
 const connector = (name, extra = {}) => ({
   name, lanes: ['analyze', 'build', 'chore'], enabled: true, spawn: { cmd: ['fake'] },
@@ -196,4 +197,94 @@ test('no pick: a model no enabled pool can run is named the same way in dispatch
   assert.match(preview.why, /^no pool can run model-z: /);
   assert.equal(result.verdict.why, preview.why, 'dispatch says what dry-run says');
   assert.equal(result.failureKind, preview.failureKind);
+}));
+
+// Bug fix 1219: 252 steps pinned to cf:deepseek read "cf:deepseek closed
+// (pool cap 0)" and their callers kept pinning it. A pin the caller made on
+// every closed pool is named; routing's own reach is worded as before.
+const PINNED_CLOSED = (pools) => `no pool can take this step: it is pinned to ${pools}, closed (pool cap 0); drop the pin or ask the pool's owner to reopen it (bullswarm caps show)`;
+const GOOD = { ok: true, why: 'done', meta: { exitCode: 0, wallSec: 1, usage: { totalTokens: 10 } } };
+
+async function dispatchStep(home, { action = step, pools, strictPool = null, watchOnce = async () => { throw new Error('no attempt expected'); }, maxMechanicalRetries = 1 }) {
+  const work = join(home, 'work');
+  mkdirSync(work, { recursive: true });
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  return dispatchV2Action({
+    action, taskText: 'do the step', targetDir: work,
+    paths: (n) => ({ taskFile: join(home, `task-${n}.md`), outFile: join(home, `out-${n}.md`) }),
+    pools, bullswarmDir: home, maxMechanicalRetries, ...(strictPool ? { strictPool } : {}),
+    // As the workflow driver resolves it for the step (step-route.js).
+    routeFilter: resolveRouteFilter({ attempts: [], intent: { cwd: work } }, action, pools),
+    dependencies: {
+      watchOnce,
+      loadState: () => structuredClone(core),
+      saveState: (_dir, next) => Object.assign(core, structuredClone(next)),
+      now: (() => { let value = Date.parse('2026-11-28T22:04:21Z'); return () => (value += 1000); })(),
+      uuid: () => 'session-fixed',
+      sleep: async () => {},
+      capsPollMs: 1,
+    },
+  });
+}
+const preview = (home, action, pools) => previewStepPick({ action, pools, bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home });
+
+test('1219: a step whose route pins a closed pool says it is pinned, in dispatch and dry-run alike', () => withHome(async (home) => {
+  writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 0 } }));
+  const pinned = { ...step, route: { pools: { use: ['pool-a'] } } };
+  const pools = [connector('pool-a'), connector('pool-b')];
+  const result = await dispatchStep(home, { action: pinned, pools });
+  assert.equal(result.ok, false);
+  assert.equal(result.failureKind, 'unavailable');
+  assert.equal(result.why, PINNED_CLOSED('pool-a'));
+  assert.equal(result.verdict.why, result.why);
+  const dry = await preview(home, pinned, pools);
+  assert.equal(dry.ok, false);
+  assert.equal(dry.failureKind, 'unavailable');
+  assert.equal(dry.why, result.why, 'dry-run says what dispatch says');
+}));
+
+test('1219: a provider pin (providers.use) on a closed pool is a pin too, in dispatch and dry-run', () => withHome(async (home) => {
+  writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'cf:deepseek': 0 } }));
+  const pinned = { ...step, route: { providers: { use: ['cf'] } } };
+  const pools = [connector('cf:deepseek'), connector('pool-b')];
+  const result = await dispatchStep(home, { action: pinned, pools });
+  assert.equal(result.why, PINNED_CLOSED('cf:deepseek'));
+  assert.equal(result.failureKind, 'unavailable');
+  assert.equal((await preview(home, pinned, pools)).why, result.why);
+}));
+
+test('1219: a run pin (--worker-pool) on a closed pool says it is pinned', () => withHome(async (home) => {
+  writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 0 } }));
+  const result = await dispatchStep(home, { pools: [connector('pool-a'), connector('pool-b')], strictPool: 'pool-a' });
+  assert.equal(result.failureKind, 'unavailable');
+  assert.equal(result.why, PINNED_CLOSED('pool-a'));
+}));
+
+test('1219: routing that reaches only closed pools on its own keeps the old why word for word', () => withHome(async (home) => {
+  writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 0, 'pool-b': 0 } }));
+  const pools = [connector('pool-a'), connector('pool-b')];
+  const result = await dispatchStep(home, { pools });
+  assert.equal(result.failureKind, 'unavailable');
+  assert.equal(result.why, 'no pool can take this step: pool-a, pool-b closed (pool cap 0) (bullswarm caps show)');
+  assert.equal((await preview(home, step, pools)).why, result.why);
+  // An avoid list narrows routing's choice; it never pins.
+  const avoiding = { ...step, route: { pools: { avoid: ['pool-c'] } } };
+  const avoided = await dispatchStep(home, { action: avoiding, pools: [...pools, connector('pool-c')] });
+  assert.equal(avoided.why, 'no pool can take this step: pool-a, pool-b closed (pool cap 0) (bullswarm caps show)');
+}));
+
+test('1219: a gate retry\'s same-pool pick is not a pin: every pool closed before it keeps the old why', () => withHome(async (home) => {
+  let calls = 0;
+  const watchOnce = async () => {
+    calls += 1;
+    if (calls > 1) return GOOD;
+    writeFileSync(join(home, 'caps.json'), JSON.stringify({ pools: { 'pool-a': 0 } }));
+    return { ok: false, why: 'failure pattern: ENOENT: no such file or directory', meta: { exitCode: 0, wallSec: 1 } };
+  };
+  // One pool only: the gate retry goes back to pool-a, the one closed pool,
+  // so a gate pick counted as a pin would turn this into the pinned why.
+  const result = await dispatchStep(home, { pools: [connector('pool-a')], watchOnce });
+  assert.equal(calls, 1, 'no second attempt ran');
+  assert.equal(result.failureKind, 'unavailable');
+  assert.equal(result.why, 'no pool can take this step: pool-a closed (pool cap 0) (bullswarm caps show)');
 }));
