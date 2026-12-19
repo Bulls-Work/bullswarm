@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.6 — Shortened citation paths to real files; pinned closed pools say so
+
 - Citation check: a cite that names a real tracked file by a shortened path (`routes/documents.ts` for `src/apps/web/.../routes/documents.ts`) failed `bad citation` unless the worker had read that file in the same attempt. In the week to 2026-12-19, 109 analyze steps failed `bad citation` (74 retried), and 76 of the 137 rejected paths that could be checked named a real tracked file this way. Now a relative cite with a `/` that names no file at all is matched against the tracked files of the step's folders (`git ls-files`): exactly one file ending with that path is that file (its line range is still checked), two or more fail `ambiguous: <K> tracked files end with <path>`, and none stays `no such file`.
 - A step pinned to a pool closed by a cap of 0 read `no pool can take this step: cf:deepseek closed (pool cap 0) (bullswarm caps show)`; 252 such steps in a week did not show their callers that they had pinned it, and they kept pinning it. When every closed pool is one the caller pinned (`--worker-pool`, a route's `pools.use`, or its provider in `providers.use` / `--use-provider`), the why is now `no pool can take this step: it is pinned to <pools>, closed (pool cap 0); drop the pin or ask the pool's owner to reopen it (bullswarm caps show)`, in a run and in `--dry-run` alike. A step that routing alone sent to closed pools, and a gate retry on the same pool, read as before; the failure kind stays `unavailable`.
 
