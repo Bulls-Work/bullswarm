@@ -5,7 +5,8 @@
 // resolves against the cwd and add-dirs first, then against the files the
 // worker read or wrote (its stream's tool calls). Line counts are read when
 // the check runs, right after the worker, so the tree is the one it saw.
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, normalize } from 'node:path';
 import { namedPaths, readPaths } from './outside-writes.js';
 
@@ -103,12 +104,66 @@ function counter() {
   };
 }
 
+// A shortened path to a tracked file (bug fix 1219: 76 of 137 rejected cites
+// in a week named a real file by its tail, `routes/documents.ts` for
+// `src/apps/web/.../routes/documents.ts`, in files the worker never opened).
+const LS_FILES_TIMEOUT_MS = 5000;
+const LS_FILES_MAX_BYTES = 32 * 1024 * 1024;
+
+// The tracked files of each dir inside a git work tree, listed at most once
+// per check (`git ls-files`, relative to the dir). A dir with no git, or any
+// error, lists nothing.
+function trackedLister(dirs, run = execFileSync) {
+  const cache = new Map();
+  // Per dir: tracked paths grouped by their last segment, so a cite only
+  // compares paths with its own file name (final review 7ini5a: a linear scan
+  // per cite took ~3 s for 200 cites over 500k files, inside a sync validator).
+  const list = (dir) => {
+    if (cache.has(dir)) return cache.get(dir);
+    const byName = new Map();
+    try {
+      const out = run('git', ['-C', dir, 'ls-files', '-z'], {
+        encoding: 'utf8', timeout: LS_FILES_TIMEOUT_MS, maxBuffer: LS_FILES_MAX_BYTES, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      for (const rel of String(out).split('\0')) {
+        if (!rel) continue;
+        const name = rel.slice(rel.lastIndexOf('/') + 1);
+        const group = byName.get(name);
+        if (group) group.push(rel); else byName.set(name, [rel]);
+      }
+    } catch { byName.clear(); }
+    cache.set(dir, byName);
+    return byName;
+  };
+  // A dir reached by two names (a symlink, macOS /var and /private/var) is
+  // one dir: each is keyed by its real path.
+  const real = (dir) => { try { return realpathSync(dir); } catch { return dir; } };
+  const roots = [...new Set(dirs.filter(Boolean).map(real))];
+  // The tracked files, on disk, whose path ends with `/<path>` (a whole
+  // segment), each absolute file once however many dirs reach it.
+  return (path) => {
+    const found = new Set();
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    for (const dir of roots) {
+      for (const rel of list(dir).get(name) ?? []) if (rel.endsWith(`/${path}`)) found.add(join(dir, rel));
+    }
+    // A tracked file deleted from the work tree is not a file to cite: only
+    // files on disk count, so it neither resolves a cite nor makes one ambiguous.
+    return [...found].filter((file) => statOf(file)?.isFile());
+  };
+}
+
+const shortenedCandidate = (path) => !isAbsolute(path) && path.includes('/') && !path.startsWith('../');
+
 const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(process.env.HOME, path.slice(2)) : path);
 
 /**
  * Check the citations in `value`. `dirs` are the step's cwd and add-dirs,
  * `calls` the worker's tool calls this attempt (outside-writes.js `toolCalls`);
- * the files they read or wrote are matched by suffix or bare name. Returns the attempt's `citations`
+ * the files they read or wrote are matched by suffix or bare name. A
+ * relative cite with a `/` that still names no file is matched against the
+ * tracked files of each dir (`git ls-files`): one file ending with
+ * `/<path>` is that file, two or more are bad (`ambiguous`). Returns the attempt's `citations`
  * record: `{ checked, total, resolved, bad: [{cite, why}] (at most 10), why? }`.
  * `checked: false` (why `no reads recorded`) when a cite did not resolve
  * through the dirs and there were no reads to check it against.
@@ -125,6 +180,7 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
   // Folders the worker searched (Grep/Glob `path`, `cd` targets) are roots.
   const roots = files.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
   const linesOf = counter();
+  const trackedEndingWith = trackedLister(dirs ?? []);
   let resolved = 0;
   let unresolvedByDirs = 0;
   let dropped = 0;
@@ -139,7 +195,26 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
     ]));
     const fits = (candidate) => { const known = linesOf(candidate); return known && item.end <= known.lines && item.start >= 1; };
     if (direct.some(fits) || fromReads.some(fits)) { resolved += 1; continue; }
-    const existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
+    let existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
+    // Not resolved by the rules above (no file, or a line past its end): a
+    // shortened path to exactly one tracked file is that file; two or more
+    // are ambiguous, never guessed. None leaves the why as it was.
+    // Only when no file is found at all: a file that exists where the cite
+    // points, with a line past its end, stays that file's error (a deeper
+    // file with the same tail must not rescue it).
+    let candidates = [];
+    for (const path of existing ? [] : paths.filter(shortenedCandidate)) {
+      candidates = trackedEndingWith(path);
+      if (candidates.length) break;
+    }
+    if (candidates.length === 1) {
+      if (fits(candidates[0])) { resolved += 1; continue; }
+      existing = linesOf(candidates[0]);
+    } else if (candidates.length > 1) {
+      unresolvedByDirs += 1;
+      bad.push({ cite: item.cite, why: `ambiguous: ${candidates.length} tracked files end with ${item.path}` });
+      continue;
+    }
     // A bare dotted name that is no file anywhere (`redis.svc:6379`,
     // `api.myhost:8080`) is a host:port, not a cite.
     if (!existing && !item.path.includes('/')) { dropped += 1; continue; }
