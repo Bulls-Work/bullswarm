@@ -1,4 +1,4 @@
-// A command check that can never run (0.43.8): read the leading commands of
+// A command check that can never run (0.43.9): read the leading commands of
 // each `evidence` command, before the step's worker starts, and refuse the step
 // when one of them certainly cannot start: its program is not on the PATH, or
 // `python -m <tool>` names a known tool (PYTHON_TOOLS) that python cannot find.

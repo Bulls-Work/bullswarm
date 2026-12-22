@@ -295,6 +295,19 @@ test('run --dry-run --json previews the real command with the resolved reasoning
   } finally { f.cleanup(); }
 });
 
+test('run --dry-run names a check that can never run and still exits 0', () => {
+  const f = reasoningSandbox();
+  try {
+    const args = ['run', '--lane', 'build', '--check', 'acme-no-such-tool --all', '--dry-run'];
+    const json = run(f.home, [...args, '--json', 'PREVIEW_TASK']);
+    assert.equal(json.status, 0, json.stderr);
+    assert.match(verdict(json).checkAdvice.join('\n'), /"acme-no-such-tool" is not on the PATH/);
+    assert.match(run(f.home, [...args, 'PREVIEW_TASK']).stdout, /advisory: check cannot run: "acme-no-such-tool"/);
+    const fine = verdict(run(f.home, ['run', '--lane', 'build', '--check', 'echo ok', '--dry-run', '--json', 'PREVIEW_TASK']));
+    assert.equal(fine.checkAdvice, undefined);
+  } finally { f.cleanup(); }
+});
+
 test('run reports the resolved reasoning level in its verdict and its decision log', () => {
   const f = reasoningSandbox();
   try {

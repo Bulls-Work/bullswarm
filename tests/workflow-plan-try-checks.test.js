@@ -66,6 +66,22 @@ const checkedProgram = () => ({
 
 const NOT_RUN = '  checks   not run · add --try-checks to run each command check once now against the current tree (it may take time and must not change files)';
 
+test('validate names a check that can never run, as an advisory', (t) => {
+  const { validate } = fixture(t);
+  const program = { schemaVersion: V3, steps: [
+    { id: 'build', prompt: 'Build acme.', evidence: [{ type: 'command', cmd: 'acme-no-such-tool --all' }] },
+    { id: 'lint', dependsOn: ['build'], prompt: 'Lint acme.', evidence: [{ type: 'command', cmd: 'echo clean' }] },
+  ] };
+  const json = validate(program, '--json');
+  assert.equal(json.status, 0, json.stderr);
+  const found = JSON.parse(json.stdout).advisories.filter((item) => item.code === 'check-cannot-run');
+  assert.deepEqual(found.map((item) => item.actionId), ['build']);
+  assert.match(found[0].message, /"acme-no-such-tool" is not on the PATH/);
+  const text = validate(program);
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stderr, /advisory: check-cannot-run build — .*"acme-no-such-tool" is not on the PATH/);
+});
+
 test('without --try-checks validate runs no check and prints the not-run line', (t) => {
   const { workspace, validate } = fixture(t);
   const out = validate(checkedProgram());

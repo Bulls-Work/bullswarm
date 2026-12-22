@@ -25,6 +25,7 @@ import {
 import { acceptV2Step, rerunV2Step } from '../src/workflow/cli-step-verbs.js';
 import { acquireKernelLease } from '../src/workflow/v2-process.js';
 import { continueV2Run, waitV3Nodes } from '../src/workflow/cli-steps.js';
+import { launchDetachedResume } from '../src/workflow/cli-launch.js';
 import { deserializeV2DurableState, serializeV2DurableState } from '../src/workflow/v2-state.js';
 import { v2V3Fixtures } from './fixtures/program-v3-fixtures.mjs';
 
@@ -475,6 +476,130 @@ test('a parked run can be cancelled (finalized at once) or paused (it parks agai
   assert.equal(state.lifecycle.status, 'cancelled');
   assert.equal(state.lifecycle.waitingFor, undefined);
   assert.equal(state.actions.find((action) => action.id === 'publish').status, 'cancelled');
+});
+
+test('workflow continue refuses a run whose goal cwd is gone, before it passes anything', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, gateProgram(), fakeDispatch());
+  rmSync(f.workspace, { recursive: true, force: true });
+  const relaunched = [];
+  const result = await continueV2Run({
+    bullswarmDir: f.bullswarmDir, token: run.shortId, nodeId: 'approve', waitMs: 0,
+    relaunch: async (runId) => { relaunched.push(runId); return { action: 'goal-resumed', runId }; },
+  });
+  assert.equal(result.code, 1);
+  assert.equal(result.status, 'refused');
+  assert.match(result.why, /goal cwd is not an existing directory: .*; nothing was continued/);
+  assert.deepEqual(relaunched, []);
+  assert.equal(readContinueIntents(run.runDir).length, 0, 'the refusal writes no intent');
+  const state = JSON.parse(readFileSync(join(run.runDir, 'state.json'), 'utf8'));
+  assert.equal(state.lifecycle.status, 'waiting');
+  assert.equal(state.controlNodes.find((record) => record.id === 'approve').status, 'waiting');
+});
+
+test('a continue whose kernel does not relaunch exits 1 and says so', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, gateProgram(), fakeDispatch());
+  const result = await continueV2Run({
+    bullswarmDir: f.bullswarmDir, token: run.shortId, nodeId: 'approve', waitMs: 0,
+    relaunch: async () => { throw new Error('spawn acme ENOENT'); },
+  });
+  assert.equal(result.code, 1);
+  assert.equal(result.status, 'applied');
+  assert.match(result.why, /continue applied but the kernel did not relaunch: spawn acme ENOENT/);
+});
+
+test('cancel finalizes a v3 run whose kernel died, even with its goal cwd gone', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, gateProgram(), fakeDispatch());
+  // The gate passed offline, then the kernel relaunch failed: running, no kernel.
+  await continueV2Run({ bullswarmDir: f.bullswarmDir, token: run.shortId, nodeId: 'approve', waitMs: 0, relaunch: async () => { throw new Error('spawn acme ENOENT'); } });
+  const statePath = join(run.runDir, 'state.json');
+  const gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' });
+  const dead = JSON.parse(readFileSync(statePath, 'utf8'));
+  assert.equal(dead.lifecycle.status, 'running');
+  dead.runner = { ...(dead.runner ?? {}), pid: Number(gone.stdout), lastHeartbeatAt: new Date().toISOString() };
+  writeFileSync(statePath, `${JSON.stringify(dead, null, 2)}\n`);
+  rmSync(f.workspace, { recursive: true, force: true });
+  const env = { ...process.env, BULLSWARM_HOME: f.bullswarmDir };
+  delete env.BULLSWARM_DEPTH;
+  const out = spawnSync(process.execPath, [cli, 'workflow', 'cancel', run.shortId, '--json'], { encoding: 'utf8', env });
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  const payload = JSON.parse(out.stdout);
+  assert.deepEqual([payload.finalized, payload.status], [true, 'cancelled']);
+  assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).lifecycle.status, 'cancelled');
+  assert.equal(JSON.parse(readFileSync(join(run.runDir, 'result.json'), 'utf8')).status, 'cancelled');
+});
+
+test('cancel leaves a live v3 kernel to stop itself, even one silent past its heartbeat', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, gateProgram(), fakeDispatch());
+  await continueV2Run({ bullswarmDir: f.bullswarmDir, token: run.shortId, nodeId: 'approve', waitMs: 0, relaunch: async () => null });
+  const statePath = join(run.runDir, 'state.json');
+  const live = JSON.parse(readFileSync(statePath, 'utf8'));
+  // This test process stands in for the live kernel and holds its lease. Its
+  // heartbeat is stale, so the liveness check alone would call it stopped.
+  live.runner = { ...(live.runner ?? {}), pid: process.pid, lastHeartbeatAt: new Date(Date.now() - 10 * 60_000).toISOString() };
+  writeFileSync(statePath, `${JSON.stringify(live, null, 2)}\n`);
+  const lease = acquireKernelLease(run.runDir);
+  t.after(() => lease.release());
+  const env = { ...process.env, BULLSWARM_HOME: f.bullswarmDir };
+  delete env.BULLSWARM_DEPTH;
+  const out = spawnSync(process.execPath, [cli, 'workflow', 'cancel', run.shortId, '--json'], { encoding: 'utf8', env });
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+  assert.equal(JSON.parse(out.stdout).finalized, false);
+  assert.equal(JSON.parse(readFileSync(statePath, 'utf8')).lifecycle.status, 'running', 'the live kernel records the cancellation itself');
+});
+
+test('a relaunch whose kernel cannot spawn is reported, never returned as a launch', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, gateProgram(), fakeDispatch());
+  const home = process.env.BULLSWARM_HOME;
+  process.env.BULLSWARM_HOME = f.bullswarmDir;
+  t.after(() => { if (home === undefined) delete process.env.BULLSWARM_HOME; else process.env.BULLSWARM_HOME = home; });
+  const doc = JSON.parse(readFileSync(join(run.runDir, 'goal.json'), 'utf8'));
+  doc.intent.cwd = join(f.root, 'gone');
+  await assert.rejects(launchDetachedResume(doc, run.runId, {}), /could not launch the detached kernel for wf-\S+: spawn \S+ ENOENT/);
+});
+
+test('resume reports a relaunched kernel that exits before it takes over the run', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, gateProgram(), fakeDispatch());
+  await continueV2Run({ bullswarmDir: f.bullswarmDir, token: run.shortId, nodeId: 'approve', waitMs: 0, relaunch: async () => null });
+  const statePath = join(run.runDir, 'state.json');
+  const live = JSON.parse(readFileSync(statePath, 'utf8'));
+  // This test process stands in for a live kernel and holds the lease, so the
+  // kernel resume relaunches stops at once.
+  live.runner = { ...(live.runner ?? {}), pid: process.pid, lastHeartbeatAt: new Date().toISOString() };
+  writeFileSync(statePath, `${JSON.stringify(live, null, 2)}\n`);
+  const lease = acquireKernelLease(run.runDir);
+  t.after(() => lease.release());
+  const env = { ...process.env, BULLSWARM_HOME: f.bullswarmDir };
+  delete env.BULLSWARM_DEPTH;
+  const out = spawnSync(process.execPath, [cli, 'workflow', 'resume', run.shortId], { encoding: 'utf8', env, timeout: 60_000 });
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stderr, /the kernel relaunched for wf-\S+ exited before it took over the run: .*active kernel/);
+  assert.doesNotMatch(out.stdout, /resumed independently/);
+});
+
+test('step rerun and step accept refuse a run whose goal cwd is gone, before they write anything', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, gateProgram(), fakeDispatch((id) => (id === 'draft' ? { fail: 'provider' } : {})));
+  assert.equal(status(run, 'draft'), 'failed');
+  const statePath = join(run.runDir, 'state.json');
+  const before = JSON.parse(readFileSync(statePath, 'utf8'));
+  rmSync(f.workspace, { recursive: true, force: true });
+  const relaunched = [];
+  const relaunch = async (runId) => { relaunched.push(runId); return null; };
+  const rerun = await rerunV2Step({ bullswarmDir: f.bullswarmDir, token: run.shortId, stepId: 'draft', waitMs: 0, relaunch });
+  assert.equal(rerun.code, 1, JSON.stringify(rerun));
+  assert.match(rerun.why, /goal cwd is not an existing directory: .*; nothing was rerun/);
+  const accepted = await acceptV2Step({ bullswarmDir: f.bullswarmDir, token: run.shortId, stepId: 'draft', reason: 'acme accepts the draft', waitMs: 0, relaunch });
+  assert.equal(accepted.code, 1, JSON.stringify(accepted));
+  assert.match(accepted.why, /goal cwd is not an existing directory: .*; nothing was accepted/);
+  assert.deepEqual(relaunched, []);
+  const after = JSON.parse(readFileSync(statePath, 'utf8'));
+  assert.deepEqual([after.program.revision, after.lifecycle.status], [before.program.revision, before.lifecycle.status]);
 });
 
 // --- the caller's surfaces ------------------------------------------------------
