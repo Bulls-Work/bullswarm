@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checksCannotRun, lookAtCheck } from '../src/workflow/check-can-run.js';
@@ -23,7 +23,10 @@ test('a program missing from the PATH is refused with the plain line', (t) => {
     refused('pnpm --filter x test', cwd, { env: { PATH: '/nonexistent-bin' } }),
     'check cannot run: "pnpm" is not on the PATH (pnpm --filter x test); fix the check or install it, then run the step again',
   );
-  assert.match(refused('npm test && acme-no-such-tool --x', cwd), /"acme-no-such-tool" is not on the PATH/);
+  assert.match(refused('cd . && acme-no-such-tool --x', cwd), /"acme-no-such-tool" is not on the PATH/);
+  assert.ok(refused(`acme-no-such-tool ${'x'.repeat(5000)}`, cwd).length < 400, 'a long check is cut short');
+  // An earlier command may install it.
+  for (const cmd of ['git --version && acme-no-such-tool', 'npm i -g acme && acme-no-such-tool', './setup.sh && acme-no-such-tool', 'echo x > /tmp/x && acme-no-such-tool']) assert.equal(refused(cmd, cwd), null, cmd);
   assert.match(refused('echo hi\nacme-no-such-tool', cwd), /"acme-no-such-tool" is not on the PATH/);
 });
 
@@ -120,6 +123,23 @@ test('a check the shell passes is never refused', (t) => {
     assert.equal(refused(cmd, cwd), null, cmd);
   }
   assert.equal(refused('acme-no-such-tool &>/dev/null', cwd), null, 'a background job in dash');
+});
+
+test('a PATH entry inside the step folder counts through a symlink, before it exists', (t) => {
+  const real = tempDir(t);
+  mkdirSync(join(real, 'step'));
+  const link = join(tempDir(t), 'link');
+  symlinkSync(real, link);
+  const PATH = `${join(link, 'step/node_modules/.bin')}:${process.env.PATH}`;
+  assert.equal(refused('acme-no-such-tool ok', join(real, 'step'), { env: { PATH } }), null);
+});
+
+test('a python that is a script (a version manager\'s shim) is not asked for its modules', (t) => {
+  const cwd = tempDir(t);
+  const bin = tempDir(t);
+  writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 3\n');
+  chmodSync(join(bin, 'python3'), 0o755);
+  assert.equal(refused('python3 -m pytest', cwd, { env: { PATH: `${bin}:/usr/bin:/bin` } }), null);
 });
 
 test('a check that changes where programs are found is never refused', (t) => {

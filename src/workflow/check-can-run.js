@@ -14,12 +14,14 @@
 // without pnpm. A program given as a path, a script file and the folder of a `cd`
 // may be made by the worker, so they are never refused; nor is any program when
 // a PATH entry is relative or inside the step's folder, where an install puts it. A missing `cd` folder
-// is an advisory and ends the reading. A fault in this look gives no finding.
+// is an advisory and ends the reading. Only the first command that is not HARMLESS
+// is judged: an earlier one could install what a later one needs. python's modules are
+// asked only of a real python, never a version manager's shim. A fault in this look gives no finding.
 // Not caught: what a script calls inside (`bash check.sh`) or shell syntax the
 // shell rejects (`sh check.sh` with bash-only lines).
 
-import { realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 // Tools a project installs, never a package the worker writes for this step.
@@ -37,6 +39,10 @@ const STOPPERS = new Set([
   '{', '}', '!', 'eval', 'exec', 'source', '.', 'trap', 'env', 'time', 'nohup', 'sudo', 'xargs', 'timeout', 'nice',
   'builtin', 'command', 'alias', 'unalias', 'hash', 'exit', 'return', 'enable', 'shopt', 'set', 'pushd', 'popd', 'break', 'continue',
 ]);
+// These cannot install anything, so the command after them is judged too. Any
+// other command ends the reading: `corepack enable && pnpm test` is fine
+// without pnpm on the PATH now.
+const HARMLESS = new Set(['cd', 'echo', 'printf', 'true', 'test', '[', 'pwd']);
 const PYTHON = /^python(\d+(\.\d+)?)?$/;
 const SKIPPABLE_PYTHON_FLAGS = new Set(['-u', '-B', '-I', '-O', '-OO', '-E', '-s', '-S', '-q', '-b', '-bb', '-d', '-v']);
 
@@ -110,7 +116,12 @@ const mark = (value) => value.replace(/[$`*?[~{\\]/g, (m) => `\u0001${m}`);
 const unquote = (value) => value.replace(/\u0001/g, '');
 const hasExpansion = (value) => /[$`*?[~{]/.test(value.replace(/\u0001./g, ''));
 
-const realOf = (path) => { try { return realpathSync(path); } catch { return path; } };
+// The real path, also of one that does not exist yet (its nearest folder's).
+function realOf(path) {
+  try { return realpathSync(path); } catch { /* not there yet */ }
+  const parent = dirname(path);
+  return parent === path ? path : join(realOf(parent), basename(path));
+}
 const inside = (path, folder) => { const rel = relative(folder, path); return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)); };
 
 // Whether what the worker does in its folder could put a program on this PATH.
@@ -128,6 +139,19 @@ function shellFinds(program, { cwd, env, exec }) {
     return (err?.status === 1 || err?.status === 127) && !err.signal ? '' : null;
   }
 }
+
+// Whether `path` is python itself, not a script or a version manager's shim: a
+// shim picks its python by files the worker may write (`.python-version`).
+function isRealPython(path) {
+  const real = realOf(path);
+  if (!/^python/i.test(basename(real))) return false;
+  const head = Buffer.alloc(2);
+  const fd = openSync(real, 'r');
+  try { readSync(fd, head, 0, 2, 0); } finally { closeSync(fd); }
+  return head.toString('latin1') !== '#!';
+}
+
+const clip = (value, max) => { const line = value.replace(/\s+/g, ' ').trim(); return line.length > max ? `${line.slice(0, max - 1)}…` : line; };
 
 function pythonLacks(python, args, { cwd, env, exec }) {
   let at = 0;
@@ -181,22 +205,25 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
         const next = resolve(dir, target);
         let isDir = false;
         try { isDir = statSync(next).isDirectory(); } catch { /* missing */ }
-        if (!isDir) return { refusal: null, advisory: `check reads "cd ${target}", but there is no folder ${next} yet (${cmd}); nothing more was looked at` };
+        if (!isDir) return { refusal: null, advisory: `check reads "cd ${target}", but there is no folder ${next} yet (${clip(cmd, 160)}); nothing more was looked at` };
         dir = next;
         continue;
       }
-      if (program.includes('/')) continue;
-      // A name that does not decide the check needs no look.
-      if (!certain) continue;
+      const harmless = HARMLESS.has(program) && !words.some((word) => /[<>]/.test(word));
+      if (harmless) continue;
+      // Only the first command that could change anything is judged, and only
+      // when its failure decides the check.
+      if (program.includes('/') || !certain) return none;
       if (Date.now() - began > STEP_LOOKS_MS) return none;
       const found = shellFinds(program, { cwd: dir, env, exec });
       if (found === null) return none;
-      if (found === '') return { refusal: `check cannot run: "${program}" is not on the PATH (${cmd}); ${fix}`, advisory: null };
+      if (found === '') return { refusal: `check cannot run: "${clip(program, 60)}" is not on the PATH (${clip(cmd, 160)}); ${fix}`, advisory: null };
       if (PYTHON.test(program)) {
-        if (!isAbsolute(found) || inside(realOf(found), realOf(cwd))) return none;
+        if (!isAbsolute(found) || inside(realOf(found), realOf(cwd)) || !isRealPython(found)) return none;
         const missing = pythonLacks(found, args, { cwd: dir, env, exec });
-        if (missing) return { refusal: `check cannot run: ${program} cannot find the module "${missing}" (${cmd}); ${fix}`, advisory: null };
+        if (missing) return { refusal: `check cannot run: ${program} cannot find the module "${missing}" (${clip(cmd, 160)}); ${fix}`, advisory: null };
       }
+      return none;
     }
     return none;
   } catch {
