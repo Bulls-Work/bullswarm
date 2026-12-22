@@ -1661,7 +1661,10 @@ export function buildStrategy({ connectors, pools, state, discoveries, openRoute
     const context = TIER_CONTEXTS[tier];
     const candidates = [];
     for (const pool of pools) {
-      if (pool.enabled === false || windowSpent(pool)) continue;
+      // A pool whose sign-in is dead runs nothing now, so it is not the tier's
+      // recommendation. Its own suggestion above stays: apply writes the pool's
+      // rungs from it, and they must be there when it is signed in again.
+      if (pool.enabled === false || pool.meterSignInFailed === true || windowSpent(pool)) continue;
       if (!supportsContext(pool, context)) continue;
       const discovery = rankedDiscoveries[pool.name];
       // The same exclusions the pool's own suggestion honours, so a tier is

@@ -244,6 +244,8 @@ export function buildPools(bullswarmDir, now = Date.now(), readings = {}, opts =
       // 403): the pool is out of every pick until a read succeeds
       // (dispatch-pools.js meterSignInDead). Nothing outlives that reading.
       if (reading.signInFailed === true) p.meterSignInFailed = true;
+      // meterError 'expired': when the login's access key lapsed.
+      if (Number.isFinite(reading.keyExpiresAt)) p.meterKeyExpiresAt = new Date(reading.keyExpiresAt).toISOString();
       p.quotaRefusal = reading.quotaRefusal ?? reading.snapshot?.quota_refusal ?? null;
       if (p.quotaRefusal && typeof p.quotaRefusal === 'object') {
         p.quotaRefusedAt = p.quotaRefusal.refusedAt ?? p.quotaRefusal.refused_at ?? null;

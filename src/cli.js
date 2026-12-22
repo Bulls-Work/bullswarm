@@ -10,7 +10,7 @@ import { expiringSoonView, fiveHourElapsedPct, formatResetsIn } from './lib/rout
 import { loadState, readDecisionLog, readLeanDecisionLog, assertDepthAllowed } from './lib/state.js';
 import { buildPoolsLive, loadConnectors } from './lib/config.js';
 import { getAllMeterReadings } from './meters/registry.js';
-import { guessedRefusalWindow, refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
+import { LAPSED_KEY_ERROR, guessedRefusalWindow, refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
 import { judgeContent } from './lib/verify.js';
 import { readCache, writeCache, writePoolsCache } from './lib/pools-cache.js';
 import { getVersion } from './lib/version.js';
@@ -85,6 +85,11 @@ export function parseArgs(argv, { lists = [] } = {}) {
 
 // --- pools ----------------------------------------------------------------
 
+/** Why a meter could not be read, in words where its code says little. */
+function meterErrorWords(code) {
+  return code === LAPSED_KEY_ERROR ? 'access key lapsed, renewed on next use' : code;
+}
+
 /** The bracketed meter source shown by `bullswarm pools`. */
 export function meterSourceLabel(pool, nowMs = Date.now()) {
   const source = pool?.meterSource ?? 'none';
@@ -114,12 +119,16 @@ export function meterSourceLabel(pool, nowMs = Date.now()) {
   if (source === 'stale' && pool?.meterError) {
     const holdUntil = Number(pool.meterHoldUntil);
     const remainingMs = holdUntil - nowMs;
-    const retry = Number.isFinite(remainingMs) && remainingMs > 0
+    // Waiting does not renew a lapsed key, so it names no retry time.
+    const retry = pool.meterError !== LAPSED_KEY_ERROR && Number.isFinite(remainingMs) && remainingMs > 0
       ? `, retry in ${remainingMs < 60_000
         ? `${Math.ceil(remainingMs / 1000)}s`
         : `${Math.ceil(remainingMs / 60_000)}m`}`
       : '';
-    return `stale · ${pool.meterError}${retry}`;
+    const readMs = nowMs - Date.parse(pool.meterCapturedAt ?? '');
+    const minutes = Number.isFinite(readMs) ? Math.max(0, Math.floor(readMs / 60_000)) : null;
+    const read = minutes == null ? '' : `read ${minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`} ago · `;
+    return `stale · ${read}${meterErrorWords(pool.meterError)}${retry}`;
   }
   const resetTag = pool?.resetSource === 'declared' ? ' declared-reset' : '';
   return `${source}${resetTag}`;
@@ -359,8 +368,11 @@ async function cmdPools(opts, { ensureHome } = {}) {
     // A window whose end the operator declared (the provider reported none)
     // is paced from that date and says so; the used% is still the provider's.
     const meter = src === 'none'
-      ? 'unmetered'
-      : `${window}used ${p.usedPct ?? '?'}% elapsed ${p.elapsedPct ?? '?'}% [${meterSourceLabel(p, now)}]`;
+      ? (!p.meterError ? 'unmetered'
+        // A last reading can exist and name no weekly or monthly window.
+        : p.meterCapturedAt ? `no paced window [${meterSourceLabel({ ...p, meterSource: 'stale' }, now)}]`
+          : `no reading [${meterErrorWords(p.meterError)}]`)
+      : `${window}used ${p.usedPct ?? '?'}%${Date.parse(p.paceResetsAt ?? '') <= now ? ' (reset since)' : ''} elapsed ${p.elapsedPct ?? '?'}% [${meterSourceLabel(p, now)}]`;
     // 5h is a gate, never a pace (doctrine M3): show the reading and whether
     // routing now deprioritizes this pool for it. When in-flight work makes
     // the projection differ from the reading, both are shown — routing decides
@@ -843,7 +855,8 @@ async function cmdDoctor(opts) {
     });
     const live = pools.filter((p) => p.meterSource === 'live' || p.meterSource === 'cache');
     const enabled = pools.filter((p) => p.enabled);
-    const delegates = enabled.filter((p) => !p.testFixture);
+    const delegates = enabled.filter((p) => !p.testFixture && !meterSignInDead(p));
+    const signedOut = enabled.filter((p) => !p.testFixture && meterSignInDead(p));
     checks.push({
       id: 'meters',
       ok: enabled.length > 0,
@@ -853,8 +866,11 @@ async function cmdDoctor(opts) {
     checks.push({
       id: 'offload-capable',
       ok: delegates.length > 0,
-      detail: `enabled delegate pools: ${delegates.map((p) => p.name).join(', ') || 'none'}`,
-      fix: delegates.length ? null : 'install an agent CLI and run bullswarm setup --yes',
+      detail: `enabled delegate pools: ${delegates.map((p) => p.name).join(', ') || 'none'}`
+        + (signedOut.length ? ` · not usable: ${signedOut.map((p) => `${p.name} ${meterSignInText(p)}`).join(', ')}` : ''),
+      fix: delegates.length ? null
+        : signedOut.length ? `sign in: ${signedOut.map((p) => p.connector?.profile?.command ?? p.name).join(' ; ')}`
+          : 'install an agent CLI and run bullswarm setup --yes',
     });
   } catch (err) {
     checks.push({ id: 'meters', ok: false, detail: err.message, fix: 'check network / re-run' });

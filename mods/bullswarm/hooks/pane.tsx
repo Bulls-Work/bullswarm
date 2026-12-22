@@ -86,8 +86,11 @@ export function poolsHeaderText(
   nowMs: number,
   nameOf: (pool: string | null) => string = pool => pool ?? '',
 ): string {
-  const sampled = pools
-    .filter(p => !!p.capturedAt)
+  // A login whose access key lapsed keeps its old reading until somebody uses
+  // it; that says nothing about how fresh the other pools are.
+  const dated = pools.filter(p => !!p.capturedAt)
+  const renewing = dated.filter(p => p.meterError !== 'expired')
+  const sampled = (renewing.length ? renewing : dated)
     .sort((a, b) => Date.parse(a.capturedAt!) - Date.parse(b.capturedAt!))
   const oldest = sampled[0] ?? null
   const oldestError = sampled.find(p => !!p.meterError) ?? null

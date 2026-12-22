@@ -142,7 +142,7 @@
 //       Sonnet step placed on claude-code:wati, its meter 429-stale at 75% of
 //       5h).
 
-import { FIVE_HOUR_NEAR_LIMIT_PCT, BURST_BLOCK_PCT, WINDOW_MS, declaredWindowMs, usedPctOf, windowSpent } from '../meters/framework.js';
+import { FIVE_HOUR_NEAR_LIMIT_PCT, BURST_BLOCK_PCT, LAPSED_KEY_ERROR, WINDOW_MS, declaredWindowMs, usedPctOf, windowSpent } from '../meters/framework.js';
 import { holdPins, operatorLimit, operatorLimitText, poolIsPinned } from './pool-limits.js';
 import { modelFamilyOf } from './model-family.js';
 // One strict numeric coercion for the whole codebase (src/lib/num.js): a
@@ -238,9 +238,19 @@ export function staleAdjusted(pool, now = Date.now()) {
   if (!Number.isFinite(captured)) return pool;
   const staleMinutes = (now - captured - STALE_METER_AFTER_MS) / 60_000;
   if (!(staleMinutes > 0)) return pool;
+  // A login whose access key lapsed spent nothing after that moment (the next
+  // use renews the key), so its rate counts only up to there, and never for
+  // less than the flat charge.
+  const lapsedAt = pool.meterError === LAPSED_KEY_ERROR ? Date.parse(pool.meterKeyExpiresAt ?? '') : NaN;
+  const lapsed = Number.isFinite(lapsedAt);
+  const spentMinutes = lapsed
+    ? Math.min(staleMinutes, Math.max(0, (lapsedAt - captured) / 60_000))
+    : staleMinutes;
   const charge = (rate) => Math.min(
     STALE_MAX_PENALTY_PCT,
-    rate != null && rate > 0 ? rate * staleMinutes : STALE_UNMEASURED_PENALTY_PCT,
+    rate != null && rate > 0
+      ? Math.max(rate * spentMinutes, lapsed ? STALE_UNMEASURED_PENALTY_PCT : 0)
+      : STALE_UNMEASURED_PENALTY_PCT,
   );
   const add = (value, points) => (num(value) == null ? value : num(value) + points);
   const five = num(pool.fiveHourUsedPct) == null ? 0 : charge(num(pool?.spend?.fiveHour?.ratePerMinute));

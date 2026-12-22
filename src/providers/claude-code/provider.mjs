@@ -160,9 +160,11 @@ export async function discoverModels(connector, { executor = runClaudeDiscovery 
 }
 
 export class ClaudeMeterError extends Error {
-  constructor(message, code, { status = null, retryAfterMs = null } = {}) {
+  constructor(message, code, { status = null, retryAfterMs = null, keyExpiresAt = null } = {}) {
     super(message);
     this.code = code; // no_token | expired | http | parse | network
+    // `expired` only: when the key lapsed (ms), never the key itself.
+    if (keyExpiresAt != null) this.keyExpiresAt = keyExpiresAt;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
     // No login at all is a dead sign-in (registry.js meterSignInFailed), as a
@@ -457,22 +459,39 @@ export function accountIdentity(configDir, opts = {}) {
   }
 }
 
+/**
+ * The Claude logins on this machine, one per account. By default only homes
+ * whose access key is live now. `everyLogin: true` lists every login that
+ * exists: a home whose key lapsed (nobody used it for some hours; Claude Code
+ * renews the key on its next use) and a home that records an account but has
+ * no readable key (`creds` null, `source` null). A pool list built from live
+ * keys alone lost an unused login without a word (23 Dec 2026). Of two homes
+ * on one account the one with a live key wins, then a lapsed one.
+ */
 export function discoverClaudeAccounts(opts = {}) {
   const homeDir = opts.homeDir ?? homedir();
   const dirs = discoverClaudeConfigDirs({
     homeDir,
     envConfigDir: opts.envConfigDir,
   });
+  const read = (configDir, usableOnly) => readAccountCredentials(configDir, { ...opts, usableOnly });
+  const homes = [];
+  for (const configDir of dirs) {
+    const live = read(configDir, opts.everyLogin === true || opts.usableOnly !== false);
+    const got = live ?? (opts.everyLogin === true ? read(configDir, false) : null);
+    const identity = got || opts.everyLogin === true ? accountIdentity(configDir, { ...opts, homeDir }) : null;
+    if (!got && !identity) continue;
+    homes.push({ configDir, identity, got: got ?? { creds: null, source: null }, rank: live ? 0 : got ? 1 : 2 });
+  }
+  homes.sort((a, b) => a.rank - b.rank); // stable: `dirs` order within a rank
   const accounts = [];
   const seen = new Set();
-  for (const configDir of dirs) {
-    const got = readAccountCredentials(configDir, opts);
-    if (!got) continue;
+  for (const { configDir, identity, got } of homes) {
     // Keyed on the account when the home records one, on the raw token when it
     // does not. `dirs` starts at the default home, so first-wins keeps the
     // caller's own login and drops the duplicate — routing never hands work to
     // the subscription already running the session.
-    const key = accountIdentity(configDir, { ...opts, homeDir }) ?? `token:${got.creds.accessToken}`;
+    const key = identity ?? `token:${got.creds.accessToken}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const slug = accountSlugForConfigDir(configDir, homeDir);
@@ -502,10 +521,11 @@ const STRICT_MCP_FLAG = '--strict-mcp-config';
  * the historical pool name `claude-code` and runs its workers with
  * CLAUDE_CONFIG_DIR removed (`unsetEnv`); extra homes become
  * `claude-code:<slug>` with CLAUDE_CONFIG_DIR in env so spawn bills that seat.
- * Discovery is filesystem-driven — never a hardcoded profile list.
+ * Discovery is filesystem-driven — never a hardcoded profile list. A login
+ * whose key has lapsed or cannot be read is still a pool: its meter says why.
  *
  * ctx.opts carries test injection: `accounts`, `homeDir`, `envConfigDir`,
- * `disabled`.
+ * `disabled`, and `platform`, `readKeychain`, `nowMs` (readAccountCredentials).
  */
 export function connectors(ctx = {}) {
   const base = ctx.template;
@@ -561,6 +581,10 @@ export function connectors(ctx = {}) {
     homeDir,
     envConfigDir: opts.envConfigDir,
     bin,
+    platform: opts.platform,
+    readKeychain: opts.readKeychain,
+    nowMs: opts.nowMs,
+    everyLogin: true,
   });
   const defaultDir = accounts.find((a) => a.slug == null)?.configDir;
   if (defaultDir) useDefault(defaultDir);
@@ -661,6 +685,7 @@ export async function fetchClaudeUsageWithCredentials(creds, pool = 'claude-code
     throw new ClaudeMeterError(
       'Claude OAuth token expired; open Claude Code to refresh it.',
       'expired',
+      { keyExpiresAt: creds.expiresAt },
     );
   }
 
@@ -699,24 +724,26 @@ export async function readUsage(pool, ctx = {}) {
   const poolName = typeof pool === 'string' ? pool : pool?.name;
   const opts = ctx.opts ?? {};
   // readKeychain, platform and nowMs are test seams (readAccountCredentials).
-  const discover = (usableOnly) => discoverClaudeAccounts({
+  const discover = (which) => discoverClaudeAccounts({
     homeDir: opts.homeDir ?? ctx.home,
     envConfigDir: opts.envConfigDir,
     readKeychain: opts.readKeychain,
     platform: opts.platform,
     nowMs: opts.nowMs,
-    usableOnly,
+    ...which,
   });
   const slug = poolName?.startsWith('claude-code:') ? poolName.slice('claude-code:'.length) : null;
   const find = (accounts) => accounts.find((a) => poolNameForSlug(a.slug) === poolName)
     ?? accounts.find((a) => a.slug === slug);
-  // A usable token first; then a lapsed one, which is a login all the same:
-  // Claude Code refreshes it on its next run, so it reads `expired`, never
-  // `no_token` (a sign-in failure that would keep the pool out of picks).
-  const account = find(discover(true)) ?? find(discover(false));
+  // The same search as the pool list (connectors), so a pool is read from the
+  // home it runs on. A lapsed key is a login all the same: Claude Code
+  // refreshes it on its next run, so it reads `expired`, never `no_token` (a
+  // sign-in failure that would keep the pool out of picks). The second search
+  // is for the default home when a named home holds its account.
+  const account = find(discover({ everyLogin: true })) ?? find(discover({ usableOnly: false }));
   const homeDir = opts.homeDir ?? ctx.home;
   const loginCommand = account?.command ?? loginCommandFor(typeof pool === 'object' ? pool : null, poolName, homeDir);
-  if (!account) {
+  if (!account?.creds) {
     throw new ClaudeMeterError(
       loginCommand
         ? `No Claude Code OAuth token for pool ${poolName}. Log in with \`${loginCommand}\` (it opens claude on that pool's home).`
