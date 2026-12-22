@@ -147,7 +147,8 @@ acceptAll.checksNoAnswer = true;
  *
  * 0.42: an answer that passes its schema gets its file:line citations checked
  * (citations.js) against the step's cwd (`answerBrief`'s `targetDir`), `dirs`
- * (add-dirs), and the files the worker read in its stream. The record goes on
+ * (add-dirs), and the files the worker read in this
+ * attempt's stream or the step's earlier ones. The record goes on
  * the attempt as `citations`; a cite that does not resolve fails the attempt
  * as `bad-citation`. `action.citations === false` or `citations: false` here
  * turns the check off.

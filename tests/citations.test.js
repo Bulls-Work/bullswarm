@@ -300,3 +300,21 @@ test('1222: one file in two work trees of a repository is one file; in two repos
   const stranger = gitTree({ 'README.md': 3, 'src/lib/one.ts': 9 });
   assert.equal(checkFrom(notes, 'lib/one.ts:9', [...someRead(repo), ...someRead(stranger)]).bad[0].why, 'ambiguous: 2 tracked files end with lib/one.ts');
 });
+
+test('1222: another repository the worker opened never changes what the step\'s own folder answers', () => {
+  const own = realpathSync(gitTree({ 'README.md': 3, 'src/routes/documents.ts': 20, 'notes/deep/lib/a.js': 100, 'lib/a.js': 10, 'notes/x.md': 1 }));
+  const other = gitTree({ 'README.md': 3, 'app/routes/documents.ts': 20, 'routes/documents.ts': 20 });
+  assert.deepEqual(checkFrom(own, 'routes/documents.ts:5', someRead(other)).bad, []);
+  // From a subfolder: its own tracked file, not the one at the repository's top.
+  const read = [{ tool: 'Read', args: { file_path: join(own, 'notes/x.md') } }];
+  assert.deepEqual(checkFrom(join(own, 'notes'), 'lib/a.js:50', read).bad, []);
+});
+
+test('1222: a whole path that two repositories have is ambiguous, and neither rescues the other', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3, 'src/a.js': 10 });
+  const other = gitTree({ 'README.md': 3, 'src/a.js': 3 });
+  for (const line of [2, 5]) {
+    assert.match(checkFrom(notes, `src/a.js:${line}`, [...someRead(repo), ...someRead(other)]).bad[0].why, /^ambiguous: 2 /);
+  }
+  assert.match(checkFrom(notes, 'src/a.js:5', someRead(other)).bad[0].why, /line 5 past the end \(3 lines\)/);
+});
