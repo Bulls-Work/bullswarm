@@ -134,14 +134,22 @@ function repoFinder() {
   };
 }
 
-// What two work trees of one repository share: its common `.git` folder. A
-// linked worktree's `.git` is a file, `gitdir: <repo>/.git/worktrees/<name>`.
+// What two work trees of one repository share: its common `.git` folder. The
+// `.git` of a linked work tree or a submodule is a file, `gitdir: <folder>`.
+// A linked work tree's folder names the common one in `commondir`; a submodule
+// checked out in a linked work tree lives in `worktrees/<name>/modules/`.
+const GIT_POINTER_MAX_BYTES = 8 * 1024;
+const smallFile = (path) => { const stat = statOf(path); return stat?.isFile() && stat.size <= GIT_POINTER_MAX_BYTES ? readFileSync(path, 'utf8') : null; };
 function commonGitDir(top) {
   const git = join(top, '.git');
   try {
     if (statOf(git)?.isDirectory()) return realpathSync(git);
-    const named = readFileSync(git, 'utf8').match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
-    if (named) return realpathSync(resolve(top, named).replace(/\/worktrees\/[^/]+$/, ''));
+    const named = smallFile(git)?.match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+    if (named) {
+      const folder = realpathSync(resolve(top, named));
+      const common = smallFile(join(folder, 'commondir'))?.trim();
+      return common ? realpathSync(resolve(folder, common)) : folder.replace(/\/worktrees\/[^/]+(?=\/modules\/)/, '');
+    }
   } catch { /* no readable .git: the tree stands for itself */ }
   return git;
 }
@@ -216,9 +224,9 @@ const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(p
 
 /**
  * Check the citations in `value`. `dirs` are the step's cwd and add-dirs,
- * `calls` the worker's tool calls, this attempt's and the step's earlier ones
- * (outside-writes.js `toolCalls`); the files they read or wrote are matched
- * by suffix or bare name. A relative cite with a `/` that still names no file
+ * `calls` the worker's tool calls this attempt and `earlierCalls` the step's
+ * earlier attempts' (outside-writes.js `toolCalls`); the files they read or
+ * wrote are matched by suffix or bare name. A relative cite with a `/` that still names no file
  * is matched against the tracked files (`git ls-files`) of `dirs`; if none,
  * tried from the top of each git work tree the worker named a path in; if
  * none, matched against the tracked files of those. One file decides, two or
@@ -227,17 +235,20 @@ const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(p
  * `checked: false` (why `no reads recorded`) when a cite did not resolve
  * through the dirs and there were no reads to check it against.
  */
-export function checkCitations({ value, dirs = [], calls = [], baseDir = null } = {}) {
+export function checkCitations({ value, dirs = [], calls = [], earlierCalls = [], baseDir = null } = {}) {
   const cites = findCitations(value);
   const base = baseDir ?? dirs[0] ?? null;
-  const shell = namedPaths(calls ?? [], base);
-  const shellRoots = shell.dirs.slice(0, SHELL_ROOTS_MAX);
   // Files read through a tool, then paths named in commands (a path may be a file).
-  const files = [...new Set([...readPaths(calls ?? [], base), ...shellRoots])];
+  const pathsIn = (list) => [...readPaths(list ?? [], base), ...namedPaths(list ?? [], base).dirs.slice(0, SHELL_ROOTS_MAX)];
+  const own = new Set(pathsIn(calls));
+  const files = [...new Set([...own, ...pathsIn(earlierCalls)])];
   // A command naming no path (`ls`, relative reads) is not a read we can follow.
   const readSomething = files.length > 0;
   // Folders the worker searched (Grep/Glob `path`, `cd` targets) are roots.
-  const roots = files.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
+  const foldersOf = (list) => list.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
+  const ownFiles = [...own];
+  const ownRoots = foldersOf(ownFiles);
+  const roots = [...new Set([...ownRoots, ...foldersOf(files.filter((file) => !own.has(file)))])];
   const linesOf = counter();
   const repoOf = repoFinder();
   const group = fileGrouper(repoOf);
@@ -259,13 +270,16 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
     // `./src/a.js` matches a read `/repo/src/a.js`; a leading `../` stays.
     const paths = [item.path, item.alt].filter(Boolean).map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
     const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
-    const fromReads = paths.flatMap((path) => (isAbsolute(path) ? [] : [
-      ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
-      ...roots.map((dir) => join(dir, path)),
+    const among = (read, folders) => paths.flatMap((path) => (isAbsolute(path) ? [] : [
+      ...read.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
+      ...folders.map((dir) => join(dir, path)),
     ]));
+    const fromReads = among(files, roots);
     const fits = (candidate) => { const known = linesOf(candidate); return known && item.end <= known.lines && item.start >= 1; };
     if (direct.some(fits) || fromReads.some(fits)) { resolved += 1; continue; }
-    let existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
+    // What an earlier attempt opened can resolve a cite, but a line past its
+    // end there does not stop the searches below.
+    let existing = [...direct, ...among(ownFiles, ownRoots)].map((candidate) => linesOf(candidate)).find(Boolean);
     // Not resolved by the rules above (no file, or a line past its end): a
     // shortened path to exactly one tracked file is that file; two or more
     // are ambiguous, never guessed. None leaves the why as it was.
@@ -286,9 +300,10 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
       existing = candidates[0].map((candidate) => linesOf(candidate)).find(Boolean);
     } else if (candidates.length > 1) {
       unresolvedByDirs += 1;
-      bad.push({ cite: item.cite, why: `ambiguous: ${candidates.length} tracked files end with ${item.path}` });
+      bad.push({ cite: item.cite, why: `ambiguous: ${candidates.length} files end with ${item.path}` });
       continue;
     }
+    existing ??= fromReads.map((candidate) => linesOf(candidate)).find(Boolean);
     // A bare dotted name that is no file anywhere (`redis.svc:6379`,
     // `api.myhost:8080`) is a host:port, not a cite.
     if (!existing && !item.path.includes('/')) { dropped += 1; continue; }
