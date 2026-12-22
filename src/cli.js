@@ -856,6 +856,7 @@ async function cmdDoctor(opts) {
     const live = pools.filter((p) => p.meterSource === 'live' || p.meterSource === 'cache');
     const enabled = pools.filter((p) => p.enabled);
     const delegates = enabled.filter((p) => !p.testFixture && !meterSignInDead(p));
+    const signedOut = enabled.filter((p) => !p.testFixture && meterSignInDead(p));
     checks.push({
       id: 'meters',
       ok: enabled.length > 0,
@@ -865,8 +866,11 @@ async function cmdDoctor(opts) {
     checks.push({
       id: 'offload-capable',
       ok: delegates.length > 0,
-      detail: `enabled delegate pools: ${delegates.map((p) => p.name).join(', ') || 'none'}`,
-      fix: delegates.length ? null : 'install an agent CLI and run bullswarm setup --yes',
+      detail: `enabled delegate pools: ${delegates.map((p) => p.name).join(', ') || 'none'}`
+        + (signedOut.length ? ` · not usable: ${signedOut.map((p) => `${p.name} ${meterSignInText(p)}`).join(', ')}` : ''),
+      fix: delegates.length ? null
+        : signedOut.length ? `sign in: ${signedOut.map((p) => p.connector?.profile?.command ?? p.name).join(' ; ')}`
+          : 'install an agent CLI and run bullswarm setup --yes',
     });
   } catch (err) {
     checks.push({ id: 'meters', ok: false, detail: err.message, fix: 'check network / re-run' });

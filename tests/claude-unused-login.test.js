@@ -15,6 +15,8 @@ import { fiveHourFromReading } from '../src/lib/config.js';
 import { meterSourceLabel } from '../src/cli.js';
 import { paceSnapshot } from '../src/meters/framework.js';
 import { loadUsage } from '../src/workflow/usage-view.js';
+import { applyStrategyRecommendations, refreshStrategy } from '../src/strategy-cli.js';
+import { loadState } from '../src/lib/state.js';
 import { pickPool } from '../src/lib/route.js';
 import { placeCaller } from '../src/lib/place.js';
 
@@ -160,4 +162,28 @@ test('place offers an unused login on its last reading, and still refuses one th
   const doc = placeCaller([claudeLogin('claude-code:unused', { meterError: 'expired' }), claudeLogin('claude-code:down', { meterError: '401' })], { role: 'lead', now: NOW });
   assert.equal(doc.pick?.login, 'unused');
   assert.match(JSON.stringify(doc), /meter error: 401/);
+});
+
+test('a strategy refresh while a login is signed out keeps its models for later, and recommends another pool', async () => {
+  for (const [title, state] of [
+    ['applied', {}],
+    ['a new pool in a configured home', { strategy: { configuredTiers: ['high', 'medium', 'low'], modelTiers: { y: { 'claude-sonnet-5': ['medium'] } }, policy: {} } }],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), 'bs-unused-strategy-'));
+    try {
+      mkdirSync(join(dir, 'connectors'), { recursive: true });
+      for (const name of ['x', 'y']) writeFileSync(join(dir, 'connectors', `${name}.json`), JSON.stringify({ ...template, name, modelDiscovery: undefined }));
+      writeFileSync(join(dir, 'state.json'), JSON.stringify({ version: 1, pools: {}, config: {}, ...state }));
+      const report = await refreshStrategy(dir, {
+        loaderOpts: { packaged: false }, openRouterLoader: async () => null, executor: () => { throw new Error('no cli'); },
+        getReadings: async (names) => Object.fromEntries(names.map((n) => [n, n === 'x'
+          ? { snapshot: null, source: 'error', meterError: 'no_token', signInFailed: true, pacing: null, windows: {} }
+          : { snapshot: null, source: 'none', windows: {} }])),
+      });
+      assert.equal(report.suggestions.high.recommended.pool, 'y', title);
+      if (title === 'applied') applyStrategyRecommendations(dir, report);
+      const { strategy } = loadState(dir);
+      assert.deepEqual(Object.values(strategy.modelTiers.x ?? {}).flat().sort(), ['high', 'low', 'medium'], title);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
 });

@@ -147,7 +147,7 @@ function moveOf(currentPool, pick, now, reason) {
     return {
       login,
       moveSuggested: false,
-      moveReason: `${login} is past its limit (${why}) and nothing better is free (${numbers})`,
+      moveReason: `${login} ${meterSignInDead(currentPool, now) ? 'cannot be used' : 'is past its limit'} (${why}) and nothing better is free (${numbers})`,
     };
   }
   if (pick.login === login) {

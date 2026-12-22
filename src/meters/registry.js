@@ -450,9 +450,12 @@ export async function getMeterReading(pool, opts = {}) {
         rawSnapshot = await reader({ maxAgeMs: force ? (opts.shareMs ?? FORCED_SHARE_MS) : FRESH_MS, nowMs });
         logMeterRead(cache.dir, pool, { force, ok: true });
       } catch (readErr) {
-        logMeterRead(cache.dir, pool, {
-          force, ok: false, error: meterErrorText(readErr), detail: readErr?.message ?? null,
-        });
+        // A lapsed key is found before any provider call; the log counts calls.
+        if (readErr?.code !== LAPSED_KEY_ERROR) {
+          logMeterRead(cache.dir, pool, {
+            force, ok: false, error: meterErrorText(readErr), detail: readErr?.message ?? null,
+          });
+        }
         throw readErr;
       }
       // A provider reader is authoritative, with one exception: a refusal
@@ -764,6 +767,7 @@ export async function getAllMeterReadings(poolNames, opts = {}) {
           meterError: err?.meterError ?? meterErrorText(err),
           holdUntil: Number.isFinite(err?.holdUntil) ? err.holdUntil : null,
           ...(meterSignInFailed(err) ? { signInFailed: true } : {}),
+          ...(Number.isFinite(err?.keyExpiresAt) ? { keyExpiresAt: err.keyExpiresAt } : {}),
           pacing: null,
           burstGate: false,
           windows: {},
