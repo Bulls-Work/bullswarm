@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.12 — Waiting runs use far less memory
+
 - A waiting `bullswarm run` or workflow holds much less memory. To choose a pool, Bullswarm reads its log of past decisions (`decision-log-archive.jsonl`) and used to keep every row whole for as long as the process lived. It now reads the file in 1 MB pieces and keeps only what the choice needs, without each row's token usage, forecast and list of compared pools. On a 96 MB log the highest memory went from about 650 MB to about 155 MB. The pool it picks, the expected minutes and the spend rates are the same.
 - Commands that need whole rows (prices, usage, metrics, tasks, health) still get them, and now read the file in pieces too. A shortened row can never be written back to the log or to `state.json`: the write stops with an error.
 
