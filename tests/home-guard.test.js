@@ -151,7 +151,7 @@ test('scripts/run-tests.mjs tells a flag value from a file', () => {
     body('stray.test.js', "test('stray', () => {});");
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
     const run = (...args) => spawnSync(process.execPath, [RUNNER, ...args], { cwd: dir, env: childEnv({ HOME: home }), encoding: 'utf8' });
-    for (const args of [[], ['--test-name-pattern', '/^suite/i'], ['--test-reporter', 'tap', '--test-reporter-destination', join(dir, 'out', '..', 'r.txt')]]) {
+    for (const args of [[], ['--test-name-pattern', '/^suite/i'], ['--disable-warning', 'ExperimentalWarning'], ['--test-reporter', 'tap', '--test-reporter-destination', join(dir, 'out', '..', 'r.txt')]]) {
       const res = run(...args);
       const seen = res.stdout + res.stderr + (existsSync(join(dir, 'r.txt')) ? readFileSync(join(dir, 'r.txt'), 'utf8') : '');
       assert.equal(res.status, 0, seen);

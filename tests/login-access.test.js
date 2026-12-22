@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertCliAccess, assertLoginAccess, isBullswarmEntry, LoginAccessError, loginAccessRefusal } from '../src/lib/login-access.js';
+import { assertCliAccess, assertLoginAccess, isBullswarmEntry, LoginAccessError, loginAccessRefusal, testHasOwnHome } from '../src/lib/login-access.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = join(ROOT, 'bin', 'bullswarm.js');
@@ -32,7 +32,7 @@ test('the decision over who may read which login', () => {
     writeFileSync(foreign, '');
     const realLogin = join(account, '.claude', '.credentials.json');
     const emptyLogin = join(empty, '.claude', '.credentials.json');
-    const base = { packageRoot: ROOT, accountHome: account, home: account, testContext: false };
+    const base = { packageRoot: ROOT, accountHome: account };
     const rows = [
       ['own bin through a symlink, real login', { argv1: linkedBin, path: realLogin }, false],
       ['own bin through a symlink, keychain', { argv1: linkedBin, keychain: true }, false],
@@ -42,17 +42,14 @@ test('the decision over who may read which login', () => {
       ['foreign script, real home', { argv1: foreign, path: realLogin }, true],
       ['foreign script, real home folder itself', { argv1: foreign, path: account }, true],
       ['foreign script, keychain', { argv1: foreign, keychain: true }, true],
-      ['foreign script, empty home', { argv1: foreign, path: emptyLogin, home: empty }, false],
-      ['foreign script, empty home, keychain', { argv1: foreign, keychain: true, home: empty }, true],
+      ['foreign script, empty home', { argv1: foreign, path: emptyLogin }, false],
+      ['foreign script, empty home, keychain', { argv1: foreign, keychain: true }, true],
+      ['foreign script, stand-in home inside the account home', { argv1: foreign, path: join(account, 'tmp', 'h', '.claude'), home: join(account, 'tmp', 'h') }, false],
+      ['foreign script, that stand-in home but a real login', { argv1: foreign, path: realLogin, home: join(account, 'tmp', 'h') }, true],
       ['unknown account home', { argv1: foreign, path: realLogin, accountHome: null }, false],
       ['unknown account home, keychain', { argv1: foreign, keychain: true, accountHome: null }, true],
-      ['test context, own bin, real home', { argv1: BIN, path: emptyLogin, testContext: true }, true],
-      ['test context, own bin, real login', { argv1: BIN, path: realLogin, home: empty, testContext: true }, true],
-      ['test context, own bin, real home, keychain', { argv1: BIN, keychain: true, testContext: true }, true],
-      ['test context, own bin, empty home', { argv1: BIN, path: emptyLogin, home: empty, testContext: true }, false],
-      ['test context, own bin, empty home, keychain', { argv1: BIN, keychain: true, home: empty, testContext: true }, false],
       ['node -e with no argv[1], real login', { argv1: undefined, path: realLogin }, true],
-      ['node -e with no argv[1], keychain', { argv1: undefined, keychain: true, home: empty }, true],
+      ['node -e with no argv[1], keychain', { argv1: undefined, keychain: true }, true],
       ['another script in bin/ is not the CLI', { argv1: join(ROOT, 'bin', 'check-schema.js'), path: realLogin }, true],
       ['a file beside bin/ is not the CLI', { argv1: join(ROOT, 'src', 'cli.js'), path: realLogin }, true],
     ];
@@ -145,15 +142,17 @@ test('a CLI is not started for a foreign script when its home or login folder is
   const account = scratch();
   const empty = scratch();
   try {
-    const deps = { argv1: join(empty, 'script.mjs'), accountHome: account, home: empty, testContext: false };
+    const deps = { argv1: join(empty, 'script.mjs'), accountHome: account };
     const refused = (env, own = {}) => { try { assertCliAccess('Starting x', env, { ...deps, ...own }); return false; } catch (err) { return err.code === 'login_access_refused'; } };
     assert.equal(refused({ HOME: account }), true);
     assert.equal(refused({}), true, 'without HOME the child finds the account home');
     assert.equal(refused({ HOME: empty, CLAUDE_CONFIG_DIR: join(account, '.claude-two') }), true);
     assert.equal(refused({ HOME: empty, CODEX_HOME: join(account, '.codex') }), true);
     assert.equal(refused({ HOME: empty }), false);
-    assert.equal(refused({ HOME: account }, { argv1: BIN, home: account }), false, 'the CLI itself is never refused');
-    assert.equal(refused({}, { argv1: MCP, home: account }), false);
+    assert.equal(refused({ HOME: join(account, 'tmp', 'h') }), false);
+    assert.equal(refused({ HOME: join(account, 'tmp', 'h'), CODEX_HOME: join(account, '.codex') }), true);
+    assert.equal(refused({ HOME: account }, { argv1: BIN }), false, 'the CLI itself is never refused');
+    assert.equal(refused({}, { argv1: MCP }), false);
   } finally {
     rmSync(account, { recursive: true, force: true });
     rmSync(empty, { recursive: true, force: true });
@@ -179,11 +178,15 @@ syncBuiltinESMExports();
 const claude = await import(root + '/src/providers/claude-code/provider.mjs');
 const { getMeterReading } = await import(root + '/src/meters/registry.js');
 const { runDelegate } = await import(root + '/src/lib/run-delegate.js');
+const agy = await import(root + '/src/providers/agy/provider.mjs');
+const { discoverConnectorModels } = await import(root + '/src/lib/strategy.js');
 const code = async (fn) => { try { await fn(); return 'allowed'; } catch (err) { return err.code; } };
 console.log(JSON.stringify({
   account: await code(() => claude.accountIdentity(account + '/.claude', { homeDir: account })),
   meter: await code(() => getMeterReading('claude-code')),
   hold: existsSync(dir + '/bs/meters/claude-code.hold.json'),
+  agy: await code(() => agy.readUsage({ name: 'agy', bin: 'touch' })),
+  models: await code(() => discoverConnectorModels({ name: 'x', modelDiscovery: { cmd: ['touch', dir + '/started'] } })),
   worker: await code(() => runDelegate({ name: 'x', bin: 'touch' }, dir + '/task', dir, { argv: ['touch', dir + '/started'] })),
   started: existsSync(dir + '/started'),
 }));
@@ -193,9 +196,26 @@ console.log(JSON.stringify({
     const res = spawnSync(process.execPath, [script, account, dir, pathToFileURL(ROOT).href], { env, encoding: 'utf8' });
     assert.equal(res.status, 0, res.stderr);
     const refused = 'login_access_refused';
-    assert.deepEqual(JSON.parse(res.stdout.trim().split('\n').at(-1)), { account: refused, meter: refused, hold: false, worker: refused, started: false });
+    assert.deepEqual(JSON.parse(res.stdout.trim().split('\n').at(-1)), { account: refused, meter: refused, hold: false, agy: refused, models: refused, worker: refused, started: false });
   } finally {
     rmSync(account, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A person's own node:test run may start Bullswarm: it must keep its logins
+// there. Only a stand-in home has no business with the real keychain.
+test('Bullswarm started by a test keeps its logins, and a stand-in home has no keychain', () => {
+  const account = scratch();
+  const home = scratch();
+  try {
+    assert.equal(loginAccessRefusal({ argv1: BIN, path: join(account, '.claude'), accountHome: account }), null);
+    assert.equal(testHasOwnHome({ accountHome: account, home, testContext: true }), true);
+    assert.equal(testHasOwnHome({ accountHome: account, home: account, testContext: true }), false);
+    assert.equal(testHasOwnHome({ accountHome: account, home, testContext: false }), false, 'outside tests nothing changes');
+    assert.equal(testHasOwnHome({ accountHome: null, home, testContext: true }), false);
+  } finally {
+    rmSync(account, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
   }
 });

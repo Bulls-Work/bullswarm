@@ -1220,6 +1220,8 @@ export function applyNewPoolSeeds(state, {
   return { seeded, updatedDiscoveries, report };
 }
 
+// A refused login (login-access.js) ends the refresh: recorded as a failed
+// discovery it would count as a refresh done and put off the real one.
 export async function discoverConnectorModels(connector, {
   executor = defaultExecutor, provider = null, providerExecutor = null,
 } = {}) {
@@ -1240,6 +1242,7 @@ export async function discoverConnectorModels(connector, {
       // how many it reached; kept so a cut-short pass shows in the report.
       if (result?.probes && typeof result.probes === 'object') probes = result.probes;
     } catch (err) {
+      if (err?.code === 'login_access_refused') throw err;
       error = err.message;
     }
   } else if (discovery?.cmd?.length) {
@@ -1250,6 +1253,7 @@ export async function discoverConnectorModels(connector, {
       });
       discovered = parseDiscoveredModels(output, discovery).map((id) => ({ id }));
     } catch (err) {
+      if (err?.code === 'login_access_refused') throw err;
       error = err.message;
     }
   }

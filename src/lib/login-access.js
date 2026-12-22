@@ -44,28 +44,35 @@ export function isBullswarmEntry(argv1, packageRoot = PACKAGE_ROOT) {
 
 // Pure decision. `path` is a login file or folder, or the home a child CLI
 // would get; `keychain` asks for the macOS keychain. Returns null when allowed,
-// else the reason it is refused.
+// else the reason it is refused. Bullswarm itself is always allowed, also when
+// somebody's own tests start it (NODE_TEST_CONTEXT is inherited).
 export function loginAccessRefusal({
-  what = 'a login', path = null, keychain = false,
-  argv1, packageRoot = PACKAGE_ROOT, accountHome, home, testContext = false,
+  what = 'a login', path = null, keychain = false, argv1, packageRoot = PACKAGE_ROOT, accountHome, home = null,
 } = {}) {
-  const own = isBullswarmEntry(argv1, packageRoot);
-  if (own && !testContext) return null;
-  const account = accountHome ? realPath(accountHome) : null;
-  const underReal = (p) => Boolean(account && p && inside(realPath(p), account));
-  if (keychain) {
-    // The keychain is the same whatever HOME says.
-    if (!own) return `${what}: only Bullswarm itself may read the macOS keychain`;
-    return underReal(home) ? `${what}: a Bullswarm child under node:test may not read the macOS keychain with the real home folder` : null;
-  }
-  if (underReal(path)) return `${what} (${path}) is in the account's real home folder`;
-  if (own && underReal(home)) return `${what}: a Bullswarm child under node:test runs with the real home folder`;
-  return null;
+  if (isBullswarmEntry(argv1, packageRoot)) return null;
+  // The keychain is the same whatever HOME says.
+  if (keychain) return `${what}: only Bullswarm itself may read the macOS keychain`;
+  if (!path || !accountHome) return null;
+  const account = realPath(accountHome);
+  const file = realPath(path);
+  if (!inside(file, account)) return null;
+  // A stand-in home may itself lie in the account's home (TMPDIR=~/tmp).
+  const own = home ? realPath(home) : account;
+  if (own !== account && inside(file, own)) return null;
+  return `${what} (${path}) is in the account's real home folder`;
+}
+
+// Whether a Bullswarm started by a test has a stand-in home. The keychain does
+// not follow HOME, so there it would answer with the account's real login.
+export function testHasOwnHome({
+  accountHome = defaultAccountHome(), home = homedir(), testContext = Boolean(process.env.NODE_TEST_CONTEXT),
+} = {}) {
+  return Boolean(testContext && accountHome && realPath(home) !== realPath(accountHome));
 }
 
 export class LoginAccessError extends Error {
   constructor(reason) {
-    super(`Refused: ${reason}. Only Bullswarm's own CLI may read real logins; set HOME to an empty folder to run this script.`);
+    super(`Refused: ${reason}. Only Bullswarm's own CLI may use real logins. To run this script, set HOME to an empty folder and give it a stand-in for the keychain.`);
     this.name = 'LoginAccessError';
     this.code = 'login_access_refused';
   }
@@ -80,7 +87,6 @@ export function assertLoginAccess({ what, path = null, keychain = false } = {}, 
     packageRoot: deps.packageRoot ?? PACKAGE_ROOT,
     accountHome: 'accountHome' in deps ? deps.accountHome : defaultAccountHome(),
     home: deps.home ?? homedir(),
-    testContext: deps.testContext ?? Boolean(process.env.NODE_TEST_CONTEXT),
   });
   if (reason) throw new LoginAccessError(reason);
 }
@@ -92,7 +98,8 @@ const LOGIN_FOLDER_VARS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'COMM
 // A child without HOME falls back to the account's home, whatever ours is.
 export function assertCliAccess(what, env = process.env, deps = {}) {
   const account = 'accountHome' in deps ? deps.accountHome : defaultAccountHome();
-  for (const path of [env.HOME || account, ...LOGIN_FOLDER_VARS.map((name) => env[name])]) {
-    if (path) assertLoginAccess({ what, path }, { ...deps, accountHome: account });
+  const home = env.HOME || account;
+  for (const path of [home, ...LOGIN_FOLDER_VARS.map((name) => env[name])]) {
+    if (path) assertLoginAccess({ what, path }, { ...deps, accountHome: account, home });
   }
 }

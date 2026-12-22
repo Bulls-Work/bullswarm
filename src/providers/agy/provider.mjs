@@ -336,6 +336,8 @@ export async function readUsage(pool, ctx = {}) {
     });
     result = await shared.result;
   } catch (error) {
+    // Refused to a foreign script: no fault of the login (meters/registry.js).
+    if (error?.code === 'login_access_refused') throw error;
     if (error?.code === 'ENOENT') throw new AgyMeterError('agy is not on PATH', 'no_bin');
     if (error?.killed || error?.signal === 'SIGTERM' || error?.code === 'ETIMEDOUT') {
       throw new AgyMeterError(`agy /usage took longer than ${USAGE_TIMEOUT_MS / 1000} s`, 'timeout');

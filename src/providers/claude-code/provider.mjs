@@ -17,7 +17,7 @@ import { homedir, platform } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { retryAfterMsFromHeaders } from '../../meters/framework.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
-import { assertCliAccess, assertLoginAccess } from '../../lib/login-access.js';
+import { assertCliAccess, assertLoginAccess, testHasOwnHome } from '../../lib/login-access.js';
 import {
   buildTranscriptIndex as buildClaudeTranscriptIndex,
   readTranscriptUsage as readClaudeTranscriptUsage,
@@ -205,7 +205,10 @@ const keychainCache = new Map();
 // tried and the token that lasts longest wins.
 export function readFromMacKeychain(service = DEFAULT_KEYCHAIN_SERVICE, { now = Date.now(), run = execFileSync } = {}) {
   // Only the real `security` command is guarded; an injected runner is a test's.
-  if (run === execFileSync) assertLoginAccess({ what: 'Reading the Claude login from the macOS keychain', keychain: true });
+  if (run === execFileSync) {
+    assertLoginAccess({ what: 'Reading the Claude login from the macOS keychain', keychain: true });
+    if (testHasOwnHome()) return null;
+  }
   const cached = keychainCache.get(service);
   if (cached && now - cached.at < KEYCHAIN_CACHE_MS) return cached.value;
   const security = (args) => run('security', args, { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
