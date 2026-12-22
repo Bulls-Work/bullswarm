@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Every worker is now told to run one test command at a time. On 22 Dec 2026 a worker hunting a flaky test started 64 test suites 16 at a time plus 4 `yes` loops; the machine ran out of memory and crashed. The rule is added to every attempt's task on every pool: no parallel test runs, a plain loop to repeat a flaky test, and no CPU or memory load on purpose.
+- Your own rules for workers: put them in `worker-rules.md` under `$BULLSWARM_HOME` (default `~/.bullswarm/worker-rules.md`), for example the command that queues test runs on your machine. Bullswarm reads the file when a step starts and adds up to 8 KB of it to the task; the step's automatic retry gets the same text. No file, no change.
+
 ## 0.43.6 — Shortened citation paths to real files; pinned closed pools say so
 
 - Citation check: a cite that names a real tracked file by a shortened path (`routes/documents.ts` for `src/apps/web/.../routes/documents.ts`) failed `bad citation` unless the worker had read that file in the same attempt. In the week to 2026-12-19, 109 analyze steps failed `bad citation` (74 retried), and 76 of the 137 rejected paths that could be checked named a real tracked file this way. Now a relative cite with a `/` that names no file at all is matched against the tracked files of the step's folders (`git ls-files`): exactly one file ending with that path is that file (its line range is still checked), two or more fail `ambiguous: <K> tracked files end with <path>`, and none stays `no such file`.
