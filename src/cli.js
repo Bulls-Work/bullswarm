@@ -164,7 +164,7 @@ export function poolStatusText(p, nowMs = Date.now()) {
   if (coolActive(p, nowMs)) return `cooling · ${coolText(p.throttleCool, nowMs).replace(', cooling until ', ', until ')}`;
   // The hold list and an opt-in reserve (pool-limits.js, route.js R14): the
   // operator's own text comes first.
-  if (hold) return holdText(hold);
+  if (hold) return `${holdText(hold)}${errorHoldActive(p, nowMs) ? ` · also ${errorHoldText(p.errorHold, nowMs)}` : ''}`;
   // A weekly or monthly window at its limit keeps the pool out of every pick
   // (framework.js windowSpent), whichever window paces it: say so here, so
   // `pools` never reads ready on a pool routing skips (command-code, paced

@@ -73,10 +73,14 @@ function matchErrorChannelSignature(list, text) {
 export function shortProviderMessage(text, max = 80) {
   const line = String(text ?? '')
     .replace(/\b(?:https?|wss?):\/\/\S+/gi, ' ')
+    .replace(/\b[\w-]+(?:\.[\w-]+)+(?::\d+)?[/?]\S*/g, ' ')
     .replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, ' ')
     .replace(/\bBearer\s+\S+/gi, ' ')
     .replace(/\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][\w-]{8,}/gi, ' ')
-    .replace(/[\w+/=-]{24,}/g, (word) => (/\d/.test(word) && /[a-z]/i.test(word) ? ' ' : word))
+    .replace(/[\w-]*(?:key|token|secret|password|passwd|credential)s?\s*[=:]\s*\S+/gi, ' ')
+    .replace(/[\w-]+=\S{8,}/g, ' ')
+    // A long word stays only when it is a code made of words (MODEL_DOWNGRADE_REJECTED).
+    .replace(/[\w+/=-]{24,}/g, (word) => (/^(?:[A-Z]+(?:_[A-Z]+)+|[a-z]+(?:[_-][a-z]+)+)$/.test(word) ? word : ' '))
     .replace(/\s+/g, ' ')
     .replace(/\s+([,.;:)])/g, '$1')
     .trim();

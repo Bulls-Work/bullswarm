@@ -182,6 +182,11 @@ test('a stream error names its message, short and redacted; the hold reason show
   assert.equal(providerErrorMessage(line({ type: 'error', sessionID: 'x' }), 'error'), null);
   const secret = shortProviderMessage('bad key sk-ant-abcdef1234567890 for me@example.com, see https://x.example/a?b=c token Zq3xT9pLm2Vb8Nc4Rd7Fg1Hk');
   assert.equal(secret, 'bad key for, see token');
+  for (const text of ['see claude.ai/admin-settings?code=SECRETVALUE123', 'api_key=abcdefABCDEFabcdefABCDEFabcdef', 'token: abcdefghij', 'at abcdefABCDEFabcdefABCDEFabcdef', 'host example.com:8443/v1/x']) {
+    assert.doesNotMatch(shortProviderMessage(text), /SECRET|abcdef|\.ai|example/, text);
+  }
+  assert.equal(shortProviderMessage('MODEL_DOWNGRADE_REJECTED'), 'MODEL_DOWNGRADE_REJECTED');
+  assert.equal(shortProviderMessage('No capacity: try again'), 'No capacity: try again');
   assert.ok(shortProviderMessage('x'.repeat(300).replace(/x/g, 'word ')).length <= 80);
   const state = { pools: {} };
   for (let i = 0; i < 8; i += 1) recordAttemptEnd(state, 'p', { kind: 'provider', at: T0, message: 'MODEL_DOWNGRADE_REJECTED (HTTP 502)' });
