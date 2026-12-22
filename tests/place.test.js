@@ -1,6 +1,7 @@
 // `bullswarm place` — which Claude Code login a long-lived caller starts on.
 // Pure decisions are placeCaller(); the CLI test feeds meters through a
 // snapshot directory so the real bin never calls a provider.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -134,6 +135,33 @@ test('excludes disabled, held, reserved, meter-bad, over the 5h cap, spent, and 
   assert.match(reasons.skip, /avoid/);
   assert.equal(reasons.grok, undefined);
   assert.equal(JSON.stringify(doc).includes('grok'), false);
+});
+
+test('a login held after provider errors or refused, or at another window\'s limit, is not offered', () => {
+  const later = new Date(NOW + 30 * 60_000).toISOString();
+  const earlier = new Date(NOW - 60_000).toISOString();
+  const best = { usedPct: 1, elapsedPct: 90 };
+  const held = { ...pool({ name: 'claude-code:held', ...best }), errorHold: { count: 3, at: earlier, until: later, trial: false } };
+  const refused = { ...pool({ name: 'claude-code:refused', ...best }), errorHold: { count: 1, at: earlier, until: later, trial: false, loginRefused: true } };
+  const month = pool({
+    name: 'claude-code:month', ...best,
+    meterSnapshot: { state: 'ok', stale: false, monthly: { utilization: 100, resets_at: later } },
+  });
+  // A hold that ran out and a month that has reset no longer count.
+  const free = { ...pool({ name: 'claude-code:free' }), errorHold: { count: 3, at: earlier, until: earlier, trial: false } };
+  const newMonth = pool({ name: 'claude-code:new-month', meterSnapshot: { state: 'ok', stale: false, monthly: { utilization: 100, resets_at: earlier } } });
+  const doc = place([held, refused, month, free, newMonth], { role: 'lead' });
+  assert.deepEqual(doc.candidates.map((c) => c.login).sort(), ['free', 'new-month']);
+  const why = Object.fromEntries(doc.excluded.map((x) => [x.login, x.reason]));
+  assert.match(why.held, /^3 provider errors in a row, last 1m ago, trial job after /);
+  assert.match(why.refused, /^login refused \(no seat or plan\)/);
+  assert.equal(why.month, 'monthly window spent');
+
+  // The 5h wall is 99%: said as read, not as spent. An error hold is no limit.
+  const wall = place([pool({ name: 'claude-code:wall', fiveHourUsedPct: 99 })], { role: 'lead', fiveHourCap: 100 });
+  assert.equal(wall.excluded[0].reason, '5-hour window at 99%, closed to jobs');
+  const stuck = place([held], { role: 'lead', current: 'held' });
+  assert.match(stuck.current.moveReason, /^held cannot be used \(3 provider errors in a row/);
 });
 
 test('a pin of an excluded login is still the answer, with a warning', () => {

@@ -1,6 +1,7 @@
 // Issue #41: under herdr the AbovePrompt strip must stay within 5 rows
 // (header included), or Claude's spinner line leaves the bottom 12 lines
 // herdr reads and the pane shows as idle.
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

@@ -4,6 +4,7 @@
 // grant (10 Dec 2026) manus high = manus-standard for analyze only, and agy
 // high = gemini-4-neon for analyze only, with builds left to other pools.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { preparePools } from '../src/workflow/dispatch-pools.js';

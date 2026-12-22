@@ -2,6 +2,7 @@
 // outside 1-5) is refused like any kernel refusal, and a refused continue
 // wakes `watch --until trouble`. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

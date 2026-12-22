@@ -6,6 +6,7 @@
 // runOneStep (handed fake dispatchV2Action and refreshPools that throw), fake
 // pools and no strategy refresh, under a temporary BULLSWARM_HOME.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

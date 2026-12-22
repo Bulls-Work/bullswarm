@@ -8,7 +8,7 @@ import { asciiGlyphsPreferred, glyphs } from '../lib/glyphs.js';
 import { finiteOrNull } from '../lib/num.js';
 import { refusalResetKnown } from '../meters/framework.js';
 import { dayKey } from './history.js';
-import { meterBar, paceWord, untilText } from './usage-view.js';
+import { meterBar, paceWord, resetPassed, untilText } from './usage-view.js';
 import {
   chartRowCount,
   compactRow,
@@ -559,7 +559,9 @@ function budgetWeekLines(body, model, { width, narrow, nowMs }) {
   for (const row of rows) {
     const name = cut(String(row.name), nameWidth).padEnd(nameWidth);
     const used = percentText(row.usedPct) ?? blank();
-    const pace = paceWord(row.usedPct, row.elapsedPct);
+    // After its reset the number is the window before's: said, not drawn as a bar.
+    const over = resetPassed(row.resetsAt, nowMs);
+    const pace = over ? { text: '' } : paceWord(row.usedPct, row.elapsedPct);
     const refused = quotaRefusalText(row, nowMs);
     const money = row.subscription?.windowUsd == null
       ? blank()
@@ -573,8 +575,8 @@ function budgetWeekLines(body, model, { width, narrow, nowMs }) {
       : visibleLength(`${name} `) + 46;
     // The meter is capped: past 64 cells a longer bar says nothing more, so
     // the extra width at 200 columns goes to the row's words instead.
-    const bar = meterBar(row.usedPct, row.elapsedPct, Math.max(4, Math.min(64, width - tail - 2)), { ansi: meterAnsi() });
-    const severity = refused ? 'red' : row.usedPct >= 80 ? 'red' : row.usedPct >= 50 ? 'amber' : 'green';
+    const bar = meterBar(over ? 0 : row.usedPct, over ? null : row.elapsedPct, Math.max(4, Math.min(64, width - tail - 2)), { ansi: meterAnsi() });
+    const severity = refused ? 'red' : over ? 'green' : row.usedPct >= 80 ? 'red' : row.usedPct >= 50 ? 'amber' : 'green';
     body.row(
       narrow
         ? compactRow([
@@ -592,10 +594,10 @@ function budgetWeekLines(body, model, { width, narrow, nowMs }) {
         ], { width }),
       { kind: 'page', page: 'budget', pool: row.name },
     );
-    const reset = narrow
+    const reset = over ? 'reset since this reading' : narrow
       ? `resets ${row.resetsAt ? untilText(row.resetsAt, nowMs) : blank()}`
       : `resets ${row.resetsText ?? blank()}`;
-    const elapsed = percentText(row.elapsedPct);
+    const elapsed = over ? null : percentText(row.elapsedPct);
     body.push(dimText(
       `   ${[reset, ...(narrow ? [row.subscription?.windowUsd == null ? null : money] : [elapsed ? `${elapsed} elapsed` : null, refused ?? pace.text ?? null])].filter(Boolean).join(' · ')}`,
       width,

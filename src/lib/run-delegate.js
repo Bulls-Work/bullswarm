@@ -3,6 +3,7 @@
 // optional timeout, the decoded event stream, and the process tree ended on
 // cancellation.
 
+import { assertCliAccess } from './login-access.js';
 import { spawn } from 'node:child_process';
 import { writeFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -48,11 +49,14 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
   // realpath: getcwd() resolves symlinks (macOS /var -> /private/var), so an
   // unresolved PWD would disagree with cwd and defeat wrong-repo detection.
   const resolvedDir = realpathSync(resolve(targetDir));
+  const env = workerEnv(connector, opts.env, resolvedDir);
+  // A script that only imports this code must not start work on a real login.
+  assertCliAccess(`Starting ${argv[0]}`, env);
 
   return new Promise((resolvePromise) => {
     const child = spawn(argv[0], argv.slice(1), {
       cwd: resolvedDir,
-      env: workerEnv(connector, opts.env, resolvedDir),
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: opts.processGroup === true,
     });

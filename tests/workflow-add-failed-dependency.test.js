@@ -2,6 +2,7 @@
 // or blocked step. The add is still applied; the caller is warned, in text and
 // in --json `waitsOnFinished`. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

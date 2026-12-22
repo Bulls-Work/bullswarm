@@ -7,6 +7,7 @@
 //   L2. spawnSync: a small sample against the real `bullswarm` binary, to
 //       lock in the user-facing contract (real exit code, real stdio, real
 //       environment) that in-process calls can't observe.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';

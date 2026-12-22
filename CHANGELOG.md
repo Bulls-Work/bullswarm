@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `bullswarm run --use-pool <pool or label>` runs a task on the pool you name. Until now you had to avoid every other pool. An unknown name exits 2 before anything starts and lists the pools.
+- `bullswarm run --use-provider` refuses a name no pool uses (exit 2) instead of failing later with `no model on the … tier`. For a pool id or label it points to `--use-pool`.
+- When no pool can take a step, the message names a pool you closed (`caps set-pool <pool> 0`) first. It named only the other held pools, and called the closed one `capable, but no pick was made`.
+- `workflow runs result` and `workflow watch` say `result ready` only for a completed run. A partial run says how many steps are unfinished. JSON output and exit codes are unchanged.
+- The Budget, Fleet and Home pages say `reset since` for a used percentage whose window is already over, as `bullswarm pools` does. They drew a full bar and a pace for a week that had ended.
+- A login whose weekly window has just reset keeps its weekly pace when an external meter sampler blanks the number at the reset. It had no paced window for up to ten minutes, so routing could pick it in the wrong order.
+- `bullswarm strategy refresh` no longer stops with `write EPIPE` when a `claude` command exits before it reads its input. That login is reported as failed, with the exit code and the command's own words, and the refresh goes on. A tier with no model because its logins are signed out now names them instead of saying `no classified model`.
+- `bullswarm place` no longer offers a login that jobs already stay away from: one on hold after provider errors in a row, one whose provider refused it (no seat or plan), or one with any usage window at its limit. It used to check only the 5-hour window and the window it paces by.
+- Only Bullswarm's own commands may use your real logins. A script that imports Bullswarm's source is refused before it reads a login file, asks the macOS keychain or starts a worker CLI with your home folder. For contributors: `npm test` gives the tests an empty home folder, and every test file refuses to run with the real one.
+
 ## 0.43.15 — A 5-hour window counts as open right after its reset
 
 - A Claude login whose 5-hour window has just reset counts as open at once. With an external meter sampler (`BULLSWARM_METER_SNAPSHOT_DIR`), the sampler may blank the number when the window resets. Bullswarm read that as unknown: `bullswarm pools` said `5h=?->100%` for up to ten minutes and routing ranked the login last. It now reads 0% of a new window, as it already did for its own readings.

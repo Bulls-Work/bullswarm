@@ -3,6 +3,7 @@
 // read `unmetered surplus=0` and routing reached it only once every metered
 // pool had fallen behind, so its 5h windows expired unused.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

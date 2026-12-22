@@ -4,6 +4,7 @@
 // made-up names only; the thresholds and the check cadence are shrunk through
 // the runner's test hooks.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

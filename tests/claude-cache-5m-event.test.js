@@ -4,6 +4,7 @@
 // whose attempt carries claudeCache5m; the event must carry it too, and an
 // attempt without it must not gain the field.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

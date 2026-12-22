@@ -3,6 +3,7 @@
 // row's `longContext` rates, each request on its own. Claude's transcript
 // records carry no tier, so the price row's `thresholdTokens` decides it.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

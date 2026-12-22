@@ -4,6 +4,7 @@
 // produced), and, in an isolated run, a git-ignored deliverable path
 // (isolation copies back only files git would track).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

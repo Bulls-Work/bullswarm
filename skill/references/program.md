@@ -425,6 +425,9 @@ and leave routing more pools to pace across. `route` narrows that first:
 providers (claude-code, codex, grok, …), and `independentOf` names steps this
 step depends on (directly or through others) whose providers it must not use.
 A route that leaves no free pool sends the step back to you at once.
+For one `bullswarm run`, `--use-pool <pool or label>` is `pools.use`: to run
+on one login, name it rather than avoiding every other one. `--use-provider`
+takes a provider, never a pool label; an unknown name exits 2.
 
 `independentOf` is an opt-in, not the default for a review: add it only for your
 own reason (you want a different model family's view, the owner asked for it, a

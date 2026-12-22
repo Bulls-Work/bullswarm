@@ -43,7 +43,7 @@ export function activeHold(pool, now = Date.now()) {
  *     passed here, since routing chose that pool, not the caller;
  *   - the step's route lists it in `pools.use`, or lists its provider (the
  *     pool name up to the first colon) in `providers.use`
- *     (`bullswarm run --use-provider command-code`).
+ *     (`bullswarm run --use-pool`, `bullswarm run --use-provider command-code`).
  * An avoid list (`--avoid-pool`, `--avoid-provider`, `pools.avoid`,
  * `providers.avoid`) and `independentOf` only narrow routing's own choice:
  * they never pin, even when they leave the held pool the only one.

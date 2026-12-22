@@ -28,7 +28,7 @@ import { appendRollupIndex, readRollup, rollupIndexPath, writeLegacyRollup, writ
 import { readGoalCaller, readGoalProject } from './goal.js';
 import { goalColumnText } from './goal-column.js';
 import { projectName } from '../lib/project.js';
-import { isTerminalWorkflowStatus } from './status.js';
+import { endedOutcomeText, isTerminalWorkflowStatus } from './status.js';
 import { deserializeV2ResultEnvelope, formatV2HandbackLines, formatV2ProofLine, summarizeV2Result } from './v2-outcome.js';
 import { aggregateAttemptUsage } from './rollup.js';
 import { helpText, usageLine } from '../help.js';
@@ -519,7 +519,9 @@ function runsResult(idToken, opts, { ensureHome } = {}) {
     return 0;
   }
   console.log(`# workflow result  ${stable.runId}  (${stable.shortId ?? 'no shortId'})`);
-  console.log(`# status  ${stable.status}  result ready`);
+  // Only a completed run has its result ready; a partial one says how much is unfinished.
+  const outcomeText = endedOutcomeText(stable.status, state);
+  console.log(`# status  ${stable.status}${outcomeText ? `  ${outcomeText}` : ''}`);
   const v3 = isProgramV3(state?.program);
   if (!v3) console.log(`# verified  ${stable.verified ? 'yes' : 'no'}`);
   console.log(`# outcome  ${stable.reason}`);

@@ -3,6 +3,7 @@
 // dashboard (run-view.js, step-view.js, home-model.js), not dim like a
 // row with no role.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -5,6 +5,7 @@
 // 3 hours). `bullswarm run` keeps answering at once: its caller is waiting
 // on it.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

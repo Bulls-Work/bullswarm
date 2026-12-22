@@ -3,6 +3,7 @@
 // rotation that never leaves a round all on correctness. Also the 5h reading
 // whose reset has passed (Second Mate, 23:00:41Z). Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseProgramV3, storedProgramV3 } from '../src/workflow/program-v3.js';

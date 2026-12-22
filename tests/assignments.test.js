@@ -3,6 +3,7 @@
 // Every test owns a temp BULLSWARM_HOME; nothing here touches the real home
 // and nothing dispatches a provider. The CLI layer is exercised against the
 // real `bullswarm.js` binary so the printed contract is observed, not assumed.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

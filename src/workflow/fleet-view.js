@@ -3,7 +3,7 @@
 // documented { kind: 'edit' } region and the existing tab actions for it.
 
 import { STRATEGY_TIERS } from '../lib/strategy.js';
-import { METER_COLORS, untilText } from './usage-view.js';
+import { METER_COLORS, resetPassed, untilText } from './usage-view.js';
 import { compactRow, cut, tabsRow } from './dash-kit.js';
 
 const SGR = /\x1b\[[0-9;]*m/g;
@@ -120,10 +120,11 @@ function poolBlurb(pool, nowMs) {
   const window = pool?.pacingWindow === 'monthly' || pool?.pacingWindow === 'weekly'
     ? `${pool.pacingWindow} window`
     : pool?.pacingWindow === '5h' ? '5-hour window' : null;
-  const used = pool?.usedPct == null ? null : `${numberText(pool.usedPct)}% used`;
-  const elapsed = pool?.elapsedPct == null ? null : `${numberText(pool.elapsedPct)}% elapsed`;
+  const over = resetPassed(pool?.paceResetsAt ?? pool?.resetsAt, nowMs);
+  const used = pool?.usedPct == null ? null : `${numberText(pool.usedPct)}% used${over ? ' (reset since)' : ''}`;
+  const elapsed = pool?.elapsedPct == null || over ? null : `${numberText(pool.elapsedPct)}% elapsed`;
   const resetAt = pool?.paceResetsAt ?? pool?.resetsAt ?? null;
-  const reset = resetAt ? `resets ${untilText(resetAt, nowMs)}` : null;
+  const reset = resetAt && !over ? `resets ${untilText(resetAt, nowMs)}` : null;
   return [
     window,
     used && elapsed ? `${used} of ${elapsed}` : (used || elapsed || 'no meter'),

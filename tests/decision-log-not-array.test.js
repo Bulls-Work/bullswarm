@@ -1,6 +1,7 @@
 // A state.json whose decisionLog is present but not an array must not make a
 // dispatch throw after the worker ran. Writers set the bad value aside; read-only
 // loaders treat it as empty and never write.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';

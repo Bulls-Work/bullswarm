@@ -2,6 +2,7 @@
 // runtime wiring through the real dispatch and the real runner, with a fake
 // worker (watchOnce), temp git repos and made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

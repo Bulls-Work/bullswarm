@@ -2,6 +2,7 @@
 // caller started with. Every test injects a fake live builder; none may reach
 // the real buildPoolsLive, which discovers every login on the machine.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

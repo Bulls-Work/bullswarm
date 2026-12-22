@@ -4,6 +4,7 @@
 // reads ~/.bullswarm: pools load with `accounts: []`, discovery uses an
 // injected executor, and plan validation runs against a temp BULLSWARM_HOME.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -2,6 +2,7 @@
 // observations. These tests hold them to that: neither may rewrite state.json
 // (audit findings D3 and D1).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';

@@ -75,7 +75,7 @@ const TABLE = {
   run: [
     'lane', 'add-dir', 'task-file', 'prompt', 'effort', 'reasoning', 'model', 'timeout',
     'heartbeat', 'dry-run', 'json', 'no-caller', 'answer-schema', 'no-citation-check', 'no-retry',
-    'avoid-pool', 'use-provider', 'avoid-provider', 'check', 'check-timeout', 'caller', 'no-wait',
+    'use-pool', 'avoid-pool', 'use-provider', 'avoid-provider', 'check', 'check-timeout', 'caller', 'no-wait',
     'connected-tools',
   ],
   health: ['json'],

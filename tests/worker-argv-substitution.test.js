@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { argvWithModel, followUpArgv, substituteArgv } from '../src/lib/worker-argv.js';

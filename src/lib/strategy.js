@@ -3,6 +3,7 @@
 // connector JSON. Core only executes and normalizes those declarations.
 
 import { execFile } from 'node:child_process';
+import { assertCliAccess } from './login-access.js';
 import { isFreeModel } from './usage.js';
 import {
   compareVersions, generationFallback, modelRanking, versionLabelParts,
@@ -1003,6 +1004,8 @@ export function parseDiscoveredModels(output, discovery = {}) {
 // synchronous list command (some take 15 s or more) would freeze the event
 // loop while the protocol handshakes of other providers wait on their timers.
 function defaultExecutor(command, args, opts) {
+  // Starting the real CLI with the real home reads its login.
+  assertCliAccess(`Starting ${command} for model discovery`, opts?.env);
   return new Promise((resolve, reject) => {
     const child = execFile(command, args, {
       encoding: 'utf8',
@@ -1217,6 +1220,8 @@ export function applyNewPoolSeeds(state, {
   return { seeded, updatedDiscoveries, report };
 }
 
+// A refused login (login-access.js) ends the refresh: recorded as a failed
+// discovery it would count as a refresh done and put off the real one.
 export async function discoverConnectorModels(connector, {
   executor = defaultExecutor, provider = null, providerExecutor = null,
 } = {}) {
@@ -1237,6 +1242,7 @@ export async function discoverConnectorModels(connector, {
       // how many it reached; kept so a cut-short pass shows in the report.
       if (result?.probes && typeof result.probes === 'object') probes = result.probes;
     } catch (err) {
+      if (err?.code === 'login_access_refused') throw err;
       error = err.message;
     }
   } else if (discovery?.cmd?.length) {
@@ -1247,6 +1253,7 @@ export async function discoverConnectorModels(connector, {
       });
       discovered = parseDiscoveredModels(output, discovery).map((id) => ({ id }));
     } catch (err) {
+      if (err?.code === 'login_access_refused') throw err;
       error = err.message;
     }
   }
@@ -1660,11 +1667,17 @@ export function buildStrategy({ connectors, pools, state, discoveries, openRoute
   for (const tier of tiers) {
     const context = TIER_CONTEXTS[tier];
     const candidates = [];
+    const signedOut = [];
     for (const pool of pools) {
       // A pool whose sign-in is dead runs nothing now, so it is not the tier's
       // recommendation. Its own suggestion above stays: apply writes the pool's
       // rungs from it, and they must be there when it is signed in again.
-      if (pool.enabled === false || pool.meterSignInFailed === true || windowSpent(pool)) continue;
+      if (pool.enabled === false) continue;
+      if (pool.meterSignInFailed === true) {
+        if (supportsContext(pool, context)) signedOut.push(pool.name);
+        continue;
+      }
+      if (windowSpent(pool)) continue;
       if (!supportsContext(pool, context)) continue;
       const discovery = rankedDiscoveries[pool.name];
       // The same exclusions the pool's own suggestion honours, so a tier is
@@ -1692,6 +1705,8 @@ export function buildStrategy({ connectors, pools, state, discoveries, openRoute
       assignment: configured,
       recommended: recommendedView(candidates[0], true),
       requirements: context,
+      // Only when the tier has no model because its logins are signed out.
+      ...(!candidates.length && signedOut.length ? { signedOut } : {}),
       candidates: candidates.slice(0, 8).map((candidate) => ({
         pool: candidate.pool,
         ...candidateView(candidate),

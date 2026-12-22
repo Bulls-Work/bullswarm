@@ -1,5 +1,6 @@
 // `bullswarm update`: install-shape detection, registry read, and the three
 // upgrade paths, each exercised without a network, an npm, or a git.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';

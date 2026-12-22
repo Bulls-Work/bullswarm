@@ -1,6 +1,7 @@
 // preparePools gates: sign-in-dead and spent pools drop out; ignoreBurstGate
 // keeps both; a strictPool pin defines the whole universe.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { preparePools, meterSignInDead } from '../src/workflow/dispatch-pools.js';

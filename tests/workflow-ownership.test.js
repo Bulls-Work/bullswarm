@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -2,6 +2,7 @@
 // bs-cf-pool-1123, bs-cf-pool-golive-1123; Charlie OK'd release 2026-11-24):
 // - a pool can take build steps only when the step carries a machine check;
 // - model discovery keeps ids with an `@` (every Workers AI id is `@cf/...`).
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { preparePools } from '../src/workflow/dispatch-pools.js';

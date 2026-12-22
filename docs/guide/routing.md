@@ -124,9 +124,12 @@ avoids providers that worked on named upstream steps, only for your own reason
 another provider may still serve the same model, so name `providers` or
 `pools` when the model family matters. Use
 `providers.use` / `providers.avoid` to select provider families, or
-`pools.use` / `pools.avoid` for exact pool ids. Accounts served by one provider
+`pools.use` / `pools.avoid` for exact pool ids (`bullswarm run --use-pool` and
+`--avoid-pool` for one run). Accounts served by one provider
 count as one family. A route that leaves no free pool sends the step back to
-you at once, as no eligible pool or with each pool's reason; it never waits.
+you at once, as no eligible pool or with each pool's reason; it never waits. A
+pool closed with `bullswarm caps set-pool <pool> 0` is named first, as
+`<pool> closed (pool cap 0)`, so you see the pool you asked for.
 
 ```json
 {

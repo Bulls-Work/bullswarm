@@ -1,6 +1,7 @@
 // A caller's exact model: `model` on a v3 step, `--model` on bullswarm run
 // (src/lib/model-pin.js). Only pools that can say they run the model stay
 // eligible, and nothing substitutes another model.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

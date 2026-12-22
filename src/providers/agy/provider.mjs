@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { MeterError, snapshot } from '../../provider-kit.js';
 import { REASONING_LEVELS } from '../../lib/reasoning.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
+import { assertCliAccess } from '../../lib/login-access.js';
 
 export const name = 'agy';
 export const displayName = 'AGY';
@@ -177,6 +178,8 @@ function underTest(env = process.env) {
 }
 
 function runAgy({ command, args, env, timeoutMs }) {
+  // Starting the real CLI with the real home reads its login.
+  assertCliAccess('Starting agy', env);
   return new Promise((resolve, reject) => {
     const child = execFile(command, args, {
       env, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024,
@@ -333,6 +336,8 @@ export async function readUsage(pool, ctx = {}) {
     });
     result = await shared.result;
   } catch (error) {
+    // Refused to a foreign script: no fault of the login (meters/registry.js).
+    if (error?.code === 'login_access_refused') throw error;
     if (error?.code === 'ENOENT') throw new AgyMeterError('agy is not on PATH', 'no_bin');
     if (error?.killed || error?.signal === 'SIGTERM' || error?.code === 'ETIMEDOUT') {
       throw new AgyMeterError(`agy /usage took longer than ${USAGE_TIMEOUT_MS / 1000} s`, 'timeout');

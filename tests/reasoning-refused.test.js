@@ -6,6 +6,7 @@
 // `Unknown effort "medium". Supported: off, low, high, max.` (exit 1, ~1.6 s),
 // and 4 steps spent their one retry on the identical refusal. grok (`max`,
 // 24 Nov) and agy (`conflicts with --effort=medium`, 5 Dec) did the same.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

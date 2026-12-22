@@ -4,6 +4,7 @@
 // step read "capable, but no pick was made"). `run --dry-run` leaves out a
 // pool closed by a cap of 0, as dispatch does (grok and cowcow, 5 Dec).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

@@ -6,6 +6,7 @@
 //            passed in round 2 of 3 on check's evidence; gate `approve` left
 //            waiting; each `count` and `check` attempt has a checked answer.
 //   5r8jyi — `bullswarm run --answer-schema`: one step, answer {"words":13}.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

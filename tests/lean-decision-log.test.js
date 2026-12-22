@@ -2,6 +2,7 @@
 // (state.js leanRow): no usage, no forecast, no routing candidates. A waiting
 // `bullswarm run` held 200-320 MB of full rows for as long as it lived.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, {

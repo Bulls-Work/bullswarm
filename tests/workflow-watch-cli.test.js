@@ -5,6 +5,7 @@
 // running: the step's persisted stream is the real one, and the watcher's
 // clock is set to minutes after its last recorded event.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

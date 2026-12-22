@@ -3,6 +3,7 @@
 // a read-only wait that returns each named step's, gate's or loop's facts and
 // checked answer. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

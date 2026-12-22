@@ -3,6 +3,7 @@
 // table, filters, search, Home, waiting lines and the detail pages must render
 // exactly as before: the list reads no event, and a page that needs events
 // reads a fresh detail row.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';

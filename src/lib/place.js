@@ -5,7 +5,8 @@
 // pool list it already has (the pools cache, or a live read of the claude pools). Ranking is the pacing-window
 // catch-up routing uses as pace surplus, highest first.
 
-import { LAPSED_KEY_ERROR } from '../meters/framework.js';
+import { LAPSED_KEY_ERROR, windowSpent } from '../meters/framework.js';
+import { errorHoldActive, errorHoldText } from './error-hold.js';
 import { meterSignInDead, meterSignInText } from '../workflow/dispatch-pools.js';
 
 const FIVE_HOUR_MS = 5 * 3600_000;
@@ -84,6 +85,9 @@ function exclusionReason(pool, { fiveHourCap, avoid, now }) {
   }
   if (pool.reserve && typeof pool.reserve === 'object') return 'reserved';
   if (meterSignInDead(pool, now)) return meterSignInText(pool, now);
+  // Provider errors in a row, or a refused login: no job goes there, so no
+  // long-lived session starts there either.
+  if (errorHoldActive(pool, now)) return errorHoldText(pool.errorHold, now);
   // A lapsed access key is no broken login: it is judged on its last reading,
   // and opening a session there renews the key.
   if (typeof pool.meterError === 'string' && pool.meterError.trim() && pool.meterError !== LAPSED_KEY_ERROR) return `meter error: ${pool.meterError.trim()}`;
@@ -96,6 +100,10 @@ function exclusionReason(pool, { fiveHourCap, avoid, now }) {
     return `5h used ${numText(pool.fiveHourUsedPct)}% >= cap ${numText(fiveHourCap)}%`;
   }
   if (windowNow(pool, now).used >= SPENT_PCT) return `window spent (used ${numText(pool.usedPct)}%)`;
+  // Any other window job routing calls closed: a second pacing window, or the
+  // 5h wall (99%) when the caller's cap is above it.
+  const spent = windowSpent(pool, now);
+  if (spent) return spent.usedPct == null ? `${spent.window} window spent` : `${spent.window} window at ${numText(spent.usedPct)}%, closed to jobs`;
   if (avoid.some((token) => matches(pool, token))) return 'avoid';
   return null;
 }
@@ -147,7 +155,7 @@ function moveOf(currentPool, pick, now, reason) {
     return {
       login,
       moveSuggested: false,
-      moveReason: `${login} ${meterSignInDead(currentPool, now) ? 'cannot be used' : 'is past its limit'} (${why}) and nothing better is free (${numbers})`,
+      moveReason: `${login} ${meterSignInDead(currentPool, now) || errorHoldActive(currentPool, now) ? 'cannot be used' : 'is past its limit'} (${why}) and nothing better is free (${numbers})`,
     };
   }
   if (pick.login === login) {

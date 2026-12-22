@@ -4,6 +4,7 @@
 // with one sentence and exit 2 and write nothing; `workflow cancel` still
 // finalizes a v2 run that never finished. A legacy run's show, result, watch
 // and tui print a short summary from its own files instead of refusing.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -4,6 +4,7 @@
 //
 // Every case runs on a throwaway BULLSWARM_HOME holding only the echo test
 // pool, with the packaged providers off. Nothing here reaches dispatch.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

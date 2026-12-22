@@ -53,6 +53,19 @@ export function windowUsable(window, nowMs) {
 }
 
 /**
+ * A weekly or monthly window as last read. At its reset the sampler blanks the
+ * number and keeps it as `last_utilization`; without a number the pool has no
+ * paced window. Put back beside its past reset, it is judged as this home's own
+ * reading of a finished window is. The 5h window needs no number once its
+ * reset has passed (config.js fiveHourFromReading).
+ */
+function windowBeforeReset(window, nowMs) {
+  const last = usedPctOf(window.last_utilization);
+  if (window.window_reset !== true || usedPctOf(window.utilization) != null || last == null) return window;
+  return Date.parse(window.resets_at ?? '') <= nowMs ? { ...window, utilization: last } : window;
+}
+
+/**
  * A reading from a sampler file, or null when the file cannot answer (absent,
  * undated, older than SNAPSHOT_FRESH_MS, or older than a quota refusal this
  * home recorded, which stays the stronger evidence). A status-line sample can
@@ -71,7 +84,10 @@ function snapshotReading(external, cached, nowMs) {
   const snapshot = { ...external };
   const filled = [];
   for (const key of SNAPSHOT_WINDOWS) {
-    if (snapshot[key] && typeof snapshot[key] === 'object') continue;
+    if (snapshot[key] && typeof snapshot[key] === 'object') {
+      if (key !== 'five_hour') snapshot[key] = windowBeforeReset(snapshot[key], nowMs);
+      continue;
+    }
     if (windowUsable(cached?.[key], nowMs)) {
       snapshot[key] = { ...cached[key], source: 'cache' };
       filled.push(key);
@@ -488,6 +504,9 @@ export async function getMeterReading(pool, opts = {}) {
       const result = { snapshot, source: 'live', ...paceSnapshot(snapshot, nowMs) };
       return heldMarker ? readingWithMarker(result, snapshot) : result;
     } catch (err) {
+      // Refused to a program that is not Bullswarm: says nothing about the
+      // login, so no hold may keep the real Bullswarm from reading it.
+      if (err?.code === 'login_access_refused') throw err;
       const hold = holdForError(err, nowMs);
       const holdUntil = nowMs + hold.retry_after_ms;
       try { cache.putHold(pool, hold); } catch { /* negative cache is best effort */ }

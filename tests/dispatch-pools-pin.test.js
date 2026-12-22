@@ -1,6 +1,7 @@
 // A provider-qualified model pin ('anthropic/claude-x') keeps only pools whose
 // connector.profile.providerId matches the prefix; pools with no providerId stay.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { preparePools } from '../src/workflow/dispatch-pools.js';

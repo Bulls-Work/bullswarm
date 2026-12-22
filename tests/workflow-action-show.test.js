@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,

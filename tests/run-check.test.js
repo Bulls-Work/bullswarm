@@ -3,6 +3,7 @@
 // step, in the order given; `--check-timeout` sets timeoutSec on every item.
 // Without --check the program, goal and verdict are exactly as before.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

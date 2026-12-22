@@ -10,6 +10,7 @@
 // The synthetic state below has the shape of a real one; the recorded example
 // this was written from is `.build-inputs/legacy-run/state.json`.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, existsSync, rmSync, statSync } from 'node:fs';

@@ -4,6 +4,7 @@
 // owner lost the lock to a breaker; its owner write could then land in the
 // next holder's fresh lock, and the breaker's remove could race that write.
 // Each test runs in a throwaway bullswarm dir; no worker CLI, no ~/.bullswarm.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';

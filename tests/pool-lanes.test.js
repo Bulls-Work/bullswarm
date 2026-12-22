@@ -2,6 +2,7 @@
 // (state.strategy.laneOverrides[pool]) when there is one, else the lanes its
 // connector ships. Routing, `bullswarm pools`, strategy inventory, the
 // workflow pin checks and a pinned dispatch all read the same answer.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

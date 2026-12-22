@@ -14,6 +14,7 @@
 // discovery list, and every dispatch injects watchOnce and refreshPools. The
 // loader is given `accounts: []`, so no Claude login is scanned.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

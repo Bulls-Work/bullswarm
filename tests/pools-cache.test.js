@@ -1,6 +1,7 @@
 // The shared pools cache: N Claude sessions asking for `pools --json` at once
 // cost one meter build, not N (measured 2026-10-20: 11 concurrent builds at
 // 260-345 MB each from the mod's status line).
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, closeSync, mkdirSync, mkdtempSync, existsSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';

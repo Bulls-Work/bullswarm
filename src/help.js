@@ -366,8 +366,9 @@ const runText = rich({
     { flag: '--no-retry', desc: 'one attempt only; without it the step gets its one automatic retry (a usage limit is never retried)', default: 'off — one retry' },
     { flag: '--caller <name>', desc: "this launch's caller name for the concurrency caps (`bullswarm caps`); without it the caller is found from BULLSWARM_CALLER, the herdr pane, or the launch directory", default: 'found from the pane or directory' },
     { flag: '--no-wait', desc: 'refuse at once (exit 1) when this caller already has as many steps running or queued as its cap allows; the launch check is a fast path and the slot is also checked when it is taken, so the run never queues; without it the run is queued and starts when a slot frees', default: 'off — queue over the cap' },
+    { flag: '--use-pool <pool,...>', desc: 'route only to these pools (a pool id or its `pools label` label; a label is noted on stderr as its pool id); it counts as your pin, so a pool held with --allow-pinned still takes it; a name that is no configured pool or label exits 2 before anything starts and lists the pools; with --avoid-pool the avoided pools are taken out, and if none is left it exits 2' },
     { flag: '--avoid-pool <pool,...>', desc: 'never route this task to these pools (a pool id or its `pools label` label; a label is noted on stderr as its pool id, also when that pool is no longer configured); a name that is neither a pool id nor a label prints a warning on stderr and the run goes on' },
-    { flag: '--use-provider <provider,...>', desc: 'route only to pools of these providers' },
+    { flag: '--use-provider <provider,...>', desc: 'route only to pools of these providers; a name no configured pool uses exits 2 before anything starts and lists the providers (a pool id or label says to use --use-pool instead); with --use-pool both must hold, and if no enabled pool is left it exits 2' },
     { flag: '--avoid-provider <provider,...>', desc: 'never route to pools of these providers; a name that matches no provider prints a warning on stderr and the run goes on' },
     { flag: '--timeout <seconds>', desc: 'hard wall-clock limit per attempt, a plain number of seconds from 1 to 604800 (7 days; anything else exits 2): the worker is killed after that many seconds, the verdict reads `timeout after <N>s` with failure kind interrupted (a process failure, so the one retry runs unless --no-retry)', default: 'none — the delegate is allowed to run to completion' },
     { flag: '--heartbeat <seconds>', desc: 'print one compact progress heartbeat to stderr per interval without streaming delegate output; a plain number of seconds from 1 to 604800 (anything else exits 2)', default: 'off' },
@@ -804,7 +805,7 @@ const strategyHoldText = rich({
     + 'With --allow-pinned the pool stays out of every pick routing makes on its own, but a run that pins it on purpose may still use it; '
     + '`bullswarm pools` then adds `· pinned runs allowed`. These count as pinned: the run pin (workflow goal --worker-pool, '
     + 'a step restart onto the pool) and a step route that names the pool in pools.use or its provider in providers.use '
-    + '(run --use-provider command-code). An avoid list (--avoid-pool, --avoid-provider, pools.avoid, providers.avoid) is not a pin, '
+    + '(run --use-pool, run --use-provider command-code). An avoid list (--avoid-pool, --avoid-provider, pools.avoid, providers.avoid) is not a pin, '
     + 'even when it leaves the held pool the only one, and neither is a gate retry on the pool a step already ran on. '
     + 'A plain hold keeps pinned runs out too. Holding the pool again replaces the hold, so leaving out --allow-pinned turns it off.',
   args: [{ name: '<pool>', desc: 'pool id or label' }],

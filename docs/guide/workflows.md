@@ -515,6 +515,11 @@ run is view-only: its `your call` text names `workflow resume` and
 `plan revise`, which now exit 2 on it. Start a new run with a program you
 write instead.
 
+The text form says `result ready` only for a completed run. A partial run says
+how many steps did not succeed (`# status  partial  1 of 3 steps unfinished`),
+and a cancelled one only `# status  cancelled`. The `--json` output is the same
+for every status.
+
 ```bash
 # the compact result: status, verified (v2), reason, every action with a v3 step's answer, usage, and next
 bullswarm workflow runs result ab12cd --json --summary

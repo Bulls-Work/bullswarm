@@ -3,6 +3,7 @@
 // 2026-10-14T22:42Z (tests/fixtures/meters/pools-2026-10-14T2242Z.json:
 // `bullswarm pools --json` on the lead Mac, enabled pools, router fields only).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';

@@ -7,6 +7,7 @@
 // Every worker here is a local `node -e` script behind an inline event-stream
 // connector in a temporary Bullswarm home: no real pool, no network, no quota.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

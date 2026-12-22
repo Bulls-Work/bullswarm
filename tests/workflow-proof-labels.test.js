@@ -1,6 +1,7 @@
 // Stage-2 proof labels (E22, E23, §2.8, §2.10): what backs each finished
 // step, the summary's proof rows and top-level count, the end-of-run line, and
 // the rule that saved runs without the `proofLabels` marker read as before.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

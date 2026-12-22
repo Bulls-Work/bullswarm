@@ -2,6 +2,7 @@
 // step's --check with its own BULLSWARM_DEPTH and BULLSWARM_CALLER set, so a
 // check that runs tests/caller-identity.test.js used to fail on any correct
 // tree (found in the cf pool trial, order bs-cf-pool-1123, 2026-11-23).
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

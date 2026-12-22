@@ -5,6 +5,7 @@
 // the EXACT argv the watcher issues; `git` is real, against a bare repo in a
 // temp dir, so branch/commit/push behaviour is exercised for real.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
