@@ -277,3 +277,32 @@ test('dispatch: a trial provider failure holds for 30 minutes; the text says one
     assert.equal(Date.parse(stored.until) - f.clock.at, 30 * MIN);
   } finally { f.cleanup(); }
 });
+
+test('dispatch: a trial whose attempt throws frees its claim, so the next job may go at once', async () => {
+  const f = fixture();
+  try {
+    let last;
+    for (let i = 0; i < 8; i += 1) last = await f.go({ a: [providerError()] }, { strictPool: 'a', pools: [connector('a')] });
+    // The attempt that started the hold says so.
+    assert.match(last.result.verdict.why, /provider stream reported error · no job goes to a until 2026-12-18T10:15:00\.000Z, then one trial$/);
+    f.clock.at = T0 + 16 * MIN;
+    const boom = () => { throw new Error('spawn ENOENT'); };
+    await assert.rejects(f.go({ a: [boom] }, { strictPool: 'a' }), /spawn ENOENT/);
+    assert.equal(f.record().trial, undefined);
+    const next = await f.go({ a: [good] }, { strictPool: 'a' });
+    assert.deepEqual(next.sent, ['a']);
+    assert.equal(f.record(), null);
+  } finally { f.cleanup(); }
+});
+
+test('pools: a pool both cooling and held reads held, as dispatch treats it', () => {
+  const state = { pools: {} };
+  for (let i = 0; i < 9; i += 1) end(state, 'provider', T0);
+  const at = T0 + 3 * MIN;
+  const view = {
+    name: 'p', enabled: true, errorHold: held(state, at),
+    throttleCool: { at: new Date(T0).toISOString(), until: new Date(T0 + 4 * MIN).toISOString(), level: 1 },
+  };
+  assert.match(poolStatusText(view, at), /^held · 9 provider errors in a row/);
+  assert.match(poolStatusText({ ...view, errorHold: null }, at), /^cooling/);
+});

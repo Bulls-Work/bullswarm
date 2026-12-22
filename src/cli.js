@@ -148,8 +148,7 @@ function offPaceNearText(p, nowMs) {
  * A pool's status word: `disabled` (with since, by and why when recorded),
  * `not ready` for a dead sign-in or a weekly/monthly window at its limit,
  * `cooling`, a hold or a reserve, else `ready` with the 5-hour flags and an
- * off-pacing window near its limit. No pool is ever paused or benched
- * (state.js S1).
+ * off-pacing window near its limit.
  */
 export function poolStatusText(p, nowMs = Date.now()) {
   // Who disabled it, when and why, when a toggle was recorded (pool-toggle.js).
@@ -157,12 +156,14 @@ export function poolStatusText(p, nowMs = Date.now()) {
   // A dead sign-in seen by the latest meter read: not pickable, whatever the
   // cached numbers say (dispatch-pools.js meterSignInDead).
   if (meterSignInDead(p, nowMs)) return `not ready · ${meterSignInText(p, nowMs)}`;
+  // Provider errors in a row or a refused login (error-hold.js) keep pins out
+  // too, unlike a cool-off; the operator's own hold is shown before it.
+  const hold = activeHold(p, nowMs);
+  if (!hold && errorHoldActive(p, nowMs)) return `held · ${errorHoldText(p.errorHold, nowMs)}`;
   // A rate limit cooling the pool (throttle-cool.js): left out of picks until it ends.
   if (coolActive(p, nowMs)) return `cooling · ${coolText(p.throttleCool, nowMs).replace(', cooling until ', ', until ')}`;
-  // Provider errors in a row (error-hold.js): out of every pick, pins included.
-  if (errorHoldActive(p, nowMs)) return `held · ${errorHoldText(p.errorHold, nowMs)}`;
-  // The hold list and an opt-in reserve (pool-limits.js, route.js R14).
-  const hold = activeHold(p, nowMs);
+  // The hold list and an opt-in reserve (pool-limits.js, route.js R14): the
+  // operator's own text comes first.
   if (hold) return holdText(hold);
   // A weekly or monthly window at its limit keeps the pool out of every pick
   // (framework.js windowSpent), whichever window paces it: say so here, so

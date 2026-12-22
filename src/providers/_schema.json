@@ -50,6 +50,11 @@
     "strings in the provider's error output that mean this subscription's plan does not include the requested model"
   ],
   "$comment-modelPlanSignatures": "Optional. Plan-refusal wording, matched case-insensitively on the provider's error channel only (stderr, error events, the terminal record; never the agent's reply, so a connector with no event stream is read on stderr alone), after the auth and quota gates. A hit is failure kind model-not-in-plan: the step's one retry goes to another eligible pool, never to the same pool with the same model, and Bullswarm records the model under state.strategy.planExcludedModels[pool]. That model is then treated as turned off for that pool only, until strategy set-subscription changes the pool's plan or the model is turned back on for the pool. The pool itself stays pickable with its other models: this is a fact about the plan, not a spent or dead pool.",
+  "loginRefusedSignatures": [
+    "strings in the provider's error output that mean this login has no seat or plan for the CLI at all"
+  ],
+  "$comment-loginRefusedSignatures": "Optional. Login-refusal wording, matched case-insensitively (' and ’ alike) on the provider's error channel only, like modelPlanSignatures, after the auth and quota gates; never the agent's reply or tool output. A hit is failure kind auth (picked again at once on another pool) and holds the pool and its credential group with the error hold (src/lib/error-hold.js) after ONE attempt, pins included, until a trial job succeeds or the provider answers. `loginRefusedWhy` (optional, at most 160 characters) is the why the attempt ends with.",
+  "loginRefusedWhy": "why an attempt the login refusal ended carries",
   "throttleSignatures": [
     "strings in output that mean a momentary request throttle (please wait a moment and try again)"
   ],

@@ -46,7 +46,7 @@ import { createFileChangeClock } from '../lib/stale.js';
 import { authHoldActive, preparePools, retryPoolTiers, retryTierNote, selectedModel } from './dispatch-pools.js';
 import { activeCools, clearCoolLevel, recordThrottle } from '../lib/throttle-cool.js';
 import { authHoldText, clearAuthHolds, recordAuthFailure } from '../lib/auth-hold.js';
-import { activeErrorHolds, claimTrial, recordAttemptEnd } from '../lib/error-hold.js';
+import { ANSWERED_KINDS, activeErrorHolds, claimTrial, errorHoldOf, recordAttemptEnd } from '../lib/error-hold.js';
 import { createNewGroundTracker } from '../lib/new-ground.js';
 import { attemptPaths, evidenceLogFile, fileBytes, runIdFromPaths, withAttemptArtifacts } from './dispatch-attempt-files.js';
 import {
@@ -253,7 +253,7 @@ export async function dispatchV2Action(options = {}) {
   const {
     bullswarmDir, runDir = null, runId = null, shouldCancel = null, onQueued = null, dependencies = {}, noWait = false,
   } = options;
-  if (typeof bullswarmDir !== 'string' || !bullswarmDir || !options.action) return dispatchUncapped(options);
+  if (typeof bullswarmDir !== 'string' || !bullswarmDir || !options.action) return dispatchFreeingTrial(options);
   const acquire = dependencies.acquireCallerSlot ?? acquireCallerSlot;
   let caller = null;
   try { caller = runDir ? readGoalCaller(runDir) : null; } catch { caller = null; }
@@ -274,9 +274,21 @@ export async function dispatchV2Action(options = {}) {
   }
   if (slot?.cancelled) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts: [], verdict: null };
   try {
-    return await dispatchUncapped(options);
+    return await dispatchFreeingTrial(options);
   } finally {
     slot?.release?.();
+  }
+}
+
+// An error-hold trial this dispatch claimed (error-hold.js) and did not end,
+// because something threw after the claim, is freed: a claim left behind keeps
+// the pool shut for as long as this process lives.
+async function dispatchFreeingTrial(options) {
+  const openTrial = { free: null };
+  try {
+    return await dispatchUncapped(options, openTrial);
+  } finally {
+    openTrial.free?.();
   }
 }
 
@@ -361,7 +373,7 @@ async function dispatchUncapped({
   leavePools = null,
   // `(event) => void`: a pool-cap wait (see dispatchV2Action above).
   onQueued = null,
-} = {}) {
+} = {}, openTrial = {}) {
   if (!action || typeof action.id !== 'string') throw new TypeError('action is required');
   if (typeof taskText !== 'string' || !taskText) throw new TypeError('taskText is required');
   if (!Array.isArray(pools)) throw new TypeError('pools must be an array');
@@ -486,12 +498,15 @@ async function dispatchUncapped({
   // Store (or, on a success, clear) the dispatch-time sign-in hold of a pool
   // and its credential group in the Bullswarm home. A home that cannot be
   // written must not fail the step.
-  const holdSignIn = (pool, failed) => {
-    if (!bullswarmDir) return;
+  const groupNames = (pool) => {
     const group = upstreamGroupOf(pool);
-    const names = [pool.name, ...allPools
+    return [pool.name, ...allPools
       .filter((other) => group && other.name !== pool.name && upstreamGroupOf(other) === group)
       .map((other) => other.name)];
+  };
+  const holdSignIn = (pool, failed) => {
+    if (!bullswarmDir) return;
+    const names = groupNames(pool);
     try {
       if (!failed && !names.some((name) => loadState(bullswarmDir).pools?.[name]?.authHold)) return;
       updateState(bullswarmDir, (state) => {
@@ -526,17 +541,38 @@ async function dispatchUncapped({
         claim = claimTrial(state, pool.name, { id, now: now() });
         return claim === 'won' ? undefined : false;
       });
+      if (claim === 'won') openTrial.free = () => countProviderErrors(pool, null, 'interrupted', id);
       return claim;
     } catch { return 'none'; }
   };
+  // A login the provider refused (verdict `loginRefused`) holds the pool and
+  // its credential-group mates at once; a success or an answered failure on
+  // the login ends the mates' login hold too.
+  // Returns the hold when this attempt's end started or lengthened it.
   const countProviderErrors = (pool, verdict, kind, trialId) => {
-    if (!bullswarmDir) return;
+    openTrial.free = null;
+    if (!bullswarmDir) return null;
     try {
       const at = now();
       const ok = Boolean(verdict?.ok);
-      if (!ok && kind !== 'provider' && trialId == null && !loadCoreState(bullswarmDir)?.pools?.[pool.name]?.errorHold) return;
-      updateCoreState(bullswarmDir, (state) => (recordAttemptEnd(state, pool.name, { ok, kind, at, trialId }) ? undefined : false));
-    } catch { /* a home that cannot be written never fails a step */ }
+      const loginRefused = !ok && verdict?.loginRefused === true;
+      const names = groupNames(pool);
+      const records = loadCoreState(bullswarmDir)?.pools;
+      const answered = ok || ANSWERED_KINDS.has(kind);
+      const mates = names.slice(1).filter((name) => loginRefused || (answered && records?.[name]?.errorHold?.loginRefused));
+      if (!ok && kind !== 'provider' && !loginRefused && trialId == null && !records?.[pool.name]?.errorHold && !mates.length) return null;
+      const message = kind === 'provider' ? verdict?.providerMessage ?? null : null;
+      let hold = null;
+      updateCoreState(bullswarmDir, (state) => {
+        const before = state?.pools?.[pool.name]?.errorHold?.until ?? null;
+        let changed = recordAttemptEnd(state, pool.name, { ok, kind, at, trialId, loginRefused, message });
+        for (const name of mates) changed = recordAttemptEnd(state, name, { ok, kind, at, loginRefused }) || changed;
+        const after = state?.pools?.[pool.name]?.errorHold;
+        if (after?.until && after.until !== before) hold = errorHoldOf(after, at);
+        return changed ? undefined : false;
+      });
+      return hold;
+    } catch { return null; /* a home that cannot be written never fails a step */ }
   };
   const resetCoolLevel = (pool) => {
     if (!bullswarmDir) return;
@@ -959,6 +995,15 @@ async function dispatchUncapped({
     lastPool = pool;
     const connector = pool.connector ?? pool;
     const model = selectedModel(pool, effort, preferredModel);
+    // A pool whose error hold is over takes one trial job, claimed
+    // before a free model's probe asks the provider anything: a pick that loses
+    // the claim finds the pool held at the next pick and picks again.
+    const errorTrialId = `${process.pid}-${randomUUID()}`;
+    const errorTrial = claimErrorTrial(pool, errorTrialId);
+    if (errorTrial === 'lost') {
+      errorTrialLost.add(pool.name);
+      continue;
+    }
     const probe = dependencies.probeFreeModel ?? probeFreeModel;
     // A caller-supplied watchOnce is the dispatcher's worker-test seam. It is
     // not the provider CLI that a liveness probe must exercise, so leave
@@ -975,6 +1020,7 @@ async function dispatchUncapped({
       });
       if (!liveness.ok) {
         const reason = `probe: ${liveness.reason}`;
+        openTrial.free?.();
         failedProbes.add(pool.name);
         tried.add(pool.name);
         // A backoff never moves to another pool: its step goes to the caller.
@@ -990,14 +1036,6 @@ async function dispatchUncapped({
         last = { ok: false, why: reason, failureKind: 'provider', meta: { exitCode: null } };
         continue;
       }
-    }
-    // A pool whose error hold is over takes one trial job: a pick that loses
-    // the claim finds the pool held at the next pick and picks again.
-    const errorTrialId = `${process.pid}-${randomUUID()}`;
-    const errorTrial = claimErrorTrial(pool, errorTrialId);
-    if (errorTrial === 'lost') {
-      errorTrialLost.add(pool.name);
-      continue;
     }
     const ordinal = attempts.length + 1;
     const files = withAttemptArtifacts(attemptPaths(paths, ordinal));
@@ -1375,12 +1413,14 @@ async function dispatchUncapped({
     if (deadGroup) deadGroups.add(deadGroup);
     // Later runs learn of it too: the pool and its credential group are held
     // out of their picks (auth-hold.js). A success clears the hold.
-    if (kind === 'auth' && !verdict.ok) holdSignIn(pool, true);
+    // A refused login is held with the error hold instead (countProviderErrors).
+    if (kind === 'auth' && !verdict.ok && !verdict.loginRefused) holdSignIn(pool, true);
     else if (verdict.ok) holdSignIn(pool, false);
     // Every throttle cools the pool for other picks, an act step's and a
     // long named wait's included (throttle-cool.js); a usage limit never.
     const coolUntil = kind === 'throttle' && !verdict.ok ? coolPool(pool, verdict) : null;
-    countProviderErrors(pool, verdict, kind, errorTrial === 'won' ? errorTrialId : null);
+    const holdStarted = countProviderErrors(pool, verdict, kind, errorTrial === 'won' ? errorTrialId : null);
+    if (holdStarted) verdict = { ...verdict, why: `${verdict.why ?? kind} · no job goes to ${pool.name} until ${holdStarted.until}, then one trial` };
     if (verdict.ok) resetCoolLevel(pool);
     // A refusal at start: the provider refused the sign-in or the model before
     // the worker changed a file or made a tool call. It did no work, so the

@@ -13,6 +13,11 @@
 // `provider` failure holds the pool for the next length; any other end frees
 // the claim. A claim lapses when its process is gone, at the latest after
 // TRIAL_LAPSE_MS. Duration and speed are never used.
+//
+// A login the provider refuses outright (a connector's `loginRefusedSignatures`,
+// verdict `loginRefused`) holds the pool and its credential-group mates after
+// ONE attempt, on the same record with `loginRefused: true`: the same lengths
+// and trial rule, ended only by a success or an answered failure.
 
 import { isProcessAlive } from './assignments.js';
 
@@ -43,7 +48,7 @@ function trialLive(trial, now, alive) {
  * attempt's failure kind (null on success), `trialId` the claim it ran under.
  * Returns whether the state changed.
  */
-export function recordAttemptEnd(state, pool, { ok = false, kind = null, at, trialId = null } = {}) {
+export function recordAttemptEnd(state, pool, { ok = false, kind = null, at, trialId = null, loginRefused = false, message = null } = {}) {
   const record = recordOf(state, pool);
   const hasRaw = state?.pools?.[pool]?.errorHold !== undefined;
   if (ok || ANSWERED_KINDS.has(kind)) {
@@ -53,7 +58,7 @@ export function recordAttemptEnd(state, pool, { ok = false, kind = null, at, tri
   }
   const until = toMs(record?.until);
   const isTrial = trialId != null && record?.trial?.id === trialId;
-  if (kind !== 'provider') {
+  if (kind !== 'provider' && !loginRefused) {
     if (!isTrial) return false;
     delete record.trial;
     return true;
@@ -61,17 +66,21 @@ export function recordAttemptEnd(state, pool, { ok = false, kind = null, at, tri
   state.pools ??= {};
   const target = state.pools[pool] ??= {};
   const stamp = new Date(at).toISOString();
+  // The last provider error's short message, or the login refusal, names the cause.
+  const cause = loginRefused ? { loginRefused: true } : message ? { message } : {};
   if (until == null) {
     const count = (record?.count ?? 0) + 1;
-    target.errorHold = count >= ERROR_HOLD_AFTER
-      ? { count, at: stamp, heldAt: stamp, until: new Date(at + ERROR_HOLD_MINUTES[0] * 60_000).toISOString(), level: 0 }
-      : { count, at: stamp };
+    target.errorHold = count >= ERROR_HOLD_AFTER || loginRefused
+      ? { count, at: stamp, heldAt: stamp, until: new Date(at + ERROR_HOLD_MINUTES[0] * 60_000).toISOString(), level: 0, ...cause }
+      : { count, at: stamp, ...cause };
     return true;
   }
   // Held: only the trial's own failure lengthens it; jobs that were already
   // running add to the count and nothing else.
   record.count += 1;
   record.at = stamp;
+  if (loginRefused) record.loginRefused = true;
+  else if (message && !record.loginRefused) record.message = message;
   if (isTrial) {
     const level = Math.min((Number.isInteger(record.level) ? record.level : 0) + 1, ERROR_HOLD_MINUTES.length - 1);
     Object.assign(record, { heldAt: stamp, until: new Date(at + ERROR_HOLD_MINUTES[level] * 60_000).toISOString(), level });
@@ -90,7 +99,11 @@ export function errorHoldOf(record, now, alive = isProcessAlive) {
   if (until == null) return null;
   const trial = until <= now && trialLive(record.trial, now, alive);
   if (until <= now && !trial) return null;
-  return { count: record.count, at: record.at, until: record.until, trial };
+  return {
+    count: record.count, at: record.at, until: record.until, trial,
+    ...(record.loginRefused === true ? { loginRefused: true } : {}),
+    ...(typeof record.message === 'string' && record.message ? { message: record.message } : {}),
+  };
 }
 
 /** `{ [pool]: view }` for each named pool held at `now` (`names`: list or object keyed by name). */
@@ -140,10 +153,18 @@ function ageText(ms) {
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
 }
 
-/** `8 provider errors in a row, last 3m ago` (the reason, without when it is tried again). */
+/**
+ * `8 provider errors in a row (MODEL_DOWNGRADE_REJECTED), last 3m ago`, or
+ * `login refused (no seat or plan), last 3m ago` (the reason, without when it
+ * is tried again).
+ */
 export function errorHoldReason(hold, now = Date.now()) {
   const at = toMs(hold?.at);
-  return `${hold?.count} provider errors in a row${at == null ? '' : `, last ${ageText(now - at)} ago`}`;
+  const last = at == null ? '' : `, last ${ageText(now - at)} ago`;
+  if (hold?.loginRefused) return `login refused (no seat or plan)${last}`;
+  const short = typeof hold?.message === 'string' ? hold.message.replace(/ \(HTTP \d+\)$/, '').slice(0, 60) : '';
+  const message = short ? ` (${short})` : '';
+  return `${hold?.count} provider errors in a row${message}${last}`;
 }
 
 /** The reason with when it is tried again, or `one trial job running`. */
