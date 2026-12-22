@@ -8,9 +8,9 @@ A CLI that routes bounded tasks to whichever coding-agent CLI subscription
 has the most quota headroom, paced by live provider meters, verified by
 content. Published as `bullswarm` on npm.
 
-## Redesign in progress (2026-09)
+## The redesign (2026-09, landed in 0.37.0 and 0.38.0)
 
-The core is being redesigned around facts-only mechanics, four mandatory
+The core was redesigned around facts-only mechanics, four mandatory
 principles, caller-chosen options and a pattern library, for any kind of work
 rather than code only. The design, the decisions taken and the staged build
 plan are in `docs/design/redesign-mechanics-principles-options.md`, and draft
@@ -180,8 +180,8 @@ is the canonical reference for the CLI surface.
 - Every verb must work non-interactively (no TTY). The interactive wizard is
   a human convenience, never a requirement.
 - Version single source: package.json. Release via
-  `npm run release -- patch|minor|major [--title "<headline>"]`, then `git push` and
-  `git push --tags`
+  `npm run release -- patch|minor|major [--title "<headline>"]`, then push main and
+  the one new tag, never `--tags` (it sends every local tag)
   — CI publishes through npm trusted publishing (OIDC), no tokens.
 
 ## Adding a provider
@@ -203,6 +203,6 @@ the authoring method is `skill/references/providers.md`.
 1. All tests green.
 2. `npm run release -- patch --title "<headline>"` (dates `## Unreleased`
    in CHANGELOG.md, bumps package.json, creates commit + tag v*).
-3. `git push && git push --tags`.
+3. `git push origin HEAD:main`, then `git push origin vX.Y.Z` (the new tag only).
 4. GitHub Actions publishes to npm via trusted publishing; verify with
    `npm view bullswarm version`.
