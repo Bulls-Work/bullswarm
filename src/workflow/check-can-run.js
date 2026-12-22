@@ -24,9 +24,13 @@ import { execFileSync } from 'node:child_process';
 
 // Tools a project installs, never a package the worker writes for this step.
 const PYTHON_TOOLS = new Set(['pytest', 'mypy', 'ruff', 'black', 'isort', 'flake8', 'pylint', 'pyright', 'coverage', 'tox', 'nox']);
-// Assignments that change which program or module is found.
-const CHANGES_LOOKUP = /^(PATH|PYTHON\w*|VIRTUAL_ENV)=/;
+// A check that names one of these anywhere, or uses `+=`, may change which
+// program or module is found, in more ways than are worth reading (`export`,
+// `readonly`, `read PATH <file`, `printf -v PATH`): it is not looked at.
+const CHANGES_LOOKUP = /(?<![A-Za-z0-9_])(PATH|PYTHON[A-Z0-9_]*|VIRTUAL_ENV)(?![A-Za-z0-9_])|\+=/;
 const LOOK_MS = 3000;
+// The looks of one step start no later than this after the first.
+const STEP_LOOKS_MS = 6000;
 // Read no further after these: they change what runs next, or run another program.
 const STOPPERS = new Set([
   'if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'select', 'function',
@@ -153,15 +157,16 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
   try {
     if (typeof cmd !== 'string' || !cmd.trim() || !cwd || typeof env.PATH !== 'string') return none;
     const fix = 'fix the check or install it, then run the step again';
-    if (workerCanAdd(env.PATH, cwd)) return none;
+    if (CHANGES_LOOKUP.test(cmd) || workerCanAdd(env.PATH, cwd)) return none;
     let dir = cwd;
+    const began = Date.now();
     const { commands, complete, decides } = splitLeading(cmd);
     for (const [index, words] of commands.entries()) {
       const certain = complete && index >= decides;
       let at = 0;
-      // `VAR=x cmd`: an assignment of PATH, or of anything with an expansion, ends the reading.
+      // `VAR=x cmd`: an assignment with an expansion ends the reading.
       while (at < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at])) {
-        if (CHANGES_LOOKUP.test(words[at]) || hasExpansion(words[at].replace(/^[^=]*=/, ''))) return none;
+        if (hasExpansion(words[at].replace(/^[^=]*=/, ''))) return none;
         at += 1;
       }
       if (at === words.length) continue; // only plain assignments
@@ -180,10 +185,10 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
         dir = next;
         continue;
       }
-      if (program === 'export' && args.some((arg) => CHANGES_LOOKUP.test(arg))) return none;
       if (program.includes('/')) continue;
       // A name that does not decide the check needs no look.
       if (!certain) continue;
+      if (Date.now() - began > STEP_LOOKS_MS) return none;
       const found = shellFinds(program, { cwd: dir, env, exec });
       if (found === null) return none;
       if (found === '') return { refusal: `check cannot run: "${program}" is not on the PATH (${cmd}); ${fix}`, advisory: null };
@@ -202,8 +207,10 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
 /** The first refusal among a step's command checks, or null; `advisories` are the other lines. */
 export function checksCannotRun(items, options = {}) {
   const advisories = [];
+  const started = Date.now();
   for (const item of Array.isArray(items) ? items : []) {
     if (item?.type !== 'command') continue;
+    if (Date.now() - started > STEP_LOOKS_MS) break;
     const { refusal, advisory } = lookAtCheck(item.cmd, options);
     if (refusal) return { refusal, advisories };
     if (advisory) advisories.push(advisory);

@@ -117,6 +117,20 @@ test('a check the shell passes is never refused', (t) => {
   assert.equal(refused('acme-no-such-tool &>/dev/null', cwd), null, 'a background job in dash');
 });
 
+test('a check that changes where programs are found is never refused', (t) => {
+  const cwd = tempDir(t);
+  const bin = tempDir(t);
+  writeFileSync(join(bin, 'acmetool'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(bin, 'acmetool'), 0o755);
+  writeFileSync(join(cwd, 'paths.txt'), bin);
+  for (const cmd of [
+    `PATH=${bin} && acmetool`, `export PATH=${bin} && acmetool`, `readonly PATH=${bin} && acmetool`, `declare PATH=${bin} && acmetool`,
+    `typeset -x PATH=${bin} && acmetool`, 'read -r PATH <paths.txt; acmetool', `printf -v PATH %s ${bin} && acmetool`,
+    `PATH+=:${bin} && acmetool`, `export PATH+=:${bin} && acmetool`, 'FOO+=bar true',
+  ]) assert.equal(refused(cmd, cwd), null, cmd);
+  assert.match(refused('echo PATHS && acme-no-such-tool', cwd) ?? '', /is not on the PATH/);
+});
+
 test('a program an install in the step\'s folder would add is never refused', (t) => {
   const cwd = tempDir(t);
   for (const extra of ['node_modules/.bin', join(cwd, 'venv/bin'), '']) {
