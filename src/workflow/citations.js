@@ -25,11 +25,14 @@ const URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
 const CITE = /(?<![\w./~@+-])((?:~?\/)?(?:[\w.@+-]+\/)*[\w@+-][\w.@+-]*\.([A-Za-z0-9]{1,8})):(\d+)(?:-(\d+))?(?![\w:/])/g;
 // Folders such as `(main)`, `[id]`, `[[...slug]]` or `$org` (Next.js and other
 // file routers): CITE stops at the bracket, so `app/(main)/a.tsx:3` was read as
-// the absolute `/a.tsx` and a real file refused (23 Dec 2026). The path that
-// ends right where such a match begins.
+// the absolute `/a.tsx` and a real file refused (23 Dec 2026). This reads the
+// part of the path that ends right where such a match begins.
 const ROUTE_FOLDER_END = /[)\]$]$/;
-const ROUTE_FOLDERS = /(?:[\w.@+$~/-]|\([\w.@+-]+\)|\[[\w.@+-]+\]|\[\[[\w.@+-]+\]\])+$/;
+const ROUTE_FOLDERS = /(?:[\w.@+$~/-]|\([\w.@+$=-]+\)|\[[\w.@+$=-]+\]|\[\[[\w.@+$=-]+\]\])+$/;
 const ROUTE_FOLDERS_MAX = 400;
+// Text right before those folders that shows the path began earlier, in
+// characters not read here (`x/日本(main)/a.js`): only its tail is known.
+const PATH_GOES_ON = /[\p{L}\p{N})\]]$/u;
 // host:port with a domain name: example.com:8080. A bare `name.tld` only.
 // A web address with no scheme: github.com/o/r/blob/main/a.js:3 (host's last label in TLDS).
 const SCHEMELESS = /(?<![\w./@~-])(?:[a-z0-9-]+\.)+([a-z]{2,})\/[^\s"'<>`]*/gi;
@@ -52,19 +55,23 @@ export function findCitations(value) {
       if (!/[A-Za-z]/.test(ext)) continue;
       if (!path.includes('/') && TLDS.has(ext.toLowerCase())) continue;
       // `C:/repo/a.js:3` is a Windows drive path, never the posix `/repo/a.js`.
-      if (/(?:^|[^\w])[A-Za-z]:$/.test(text.slice(Math.max(0, match.index - 3), match.index))) continue;
       const lead = routeFolders(text, match.index);
+      const from = match.index - lead.length;
+      if (/(?:^|[^\w])[A-Za-z]:$/.test(text.slice(Math.max(0, from - 3), from))) continue;
       const whole = `${lead}${cite}`;
       if (seen.has(whole)) continue;
       const start = Number(a);
       const item = { cite: whole, path: `${lead}${path}`, start, end: b === undefined ? start : Number(b) };
-      // What CITE read by itself stays a path to try: `(see)/abs/a.js:3`.
-      const alts = lead ? [path] : [];
       // `"dir with space/a.js:3"`: the regex stops at the space, so the quoted
       // whole is kept as another path to try.
-      const quoted = spacedQuote(text, match.index - lead.length);
-      if (quoted) alts.push(`${quoted}${item.path}`);
-      if (alts.length) item.alts = alts;
+      const quoted = spacedQuote(text, from);
+      if (quoted) item.alt = `${quoted}${item.path}`;
+      if (lead) {
+        // What CITE read by itself: judged after the whole path, on its own.
+        const own = spacedQuote(text, match.index);
+        item.short = { path, ...(own ? { alt: `${own}${path}` } : {}), start, end: item.end };
+        if (PATH_GOES_ON.test(text.slice(Math.max(0, from - 2), from))) item.tailOnly = true;
+      }
       seen.set(whole, item);
     }
   }
@@ -293,11 +300,11 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
     const tops = [...new Set(files.map(repoOf).filter(Boolean))].slice(0, REPOS_MAX);
     return [trackedLister(dirs, group, lists), (path) => group(tops.map((top) => join(top, path))), trackedLister(tops, group, lists)];
   };
-  const judge = (item) => {
+  const judgeOne = (item) => {
     // `./src/a.js` matches a read `/repo/src/a.js`; a leading `../` stays.
-    const paths = [item.path, ...(item.alts ?? [])].map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
+    const paths = [item.path, item.alt].filter(Boolean).map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
     const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
-    const fromReads = paths.flatMap((path) => (isAbsolute(path) ? [] : [
+    const fromReads = paths.flatMap((path) => (isAbsolute(path) || item.tailOnly ? [] : [
       ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
       ...roots.map((dir) => join(dir, path)),
     ]));
@@ -310,7 +317,7 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
     // Only when no file is found at all: a file that exists where the cite
     // points, with a line past its end, stays that file's error (a deeper
     // file with the same tail must not rescue it).
-    const shortened = existing ? [] : paths.filter(shortenedCandidate);
+    const shortened = existing || item.tailOnly ? [] : paths.filter(shortenedCandidate);
     let candidates = [];
     if (shortened.length) {
       searches ??= searchesInTurn();
@@ -329,6 +336,15 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
     if (!existing && !item.path.includes('/')) return { dropped: true };
     const past = item.start < 1 ? item.start : item.end;
     return { why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' };
+  };
+  // The whole path first. The shorter reading of a path with bracket folders is
+  // what was judged before 23 Dec 2026: it may still resolve or drop a cite,
+  // and never supplies the reason it is bad.
+  const judge = (item) => {
+    const whole = judgeOne(item);
+    if (!whole.why || !item.short) return whole;
+    const short = judgeOne(item.short);
+    return short.why ? whole : short;
   };
   // A command naming no path (`ls`, relative reads) is not a read we can follow.
   return { verdicts: cites.map((item) => ({ item, ...judge(item) })), readSomething: files.length > 0 };

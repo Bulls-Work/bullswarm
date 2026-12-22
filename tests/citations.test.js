@@ -396,6 +396,23 @@ test('23 Dec 2026: folders in brackets or with a dollar sign belong to the path 
   ]);
   // A bracket that is not part of the path changes nothing.
   assert.deepEqual(checkCitations({ value: `(see)${repo}/README.md:3`, dirs: [cwd], calls }), { checked: true, total: 1, resolved: 1, bad: [] });
+  // The shorter reading (`org/s.tsx` of `$org/s.tsx`) never blocks the real file or names the reason.
+  put('org/s.tsx', 3); put('x/one/org/two.tsx', 9); put('y/one/org/two.tsx', 9);
+  mkdirSync(join(repo, '$org'), { recursive: true }); writeFileSync(join(repo, '$org', 's.tsx'), lines(9));
+  const both = [...calls, readCall(join(repo, '$org', 's.tsx'))];
+  assert.deepEqual(checkCitations({ value: '$org/s.tsx:9', dirs: [cwd], calls: both }), { checked: true, total: 1, resolved: 1, bad: [] });
+  assert.deepEqual(checkCitations({ value: 'src/$org/two.tsx:2', dirs: [cwd], calls }).bad, [{ cite: 'src/$org/two.tsx:2', why: 'no such file' }]);
+  // Dropped before (a host and port, a bare name), dropped now; a Windows path is never the posix one.
+  for (const value of ['tcp/$redis.svc:6379', 'redis/(internal)redis.svc:6379', `C:${cwd}/src/app/(main)/dev-login/client.tsx:3`]) {
+    assert.deepEqual(checkCitations({ value, dirs: [cwd], calls }), { checked: true, total: 0, resolved: 0, bad: [] }, value);
+  }
+  // Only the tail of the path is readable: it must not pass as a shortened path.
+  const read = [readCall(join(cwd, 'src/app/(main)/dev-login/client.tsx'))];
+  for (const value of ['invented/日本(main)/dev-login/client.tsx:3', 'app/[a b](main)/dev-login/client.tsx:3']) {
+    assert.equal(checkCitations({ value, dirs: [cwd], calls: read }).bad.length, 1, value);
+  }
+  put('src/app/($lang)/page.tsx', 4); put('src/app/[id=int]/page.tsx', 4);
+  assert.equal(checkCitations({ value: ['src/app/($lang)/page.tsx:4', '见src/app/[id=int]/page.tsx:4'], dirs: [cwd], calls }).resolved, 2);
   const long = findCitations(`${'(a)/[b]'.repeat(20000)}/x.js:3`);
   assert.equal(long.length, 1);
 });

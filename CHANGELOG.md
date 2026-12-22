@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The citation check reads folders such as `(main)`, `[id]`, `[[...slug]]` and `$org` as part of a path. It used to stop at the bracket, so an answer that correctly cited `src/app/(main)/page.tsx:3` was refused with `bad citation: /page.tsx:3 (no such file)`. A path that is wrong is still refused, and the message now names all of it.
+- The citation check reads folders such as `(main)`, `[id]`, `[id=int]`, `[[...slug]]` and `$org` as part of a path. It used to stop at the bracket, so an answer that correctly cited `src/app/(main)/page.tsx:3` was refused with `bad citation: /page.tsx:3 (no such file)`. A path that is wrong is still refused, and for such folders the message now names the whole path.
 
 ## 0.43.12 — Waiting runs use far less memory
 
