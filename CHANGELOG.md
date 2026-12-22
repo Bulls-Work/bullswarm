@@ -4,6 +4,7 @@
 
 - A login whose weekly window has just reset keeps its weekly pace when an external meter sampler blanks the number at the reset. It had no paced window for up to ten minutes, so routing could pick it in the wrong order.
 - `bullswarm strategy refresh` no longer stops with `write EPIPE` when a `claude` command exits before it reads its input. That login is reported as failed, with the exit code and the command's own words, and the refresh goes on. A tier with no model because its logins are signed out now names them instead of saying `no classified model`.
+- `bullswarm place` no longer offers a login that is held after provider errors in a row or a refused sign-in, or one whose monthly window is spent. Jobs already stayed away from both.
 
 ## 0.43.15 — A 5-hour window counts as open right after its reset
 
