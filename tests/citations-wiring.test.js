@@ -162,3 +162,29 @@ test('watchOnce keeps a validator\'s bad-citation kind and why (a real child pro
   assert.equal(schema.failureKind, 'schema');
   assert.match(schema.why, /^structured output invalid: \$\.where: required/);
 });
+
+test('1222: a retry that re-reads nothing may cite the files the step\'s first try read; the brief says how to cite', () => {
+  const root = mkdtempSync(join(tmpdir(), 'bs-cite-retry-'));
+  const repo = join(root, 'repo');
+  const notes = join(root, 'notes');
+  mkdirSync(join(repo, 'src'), { recursive: true });
+  mkdirSync(notes);
+  writeFileSync(join(repo, 'src', 'a.js'), 'one\ntwo\nthree\n');
+  const stream = (n) => join(root, `stream-find-attempt-${n}.jsonl`);
+  const read = (path) => `${JSON.stringify({ toolName: 'Read', arguments: { file_path: path } })}\n`;
+  writeFileSync(stream(1), read(join(repo, 'src', 'a.js')));
+  writeFileSync(stream(2), read(join(root, 'task-find-attempt-2.md')));
+  const second = (cite, options = {}) => {
+    const record = {};
+    const hooks = stepAnswerHooks({ answer: answerSchema }, { attempt: () => record, ...options });
+    const outFile = join(root, 'out-find-attempt-2.md');
+    const brief = hooks.answerBrief({ files: { outFile, streamFile: stream(2) }, targetDir: notes });
+    const answerFile = brief.match(/JSON value to this file: (\S+)/)[1];
+    writeFileSync(answerFile, JSON.stringify({ where: cite }));
+    return { brief, verdict: hooks.outputValidator(), record };
+  };
+  assert.deepEqual(second('src/a.js:3').record.citations, { checked: true, total: 1, resolved: 1, bad: [] });
+  assert.equal(second('src/gone.js:3').verdict.failureKind, 'bad-citation');
+  assert.match(second('src/a.js:3').brief, /write the whole path, from the top folder of its repository or absolute/);
+  assert.doesNotMatch(second('src/a.js:3', { citations: false }).brief, /write the whole path/);
+});
