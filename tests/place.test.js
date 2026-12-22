@@ -155,6 +155,12 @@ test('a login held after provider errors or refused, or at another window\'s lim
   assert.match(why.held, /^3 provider errors in a row, last 1m ago, trial job after /);
   assert.match(why.refused, /^login refused \(no seat or plan\)/);
   assert.equal(why.month, 'monthly window spent');
+
+  // The 5h wall is 99%: said as read, not as spent. An error hold is no limit.
+  const wall = place([pool({ name: 'claude-code:wall', fiveHourUsedPct: 99 })], { role: 'lead', fiveHourCap: 100 });
+  assert.equal(wall.excluded[0].reason, '5-hour window at 99%, closed to jobs');
+  const stuck = place([held], { role: 'lead', current: 'held' });
+  assert.match(stuck.current.moveReason, /^held cannot be used \(3 provider errors in a row/);
 });
 
 test('a pin of an excluded login is still the answer, with a warning', () => {

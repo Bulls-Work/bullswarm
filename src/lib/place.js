@@ -100,9 +100,10 @@ function exclusionReason(pool, { fiveHourCap, avoid, now }) {
     return `5h used ${numText(pool.fiveHourUsedPct)}% >= cap ${numText(fiveHourCap)}%`;
   }
   if (windowNow(pool, now).used >= SPENT_PCT) return `window spent (used ${numText(pool.usedPct)}%)`;
-  // Any other window at its limit (a monthly one beside the weekly pace).
+  // Any other window job routing calls closed: a second pacing window, or the
+  // 5h wall (99%) when the caller's cap is above it.
   const spent = windowSpent(pool, now);
-  if (spent) return `${spent.window} window spent`;
+  if (spent) return spent.usedPct == null ? `${spent.window} window spent` : `${spent.window} window at ${numText(spent.usedPct)}%, closed to jobs`;
   if (avoid.some((token) => matches(pool, token))) return 'avoid';
   return null;
 }
@@ -154,7 +155,7 @@ function moveOf(currentPool, pick, now, reason) {
     return {
       login,
       moveSuggested: false,
-      moveReason: `${login} ${meterSignInDead(currentPool, now) ? 'cannot be used' : 'is past its limit'} (${why}) and nothing better is free (${numbers})`,
+      moveReason: `${login} ${meterSignInDead(currentPool, now) || errorHoldActive(currentPool, now) ? 'cannot be used' : 'is past its limit'} (${why}) and nothing better is free (${numbers})`,
     };
   }
   if (pick.login === login) {
