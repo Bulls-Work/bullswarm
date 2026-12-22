@@ -821,7 +821,7 @@ const strategyHoldText = rich({
   next: 'bullswarm pools to see the hold; strategy unhold <pool> --yes ends it early.',
 });
 const strategyUnholdText = rich({
-  usage: 'bullswarm strategy unhold <pool> --yes', purpose: 'End a pool\'s hold now.',
+  usage: 'bullswarm strategy unhold <pool> --yes', purpose: 'End a pool\'s hold now, a hold after provider errors in a row included.',
   args: [{ name: '<pool>', desc: 'pool id or label' }], options: [{ flag: '--yes', desc: 'required approval' }],
   safety: ['changes routing immediately for new dispatches'], examples: [{ cmd: 'bullswarm strategy unhold command-code --yes' }],
   next: 'bullswarm pools to confirm.',

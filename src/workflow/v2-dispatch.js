@@ -31,7 +31,7 @@ import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { REFUSAL_TEXT, declaredDeliverable, declaredEvidence, deliverableTypeOf, failureClassOf, roleOf } from './step-vocabulary.js';
 import { poolPassesRoute, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { holdPins, poolIsPinned } from '../lib/pool-limits.js';
-import { coolPart, drainingPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 import { isV3Step } from './program-v3.js';
 import {
   evidenceEnv, evidenceFailureWhy, evidenceSchemaBaseline, evidenceScope, removeCreatedOutOfScope,
@@ -46,6 +46,7 @@ import { createFileChangeClock } from '../lib/stale.js';
 import { authHoldActive, preparePools, retryPoolTiers, retryTierNote, selectedModel } from './dispatch-pools.js';
 import { activeCools, clearCoolLevel, recordThrottle } from '../lib/throttle-cool.js';
 import { authHoldText, clearAuthHolds, recordAuthFailure } from '../lib/auth-hold.js';
+import { activeErrorHolds, claimTrial, recordAttemptEnd } from '../lib/error-hold.js';
 import { createNewGroundTracker } from '../lib/new-ground.js';
 import { attemptPaths, evidenceLogFile, fileBytes, runIdFromPaths, withAttemptArtifacts } from './dispatch-attempt-files.js';
 import {
@@ -447,20 +448,38 @@ async function dispatchUncapped({
   // The live pool cool-offs (throttle-cool.js) laid on a pool list: the
   // list may be cached from before another step's throttle, so the state
   // file is read once per pick. A home that cannot be read adds none.
+  // Error holds (error-hold.js) are read live the same way, and a hold
+  // that ended since the list was built leaves the pool view.
   const withLiveCools = (poolList, at) => {
     if (!bullswarmDir) return poolList;
     let cools;
-    try { cools = activeCools(loadCoreState(bullswarmDir)?.pools, poolList.map((pool) => pool.name), at); } catch { return poolList; }
-    return poolList.map((pool) => (cools[pool.name] && pool.throttleCool?.until !== cools[pool.name].until
-      ? { ...pool, throttleCool: cools[pool.name] } : pool));
+    let errorHolds;
+    try {
+      const records = loadCoreState(bullswarmDir)?.pools;
+      const names = poolList.map((pool) => pool.name);
+      cools = activeCools(records, names, at);
+      errorHolds = activeErrorHolds(records, names, at);
+    } catch { return poolList; }
+    return poolList.map((pool) => {
+      let view = cools[pool.name] && pool.throttleCool?.until !== cools[pool.name].until
+        ? { ...pool, throttleCool: cools[pool.name] } : pool;
+      const errorHold = errorHolds[pool.name] ?? null;
+      if (errorHold || view.errorHold) {
+        view = { ...view, errorHold };
+        if (!errorHold) delete view.errorHold;
+      }
+      return view;
+    });
   };
   // The pools that can take work now, read live, less the draining ones.
   // `coolExempt` names the pool a throttle backoff replays.
+  // Pools whose error-hold trial another job claimed first (error-hold.js).
+  const errorTrialLost = new Set();
   const prepare = (poolList, { coolExempt = null } = {}) => {
     const at = now();
     const prepared = preparePools(withLiveCools(poolList, at), action, effort, {
       preferredModel, pinSource: pinSourceNow(), strictPool, now: at, routeFilter, coolExempt,
-    }).filter((pool) => !failedProbes.has(pool.name) && inLiveGroup(pool));
+    }).filter((pool) => !failedProbes.has(pool.name) && !errorTrialLost.has(pool.name) && inLiveGroup(pool));
     keptOffDraining = drainingAt(prepared, at);
     return keptOffDraining.size ? prepared.filter((pool) => !keptOffDraining.has(pool.name)) : prepared;
   };
@@ -495,6 +514,29 @@ async function dispatchUncapped({
       });
       return toMs(until);
     } catch { return null; }
+  };
+  // Provider errors in a row hold the pool (error-hold.js). The trial job
+  // after a hold is claimed in the state file just before its spawn ('none',
+  // 'won' or 'lost'; a home that cannot be read or written claims nothing).
+  const claimErrorTrial = (pool, id) => {
+    if (!bullswarmDir) return 'none';
+    try {
+      let claim = 'none';
+      updateCoreState(bullswarmDir, (state) => {
+        claim = claimTrial(state, pool.name, { id, now: now() });
+        return claim === 'won' ? undefined : false;
+      });
+      return claim;
+    } catch { return 'none'; }
+  };
+  const countProviderErrors = (pool, verdict, kind, trialId) => {
+    if (!bullswarmDir) return;
+    try {
+      const at = now();
+      const ok = Boolean(verdict?.ok);
+      if (!ok && kind !== 'provider' && trialId == null && !loadCoreState(bullswarmDir)?.pools?.[pool.name]?.errorHold) return;
+      updateCoreState(bullswarmDir, (state) => (recordAttemptEnd(state, pool.name, { ok, kind, at, trialId }) ? undefined : false));
+    } catch { /* a home that cannot be written never fails a step */ }
   };
   const resetCoolLevel = (pool) => {
     if (!bullswarmDir) return;
@@ -949,6 +991,14 @@ async function dispatchUncapped({
         continue;
       }
     }
+    // A pool whose error hold is over takes one trial job: a pick that loses
+    // the claim finds the pool held at the next pick and picks again.
+    const errorTrialId = `${process.pid}-${randomUUID()}`;
+    const errorTrial = claimErrorTrial(pool, errorTrialId);
+    if (errorTrial === 'lost') {
+      errorTrialLost.add(pool.name);
+      continue;
+    }
     const ordinal = attempts.length + 1;
     const files = withAttemptArtifacts(attemptPaths(paths, ordinal));
     const territory = territoryFiles(targetDir, action.ownedFiles, execFile, snapshotExtras, territoryOptions);
@@ -1330,6 +1380,7 @@ async function dispatchUncapped({
     // Every throttle cools the pool for other picks, an act step's and a
     // long named wait's included (throttle-cool.js); a usage limit never.
     const coolUntil = kind === 'throttle' && !verdict.ok ? coolPool(pool, verdict) : null;
+    countProviderErrors(pool, verdict, kind, errorTrial === 'won' ? errorTrialId : null);
     if (verdict.ok) resetCoolLevel(pool);
     // A refusal at start: the provider refused the sign-in or the model before
     // the worker changed a file or made a tool call. It did no work, so the
@@ -1746,6 +1797,8 @@ async function dispatchUncapped({
     // not); a pinned pool is dispatched through it.
     const cool = pool.name === strictPool || parts.some((part) => part[2]) ? null : coolPart(pool, endAt);
     if (cool) parts.push(cool);
+    const errorHeld = errorHoldPart(pool, endAt);
+    if (errorHeld) parts.push(errorHeld);
     if (!parts.length) {
       // A pool the step left after a process failure cannot take its retry.
       if (leftAfterProcessFailure.has(pool.name)) held.push({ pool: pool.name, text: `${pool.name} already failed on this step`, limit: false, back: null });

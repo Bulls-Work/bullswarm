@@ -37,6 +37,7 @@ import { poolLanesText } from './lib/pool-lanes.js';
 import { callerIdentity } from './lib/caller.js';
 import { applyCallerFlag, noWaitRefusal } from './lib/caps.js';
 import { coolActive, coolText } from './lib/throttle-cool.js';
+import { errorHoldActive, errorHoldText } from './lib/error-hold.js';
 
 // The lanes column of `bullswarm pools`, marked when strategy set-lanes chose it.
 export { poolLanesText };
@@ -158,6 +159,8 @@ export function poolStatusText(p, nowMs = Date.now()) {
   if (meterSignInDead(p, nowMs)) return `not ready · ${meterSignInText(p, nowMs)}`;
   // A rate limit cooling the pool (throttle-cool.js): left out of picks until it ends.
   if (coolActive(p, nowMs)) return `cooling · ${coolText(p.throttleCool, nowMs).replace(', cooling until ', ', until ')}`;
+  // Provider errors in a row (error-hold.js): out of every pick, pins included.
+  if (errorHoldActive(p, nowMs)) return `held · ${errorHoldText(p.errorHold, nowMs)}`;
   // The hold list and an opt-in reserve (pool-limits.js, route.js R14).
   const hold = activeHold(p, nowMs);
   if (hold) return holdText(hold);

@@ -5,6 +5,7 @@
 - Citation check: a step that ran in a notes folder and read code in a repository elsewhere failed `bad citation` for real files there, because only the step's own folders were searched. A cite is now also tried in every git repository the worker named a path in: from its top folder, then as a shortened path that fits exactly one tracked file. The same file in two work trees of one repository counts once. A path that fits no file, or several, is still refused.
 - Citation check: a step's automatic retry often answers from what the first try read, so its cites failed `no such file`. The files the step's earlier attempts opened now count too.
 - A worker whose answer's citations will be checked is told so up front, and to write whole paths.
+- A pool that keeps failing with provider errors is held. On 18 Dec 2026 one pool failed 208 jobs in a row with `provider stream reported error`, and jobs kept going to it. Now 8 provider errors in a row on one pool, across all runs on the machine, keep it out of every pick, pins included, for 15 minutes, then 30, then 60; after that one trial job goes to it. A success, or a failure that shows the provider answered, ends the hold; a pool that only fails now and then is never held. `bullswarm pools` and a step's no-pool reason say `8 provider errors in a row, last 3m ago`; `bullswarm strategy unhold <pool> --yes` ends it by hand.
 
 ## 0.43.7 — Workers run one test command at a time; your own worker rules
 

@@ -846,7 +846,11 @@ function setPoolHold(bullswarmDir, pool, hold) {
   updateState(bullswarmDir, (state) => {
     state.pools[pool] ??= {};
     if (hold) state.pools[pool].hold = { ...hold, setAt: new Date().toISOString() };
-    else delete state.pools[pool].hold;
+    else {
+      delete state.pools[pool].hold;
+      // unhold also ends a hold after provider errors in a row (error-hold.js).
+      delete state.pools[pool].errorHold;
+    }
   });
   return hold ? { action: 'pool-held', pool, ...hold } : { action: 'pool-unheld', pool };
 }
