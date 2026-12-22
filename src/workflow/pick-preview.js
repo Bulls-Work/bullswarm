@@ -15,7 +15,7 @@ import { argvWithModel, connectorForStep } from '../lib/worker-argv.js';
 import { expiringSoonView, pickPool } from '../lib/route.js';
 import { attachForecast, forecastRecord, inflightPenaltyFrom, poolMetersDir } from '../lib/forecast.js';
 import { poolsWithSlotFreed } from '../lib/spend.js';
-import { resolveDecisionLog } from '../lib/state.js';
+import { resolveLeanDecisionLog } from '../lib/state.js';
 import { expectedMinutesFromSpendModel } from '../lib/assignments.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
@@ -77,7 +77,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   const lane = action.lane ?? 'chore';
   const effort = action.effort ?? DEFAULT_EFFORT_BY_LANE[lane] ?? 'medium';
   const routeFilter = resolveRouteFilter({ attempts: [], intent: { cwd: targetDir } }, action, pools);
-  const decisionLog = resolveDecisionLog(coreState?.decisionLog, bullswarmDir);
+  const decisionLog = resolveLeanDecisionLog(coreState?.decisionLog, bullswarmDir);
   const inflightPenaltyPct = inflightPenaltyFrom(coreState);
   // expectedMinutesFor skips stopped and stalled rows itself (isDurationSample).
   const expected = await expectedMinutesFromSpendModel({ lane, effort }, { decisionLog });

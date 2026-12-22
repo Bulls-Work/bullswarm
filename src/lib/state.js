@@ -343,7 +343,7 @@ const LIVE_DECISION_LOG_HOME = Symbol('bullswarm.liveDecisionLogHome');
 
 /**
  * Archive identity attached (non-enumerably) to a combined decision log by
- * readDecisionLog / resolveDecisionLog: `{path, key, cacheKey, fullKey,
+ * readDecisionLog / resolveDecisionLog and their lean forms: `{path, key, cacheKey, fullKey,
  * appendedFrom, archived}`. spend.js uses it to cache the archived rows'
  * windows by file identity and walk only the live tail on a reload (R2,
  * 0.41.0). `fullKey` names the last full parse of this generation; after an
@@ -358,13 +358,15 @@ export function decisionLogArchivePath(bullswarmDir) {
   return join(bullswarmDir, DECISION_LOG_ARCHIVE_FILE);
 }
 
-// One parsed snapshot per archive path: `{size, mtimeMs, ino, rows, fullKey,
-// appendedFrom}`. `size` is the byte offset of the last COMPLETE line committed
-// to `rows`, so an append that left a partial line is picked up by the next
-// read. The inode tells an append (same file, grown) from an atomic rewrite
-// (new inode via temp+rename); a plain truncate-and-rewrite that keeps the
-// inode is caught by the boundary byte check below. `fullKey`/`appendedFrom`
-// describe this generation and are reset only by a full parse.
+// Parsed snapshots per archive path, one per KIND of row (`full`, `lean`, and
+// the rename check's answers): `{size, mtimeMs, ctimeMs, ino, rows, fullKey,
+// appendedFrom}`. The kinds never share an entry. `size` is the byte offset of
+// the last COMPLETE line committed to `rows`, so an append that left a partial
+// line is picked up by the next read. The inode tells an append (same file,
+// grown) from an atomic rewrite (new inode via temp+rename); a plain
+// truncate-and-rewrite that keeps the inode is caught by the boundary byte
+// check below. `fullKey`/`appendedFrom` describe this generation and are reset
+// only by a full parse.
 const archivedLogCache = new Map();
 const archiveKey = ({ size, mtimeMs, ctimeMs, ino }) => `${size}:${mtimeMs}:${ctimeMs}:${ino}`;
 
@@ -377,35 +379,69 @@ function tagArchivedRows(rows, p, key, fullKey, appendedFrom) {
   return rows;
 }
 
-function parseArchiveLines(text) {
-  const rows = [];
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    try { rows.push(JSON.parse(line)); } catch { /* skip malformed line */ }
-  }
-  return rows;
+function refuseLeanWrite() {
+  throw new Error('a lean decision-log row cannot be written back: read full rows with readArchivedDecisionLog');
 }
 
 /**
- * Bytes from `from` to `size`, read from `from - 1` so the caller can verify
- * the join is a line boundary: `tail[0]` is the byte just before the cached
- * prefix's end. Returns null on any read error.
+ * The row a dispatch or a pick preview reads: everything except `usage`,
+ * `forecast` and the candidates under `routing`, which are most of the
+ * archive's bytes. `routing` keeps the lane and effort that the readers in
+ * spend.js and strategy.js fall back to. `toJSON` makes a lean row, or a
+ * spread copy of one, throw instead of being written to a file.
  */
-function readArchiveTail(p, from, size) {
-  const start = from > 0 ? from - 1 : 0;
-  const length = size - start;
-  if (length <= 0) return null;
-  const buf = Buffer.allocUnsafe(length);
+function leanRow(row) {
+  if (!isStateObject(row)) return row;
+  const { usage, forecast, routing, ...lean } = row;
+  if (isStateObject(routing)) {
+    lean.routing = { lane: routing.lane, effort: routing.effort, effortTier: routing.effortTier };
+  }
+  lean.toJSON = refuseLeanWrite;
+  return lean;
+}
+
+function parseArchiveLines(text, pick, rows) {
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let row;
+    try { row = JSON.parse(line); } catch { continue; /* skip malformed line */ }
+    rows.push(pick(row));
+  }
+}
+
+const ARCHIVE_PIECE_BYTES = 1 << 20;
+
+/**
+ * The rows between byte `from` and `size`, read in pieces and passed through
+ * `pick` one at a time, so the file is never held as one string. A piece is
+ * decoded only up to its last newline byte, so no line and no multi-byte
+ * character is ever cut. Returns `{rows, end, rest}`: `end` is the offset after
+ * the last complete line and `rest` the text after it. Null on a read error,
+ * or when `from` is not a line start (the file was rewritten in place).
+ */
+function readArchiveRows(p, from, size, pick) {
   let fd;
   try {
     fd = openSync(p, 'r');
-    let offset = 0;
-    while (offset < length) {
-      const read = readSync(fd, buf, offset, length - offset, start + offset);
+    const piece = Buffer.allocUnsafe(Math.max(1, Math.min(ARCHIVE_PIECE_BYTES, size - from)));
+    if (from > 0 && (readSync(fd, piece, 0, 1, from - 1) !== 1 || piece[0] !== 0x0a)) return null;
+    const rows = [];
+    let held = [];
+    let at = from;
+    let end = from;
+    while (at < size) {
+      const read = readSync(fd, piece, 0, Math.min(piece.length, size - at), at);
       if (read <= 0) break;
-      offset += read;
+      const cut = piece.subarray(0, read).lastIndexOf(0x0a) + 1;
+      if (cut > 0) {
+        parseArchiveLines(Buffer.concat([...held, piece.subarray(0, cut)]).toString('utf8'), pick, rows);
+        held = [];
+        end = at + cut;
+      }
+      if (cut < read) held.push(Buffer.from(piece.subarray(cut, read)));
+      at += read;
     }
-    return buf.subarray(0, offset);
+    return { rows, end, rest: Buffer.concat(held).toString('utf8') };
   } catch {
     return null;
   } finally {
@@ -413,55 +449,59 @@ function readArchiveTail(p, from, size) {
   }
 }
 
-export function readArchivedDecisionLog(bullswarmDir) {
+function readArchiveKind(bullswarmDir, kind, pick) {
   if (typeof bullswarmDir !== 'string' || !bullswarmDir) return [];
   const p = decisionLogArchivePath(bullswarmDir);
+  const kinds = archivedLogCache.get(p) ?? new Map();
+  let cached = kinds.get(kind);
+  if (!cached && kinds.has('full')) {
+    // A process that already holds the full rows takes the others from them.
+    readArchivedDecisionLog(bullswarmDir);
+    const full = kinds.get('full');
+    cached = { ...full, rows: full.rows.map((row) => pick(row)) };
+    kinds.set(kind, cached);
+  }
   let stat;
   try { stat = statSync(p); } catch { return []; }
-  const cached = archivedLogCache.get(p);
+  const answer = (entry) => {
+    kinds.set(kind, entry);
+    archivedLogCache.set(p, kinds);
+    return tagArchivedRows(entry.rows.slice(), p, archiveKey(entry), entry.fullKey, entry.appendedFrom);
+  };
   // ctime too: a rewrite that keeps size and mtime (cp -p, rsync -a, a
   // restore) still changes ctime, which no tool can set back.
   // (On a filesystem without a real ctime, such as FAT or exFAT, the inode
   // check still catches a restore by rename; an in-place one is not seen.)
   if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs
-      && cached.ino === stat.ino && cached.ctimeMs === stat.ctimeMs) {
-    return tagArchivedRows(
-      cached.rows.slice(), p, archiveKey(cached), cached.fullKey, cached.appendedFrom,
-    );
-  }
+      && cached.ino === stat.ino && cached.ctimeMs === stat.ctimeMs) return answer(cached);
+  const identity = { mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino };
   if (cached && cached.ino === stat.ino && stat.size > cached.size) {
-    const tail = readArchiveTail(p, cached.size, stat.size);
-    // The byte before the cached prefix's end must be a newline, or the file
-    // was rewritten in place rather than appended to: parse it whole.
-    if (tail && (cached.size === 0 || tail[0] === 0x0a)) {
-      const text = tail.toString('utf8', cached.size === 0 ? 0 : 1);
-      const cut = text.lastIndexOf('\n');
-      const completeText = cut >= 0 ? text.slice(0, cut + 1) : '';
-      if (completeText) {
-        const rows = cached.rows.concat(parseArchiveLines(completeText));
-        const size = cached.size + Buffer.byteLength(completeText, 'utf8');
-        archivedLogCache.set(p, {
-          size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino, rows,
-          fullKey: cached.fullKey, appendedFrom: cached.rows.length,
-        });
-        return tagArchivedRows(
-          rows.slice(), p, archiveKey({ size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino }), cached.fullKey, cached.rows.length,
-        );
-      }
+    // Null when the file was rewritten in place rather than appended to:
+    // parse it whole.
+    const tail = readArchiveRows(p, cached.size, stat.size, pick);
+    if (tail) {
       // Nothing complete was appended yet: keep the snapshot we have.
-      return tagArchivedRows(
-        cached.rows.slice(), p, archiveKey(cached), cached.fullKey, cached.appendedFrom,
-      );
+      if (tail.end === cached.size) return answer(cached);
+      return answer({
+        ...identity, size: tail.end, rows: cached.rows.concat(tail.rows),
+        fullKey: cached.fullKey, appendedFrom: cached.rows.length,
+      });
     }
   }
-  let text = '';
-  try { text = readFileSync(p, 'utf8'); } catch { return []; }
-  const rows = parseArchiveLines(text);
-  const key = archiveKey(stat);
-  archivedLogCache.set(p, {
-    size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, ino: stat.ino, rows, fullKey: key, appendedFrom: null,
-  });
-  return tagArchivedRows(rows.slice(), p, key, key, null);
+  const whole = readArchiveRows(p, 0, stat.size, pick);
+  if (!whole) return [];
+  parseArchiveLines(whole.rest, pick, whole.rows);
+  return answer({ ...identity, size: stat.size, rows: whole.rows, fullKey: archiveKey(stat), appendedFrom: null });
+}
+
+/** Every archived row, whole: for readers of usage or routing, and for writers. */
+export function readArchivedDecisionLog(bullswarmDir) {
+  return readArchiveKind(bullswarmDir, 'full', (row) => row);
+}
+
+/** Every archived row without its heavy fields (leanRow): dispatch and pick previews. */
+function readLeanArchivedDecisionLog(bullswarmDir) {
+  return readArchiveKind(bullswarmDir, 'lean', leanRow);
 }
 
 function tagCombinedLog(combined, archived) {
@@ -485,20 +525,38 @@ export function writeArchivedDecisionLog(bullswarmDir, rows) {
   archivedLogCache.delete(p);
 }
 
-export function readDecisionLog(bullswarmDir, liveState = null) {
-  const archived = readArchivedDecisionLog(bullswarmDir);
-  const state = liveState ?? loadState(bullswarmDir);
-  const live = Array.isArray(state?.decisionLog) ? state.decisionLog : [];
-  return archived.length ? tagCombinedLog([...archived, ...live], archived) : live.slice();
+function combinedLog(archived, live) {
+  return archived.length ? tagCombinedLog([...archived, ...live], archived) : live;
 }
 
-export function resolveDecisionLog(decisionLog, bullswarmDir = null) {
+function liveRows(bullswarmDir, liveState) {
+  const state = liveState ?? loadState(bullswarmDir);
+  return Array.isArray(state?.decisionLog) ? state.decisionLog.slice() : [];
+}
+
+export function readDecisionLog(bullswarmDir, liveState = null) {
+  return combinedLog(readArchivedDecisionLog(bullswarmDir), liveRows(bullswarmDir, liveState));
+}
+
+/** readDecisionLog with lean archived rows (leanRow), for a dispatch or a pick preview. */
+export function readLeanDecisionLog(bullswarmDir, liveState = null) {
+  return combinedLog(readLeanArchivedDecisionLog(bullswarmDir), liveRows(bullswarmDir, liveState));
+}
+
+function resolveLog(decisionLog, bullswarmDir, readArchived) {
   const list = Array.isArray(decisionLog) ? decisionLog : [];
   const taggedHome = Array.isArray(decisionLog) ? decisionLog[LIVE_DECISION_LOG_HOME] : null;
   const home = taggedHome ?? (decisionLog === undefined ? bullswarmDir : null);
-  if (!home) return list;
-  const archived = readArchivedDecisionLog(home);
-  return archived.length ? tagCombinedLog([...archived, ...list], archived) : list;
+  return home ? combinedLog(readArchived(home), list) : list;
+}
+
+export function resolveDecisionLog(decisionLog, bullswarmDir = null) {
+  return resolveLog(decisionLog, bullswarmDir, readArchivedDecisionLog);
+}
+
+/** resolveDecisionLog with lean archived rows (leanRow): the spend model and every pick. */
+export function resolveLeanDecisionLog(decisionLog, bullswarmDir = null) {
+  return resolveLog(decisionLog, bullswarmDir, readLeanArchivedDecisionLog);
 }
 
 function tagLiveDecisionLog(state, bullswarmDir) {
@@ -609,7 +667,10 @@ function homeMigrationNeededUncached(bullswarmDir) {
   const preserved = legacyConnectorPoolNames(bullswarmDir);
   const state = parseJson(join(bullswarmDir, 'state.json'));
   if (state && containsMigratablePoolReference(state, '', preserved)) return true;
-  if (readArchivedDecisionLog(bullswarmDir).some((row) => containsMigratablePoolReference(row, '', preserved))) return true;
+  // Every field of a row is looked at, but only the answer is kept: this runs
+  // on a state load, so a dispatch must not be left holding the rows.
+  if (readArchiveKind(bullswarmDir, `rename:${JSON.stringify([...preserved].sort())}`,
+    (row) => containsMigratablePoolReference(row, '', preserved)).some(Boolean)) return true;
   const routing = parseJson(join(bullswarmDir, 'routing.json'));
   if (routing && Object.values(routing).some((lane) =>
     Array.isArray(lane?.order) && lane.order.some((pool) =>
@@ -941,6 +1002,9 @@ export function releaseStateLock(path) {
  */
 function archiveDecisionLogOverflowLocked(bullswarmDir, state, limit = DECISION_LOG_LIVE_LIMIT) {
   if (!Array.isArray(state?.decisionLog) || state.decisionLog.length <= limit) return 0;
+  // A lean row throws when it is written. Ask every row before the first append,
+  // or the refused save would leave the overflow in both files.
+  for (const row of state.decisionLog) if (typeof row?.toJSON === 'function') row.toJSON();
   const overflow = state.decisionLog.splice(0, state.decisionLog.length - limit);
   mkdirSync(bullswarmDir, { recursive: true });
   const archivePath = decisionLogArchivePath(bullswarmDir);

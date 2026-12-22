@@ -3,7 +3,7 @@
 // threshold from its recorded rung median (v2-dispatch.js applies it). And how
 // long a writing step may change no file before it is stopped the same way.
 import { rungRecord } from '../lib/strategy.js';
-import { resolveDecisionLog } from '../lib/state.js';
+import { resolveLeanDecisionLog } from '../lib/state.js';
 import { isDurationSample, MIN_DURATION_SAMPLES, MIN_EXPECTED_MINUTES } from '../lib/spend.js';
 import { deliverableTypeOf, roleOf } from './step-vocabulary.js';
 import { actionWrites } from '../lib/stale.js';
@@ -88,7 +88,7 @@ function recordedRung(decisionLog, poolName, effort) {
   // Only rows that say how long the work takes (isDurationSample: not stopped,
   // not stalled), so `dispatches` below counts real samples and a cancel or a
   // timeout can neither tighten the threshold nor make one run look trusted.
-  const usable = resolveDecisionLog(decisionLog).filter(isDurationSample);
+  const usable = resolveLeanDecisionLog(decisionLog).filter(isDurationSample);
   return rungRecord(usable, poolName, effort);
 }
 
