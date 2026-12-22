@@ -16,6 +16,7 @@ import { MAX_TIMEOUT_SEC } from './run-delegate.js';
 import { modelFamilyOf } from './route.js';
 import { isReasoningLevel, REASONING_DEFAULT, REASONING_LEVELS } from './reasoning.js';
 import { DEFAULT_EFFORT_BY_LANE } from '../workflow/action-validator.js';
+import { poolPassesRoute } from '../workflow/step-route.js';
 import { implicitV3Requirements, normaliseProgramV3, PROGRAM_V3_SCHEMA_VERSION } from '../workflow/program-v3.js';
 import { createV2GoalDocument } from '../workflow/v2-state.js';
 import { EVIDENCE_MAX_ITEMS, EVIDENCE_MAX_TIMEOUT_SEC } from '../workflow/evidence-runner.js';
@@ -104,6 +105,68 @@ export function resolveAvoidPoolLabels(request, pools, labels) {
   return { request: { ...request, route }, notes, unconfigured };
 }
 
+function noPoolLeftError(use, avoid) {
+  return `--use-pool ${use.join(',')} with --avoid-pool ${avoid.join(',')} leaves no pool to run on`;
+}
+
+/**
+ * `--use-pool` and `--use-provider` against the configured pools, before
+ * anything is launched. A --use-pool name is a pool id or a pool's display
+ * label (`bullswarm pools label`), as --avoid-pool takes; a label becomes its
+ * id with one note each. A name that is no configured pool, a --use-provider
+ * name no pool uses (compared as routing compares, modelFamilyOf), or lists
+ * that leave no enabled pool is an error (exit 2). Run after
+ * resolveAvoidPoolLabels. Returns `{ request, notes }` or `{ error }`.
+ */
+export function resolveUseLists(request, pools, labels) {
+  const configured = (pools ?? []).map((pool) => pool?.name).filter((name) => typeof name === 'string');
+  const ids = new Set(configured);
+  const idByLabel = new Map(Object.entries(labels ?? {}).map(([poolId, label]) => [label, poolId]));
+  const known = configured.length ? `pools: ${[...configured].sort().join(', ')}` : 'no pool is configured';
+  const notes = [];
+  let route = request.route;
+  const use = route?.pools?.use;
+  if (use?.length) {
+    const resolved = [];
+    for (const name of use) {
+      const poolId = ids.has(name) ? name : idByLabel.get(name);
+      if (!poolId || !ids.has(poolId)) return { error: `--use-pool ${name} matches no pool or pool label (${known})` };
+      if (poolId !== name) notes.push(`note: --use-pool label "${name}" is pool ${poolId}`);
+      if (!resolved.includes(poolId)) resolved.push(poolId);
+    }
+    const avoid = route.pools.avoid ?? [];
+    const left = resolved.filter((name) => !avoid.includes(name));
+    if (!left.length) return { error: noPoolLeftError(use, avoid) };
+    route = { ...route, pools: { ...route.pools, use: left } };
+  }
+  const providers = [...new Set((pools ?? []).map((pool) => modelFamilyOf(pool)).filter(Boolean))].sort();
+  for (const name of route?.providers?.use ?? []) {
+    if (providers.includes(name)) continue;
+    if (ids.has(name) || idByLabel.has(name)) return { error: `--use-provider takes a provider; "${name}" is a pool: use --use-pool ${name}` };
+    return { error: `--use-provider ${name} matches no provider (${providers.length ? `known: ${providers.join(', ')}` : 'no provider is known'})` };
+  }
+  // As a program's route: the lists together must leave an enabled pool.
+  if (route?.pools?.use || route?.providers?.use) {
+    const filter = {
+      usePools: route.pools?.use ?? null, avoidPools: route.pools?.avoid ?? [],
+      useProviders: route.providers?.use ?? null, avoidProviders: route.providers?.avoid ?? [],
+    };
+    if (!(pools ?? []).some((pool) => pool?.enabled !== false && poolPassesRoute(pool, filter))) {
+      return { error: `no enabled pool is left under ${routeFlagsText(route)}` };
+    }
+  }
+  return { request: route === request.route ? request : { ...request, route }, notes };
+}
+
+function routeFlagsText(route) {
+  return [
+    route.pools?.use ? `--use-pool ${route.pools.use.join(',')}` : null,
+    route.pools?.avoid?.length ? `--avoid-pool ${route.pools.avoid.join(',')}` : null,
+    route.providers?.use ? `--use-provider ${route.providers.use.join(',')}` : null,
+    route.providers?.avoid?.length ? `--avoid-provider ${route.providers.avoid.join(',')}` : null,
+  ].filter(Boolean).join(' ');
+}
+
 /**
  * One warning per --avoid-pool / --avoid-provider name that matches no pool
  * or provider here. The run goes on: a caller may pass one list to several machines.
@@ -163,10 +226,14 @@ export function runStepRequest(opts, { cwd = process.cwd(), answerSchema } = {})
   if (opts.prompt != null && rest.length) return { error: 'usage: choose one of --prompt or trailing task text' };
 
   const pools = listFlag(opts, 'avoid-pool', 'a pool name');
+  const usePools = listFlag(opts, 'use-pool', 'a pool name');
   const useProviders = listFlag(opts, 'use-provider', 'a provider name');
   const avoidProviders = listFlag(opts, 'avoid-provider', 'a provider name');
-  const listError = pools.error ?? useProviders.error ?? avoidProviders.error;
+  const listError = usePools.error ?? pools.error ?? useProviders.error ?? avoidProviders.error;
   if (listError) return { error: listError };
+  // A pool named in both lists is avoided: the route may not hold it twice.
+  const useLeft = usePools.list ? usePools.list.filter((name) => !(pools.list ?? []).includes(name)) : null;
+  if (useLeft && !useLeft.length) return { error: noPoolLeftError(usePools.list, pools.list) };
   const checks = checksFlag(opts);
   if (checks.error) return { error: checks.error };
 
@@ -186,7 +253,12 @@ export function runStepRequest(opts, { cwd = process.cwd(), answerSchema } = {})
   if (!taskText.trim()) return { error: 'empty task: pass --task-file, --prompt, or the task as arguments' };
 
   const route = {};
-  if (pools.list) route.pools = { avoid: pools.list };
+  if (useLeft || pools.list) {
+    route.pools = {
+      ...(useLeft ? { use: useLeft } : {}),
+      ...(pools.list ? { avoid: pools.list } : {}),
+    };
+  }
   if (useProviders.list || avoidProviders.list) {
     route.providers = {
       ...(useProviders.list ? { use: useProviders.list } : {}),

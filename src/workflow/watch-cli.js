@@ -19,7 +19,7 @@ import { withPoolLabels } from '../lib/pool-labels.js';
 import { hasPassingRequirementEvidence, isProgramWorkflow } from './execution-policy.js';
 import { readEvents } from './events.js';
 import { presentationStageStatus, projectV2DependencyStages } from './v2-presentation.js';
-import { isDeliveredWorkflowStatus } from './status.js';
+import { endedOutcomeText, isDeliveredWorkflowStatus } from './status.js';
 import { deserializeV2ResultEnvelope, formatV2HandbackLines, formatV2ProofLabel, formatV2ProofLine, summarizeV2Result } from './v2-outcome.js';
 import { createStaleProbe } from '../lib/stale.js';
 import { advanceStaleEpisode, staleEpisodeSeenAt, staleEvent, staleLevelAt } from '../lib/stale-episodes.js';
@@ -103,6 +103,8 @@ export function transportQuietSeconds(state, now = new Date()) {
   return latest ? Math.max(0, Math.floor((now.getTime() - latest) / 1000)) : null;
 }
 
+const ENDED_OUTCOME = Symbol('endedOutcome');
+
 export function watchSnapshot(runDir, state, now = new Date()) {
   const lifecycle = state.lifecycle ?? {};
   const interrupted = lifecycle.status === 'interrupted' || !v2RunnerLiveness(state, { runDir, now: now.getTime() }).alive;
@@ -154,6 +156,9 @@ export function watchSnapshot(runDir, state, now = new Date()) {
     ...(waiting ? { waiting } : {}),
     ...(waitingFailed.length ? { waitingFailed } : {}),
     terminal, timing: terminal ? timingBreakdown(state) : null,
+    // A partial run says how many steps are unfinished, never "result ready".
+    // A symbol key: the line reads it, the --json snapshot stays as it was.
+    ...(terminal && lifecycle.status === 'partial' && endedOutcomeText('partial', state) ? { [ENDED_OUTCOME]: endedOutcomeText('partial', state) } : {}),
     ...(kernelStderrTail.length ? { kernelStderrTail } : {}),
   };
 }
@@ -208,7 +213,7 @@ export function renderWatchSnapshot(snapshot, {
       const state = snapshot.terminal
         ? snapshot.status === 'completed'
           ? snapshot.executionMode === 'program' && !snapshot.evidencePassed && !snapshot.programV3 ? 'program complete; not independently verified; result ready' : 'workflow complete; result ready'
-          : `workflow ended ${snapshot.status}; result ready`
+          : `workflow ended ${snapshot.status}${snapshot[ENDED_OUTCOME] ? `; ${snapshot[ENDED_OUTCOME]}` : ''}`
         : snapshot.awaitingPlanner
           ? `waiting for the caller planner (${snapshot.awaitingPlanner.boundary} boundary, turn ${snapshot.awaitingPlanner.turn})`
           : `${snapshot.runningCount} running, ${snapshot.waitingCount} waiting`;

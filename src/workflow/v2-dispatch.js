@@ -33,7 +33,7 @@ import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
 import { REFUSAL_TEXT, declaredDeliverable, declaredEvidence, deliverableTypeOf, failureClassOf, roleOf } from './step-vocabulary.js';
 import { poolPassesRoute, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { holdPins, poolIsPinned } from '../lib/pool-limits.js';
-import { coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 import { isV3Step } from './program-v3.js';
 import {
   evidenceEnv, evidenceFailureWhy, evidenceSchemaBaseline, evidenceScope, removeCreatedOutOfScope,
@@ -1880,6 +1880,11 @@ async function dispatchUncapped({
   // The pool a backoff could not be taken or replayed on: its usage limit
   // makes the step's failure quota, and its return is when to try again.
   const blocked = backoffBlocked ? held.find((entry) => entry.pool === backoffBlocked) ?? null : null;
+  // A pool closed with cap 0 left the pick before the router saw the rest:
+  // the refusal names it first, so the caller sees the pool it may have meant.
+  // Only after the return times: a closed pool does not come back by itself.
+  const capsAtEnd = readCaps(bullswarmDir);
+  held.splice(0, held.length, ...closedFirst(capable, capsAtEnd.pools, held));
   const returnAt = lastReset ?? namedReturn ?? blocked?.back ?? comesBack;
   const retryAfter = returnAt == null ? null : new Date(returnAt).toISOString();
   // No attempt: a usage limit on every capable pool reads as quota.
@@ -1931,6 +1936,7 @@ async function dispatchUncapped({
   // result says why without re-deriving the pick (QA37).
   const ruledOut = last ? null : noPoolCandidates(allPools, action, effort, {
     lane, strictPool, preferredModel, pinSource: pinSourceNow(), routeFilter, failedProbes, onLane, held, now: endAt, ignoreBurstGate: true,
+    closed: new Set(capable.filter((pool) => capsAtEnd.pools[pool.name] === 0).map((pool) => pool.name)),
     notPicked: notPicked.length ? { pools: notPicked, why: routerRefusal.why } : null,
   });
   const routeOffLane = !capable.length && routeFilter && !pinnedPool ? routeOffLaneTexts(allPools, routeFilter, lane) : [];

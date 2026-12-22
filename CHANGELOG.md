@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `bullswarm run --use-pool <pool or label>` runs a task on the pool you name. Until now you had to avoid every other pool. An unknown name exits 2 before anything starts and lists the pools.
+- `bullswarm run --use-provider` refuses a name no pool uses (exit 2) instead of failing later with `no model on the … tier`. For a pool id or label it points to `--use-pool`.
+- When no pool can take a step, the message names a pool you closed (`caps set-pool <pool> 0`) first. It named only the other held pools, and called the closed one `capable, but no pick was made`.
+- `workflow runs result` says `result ready` only for a completed run. A partial run says how many steps are unfinished. JSON output and exit codes are unchanged.
 - A login whose weekly window has just reset keeps its weekly pace when an external meter sampler blanks the number at the reset. It had no paced window for up to ten minutes, so routing could pick it in the wrong order.
 - `bullswarm strategy refresh` no longer stops with `write EPIPE` when a `claude` command exits before it reads its input. That login is reported as failed, with the exit code and the command's own words, and the refresh goes on. A tier with no model because its logins are signed out now names them instead of saying `no classified model`.
 - `bullswarm place` no longer offers a login that is held after provider errors in a row or a refused sign-in, or one whose monthly window is spent. Jobs already stayed away from both.

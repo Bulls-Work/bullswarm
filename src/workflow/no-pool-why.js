@@ -101,6 +101,19 @@ export function heldEntry(name, parts) {
   return { pool: name, text: back != null ? `${name} ${reason} until ${new Date(back).toISOString()}` : `${name} ${reason}`, limit, back };
 }
 
+/**
+ * The capable pools closed with cap 0 (caps.js), named first as
+ * `<pool> closed (pool cap 0)`, each once, then the other held pools. A
+ * closed pool is no usage limit, so a step stopped by one is `unavailable`.
+ */
+export function closedFirst(capable, capsPools, held) {
+  const closed = capable.filter((pool) => capsPools?.[pool.name] === 0).map((pool) => pool.name);
+  const names = new Set(closed);
+  return [
+    ...[...names].map((name) => ({ pool: name, text: `${name} closed (pool cap 0)`, limit: false, back: null })),
+    ...held.filter((entry) => !names.has(entry.pool)),
+  ];
+}
 
 /** With no attempt: a usage limit on every capable pool reads as quota. */
 export function noPoolFailureKind(capableCount, held) {

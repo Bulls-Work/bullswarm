@@ -90,13 +90,14 @@ function checkWouldAdmit(pool, action, effort, opts) {
  * [{pool, provider, excluded, tiers, inRoute, onLane}], in pool order. The
  * first reason that applies is named: the pin, the lane, a failed probe, the
  * route's use/avoid lists, a provider the route is independent of, a spent
- * window, the tier (with the tiers the pool has on this lane), then a hold
+ * window, the tier (with the tiers the pool has on this lane), then a pool
+ * closed with cap 0 (`closed`, a Set of names), then a hold
  * (a usage limit, a draining window), then the router's own reason for a
  * pool it refused (`notPicked`: {pools, why}). `tiers`, `inRoute` and `onLane` let the
  * route refusal name the other providers' pools.
  */
 export function noPoolCandidates(allPools, action, effort, {
-  lane, strictPool, preferredModel, pinSource = 'caller-model', routeFilter, failedProbes, onLane, held, now, ignoreBurstGate, notPicked = null,
+  lane, strictPool, preferredModel, pinSource = 'caller-model', routeFilter, failedProbes, onLane, held, now, ignoreBurstGate, notPicked = null, closed = null,
 }) {
   const heldText = new Map(held.map((entry) => [entry.pool, entry.text]));
   const withoutIndependence = routeFilter ? { ...routeFilter, independentProviders: [] } : null;
@@ -122,6 +123,7 @@ export function noPoolCandidates(allPools, action, effort, {
     else if (!tiers.includes(effort) && planExcludedOffPools([pool], action, effort, { preferredModel, pinSource, now }).length) excluded = planOffText(pool, effort, preferredModel);
     else if (!tiers.includes(effort) && rungLaneAlone(pool, action, effort, { preferredModel, pinSource, now, ignoreBurstGate: true })) excluded = offRungLaneText(pool, effort);
     else if (!tiers.includes(effort)) excluded = `no model on the ${effort} tier for ${lane} work (has ${tiers.length ? tiers.join(', ') : 'none'})`;
+    else if (closed?.has(pool.name)) excluded = 'closed (pool cap 0)';
     else if (heldText.has(pool.name)) excluded = heldText.get(pool.name);
     else if (notPicked?.pools.includes(pool.name)) excluded = `not picked: ${notPicked.why}`;
     else excluded = 'capable, but no pick was made';

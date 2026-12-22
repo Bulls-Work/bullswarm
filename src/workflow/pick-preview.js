@@ -23,14 +23,14 @@ import { closedPoolsWhy, tierOffV2DispatchReasons, prepareV2DispatchPools, selec
 import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { lanesOf, offLaneText } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
-import { coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
 
 /**
  * Why no pool was picked, as dispatchV2Action says it for a marked step that
  * cannot start (no-pool-why.js): a capable pool at a spent window or nearly
  * spent first, then the route, then a missing tier model.
  */
-function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy }) {
+function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy, capsPools = {} }) {
   const preferredModel = action.model ?? null;
   const pinWhy = modelPinWhy(pools, preferredModel);
   if (pinWhy) return { why: pinWhy, failureKind: 'unavailable' };
@@ -46,8 +46,18 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
     if (errorHeld) parts.push(errorHeld);
     if (parts.length) held.push(heldEntry(pool.name, parts));
   }
+  // As dispatch: the pools closed with cap 0 are named first.
+  held.splice(0, held.length, ...closedFirst(capable, capsPools, held));
   const failureKind = noPoolFailureKind(capable.length, held);
-  if (held.length) return { why: noPoolWhy({ capableCount: capable.length, held, failureKind, lane, effort }), failureKind };
+  if (held.length) {
+    const why = noPoolWhy({ capableCount: capable.length, held, failureKind, lane, effort });
+    // As dispatch: beside a closed pool, the open pools the router refused
+    // are named with its reason.
+    const heldNames = new Set(held.map((entry) => entry.pool));
+    const notPicked = capable.filter((pool) => !heldNames.has(pool.name)).map((pool) => pool.name);
+    const closedNamed = held.some((entry) => capsPools[entry.pool] === 0);
+    return { why: closedNamed && notPicked.length && routerWhy ? `${why}; ${notPicked.join(', ')} not picked: ${routerWhy}` : why, failureKind };
+  }
   if (capable.length) return { why: routerWhy, failureKind };
   const offTier = tierOffV2DispatchReasons(pools, action, effort, { preferredModel, routeFilter, now },
     (pool) => lanesOf(pool, [lane]).includes(lane));
@@ -149,7 +159,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   }
   route ??= routeOn(routingPools);
   if (!route.pick) {
-    const { why, failureKind } = noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy: route.why });
+    const { why, failureKind } = noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy: route.why, capsPools: capsNow.pools });
     return { ok: false, dryRun: true, why, failureKind, routeWhy: route.why, routeCandidates: route.candidates, candidates: route.candidates };
   }
   const pool = route.pick.connector;

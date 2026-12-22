@@ -222,7 +222,8 @@ test('V2 watch heartbeat reports only counts, latest purpose, freshness, and res
     writeFileSync(join(runDir, 'state.json'), `${JSON.stringify(state)}\n`);
     let output = '';
     assert.equal(await runWorkflowWatch(home, 'v2w234', { once: true, output: { write: (text) => { output += text; } } }), 0);
-    assert.match(output, /workflow ended partial; result ready/);
+    assert.match(output, /workflow ended partial; 1 of 2 steps unfinished/);
+    assert.doesNotMatch(output, /result ready/);
     assert.match(output, /next: bullswarm workflow runs result v2w234 --json --summary/);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

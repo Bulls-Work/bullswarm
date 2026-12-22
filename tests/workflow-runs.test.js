@@ -446,6 +446,32 @@ test('I10: workflow runs show <id> accepts both shortId and full runId', () => {
   } finally { cleanup(); }
 });
 
+test('runs result says "result ready" only for a completed run: partial counts its unfinished steps, cancelled makes no claim', () => {
+  for (const [status, actions, line] of [
+    ['partial', [{ id: 'produce', status: 'succeeded' }, { id: 'prove', status: 'failed' }], '# status  partial  1 of 2 steps unfinished'],
+    ['cancelled', [{ id: 'produce', status: 'cancelled' }, { id: 'prove', status: 'pending' }], '# status  cancelled'],
+  ]) {
+    const { home, cleanup } = sandbox();
+    try {
+      const { runDir, result } = autonomousV2Fixture(home, { status, actions });
+      // An unfinished run's envelope is not verified (v2-outcome.js checks it).
+      const envelope = {
+        ...result, verified: false, reason: `${status} run`,
+        gaps: { schemaVersion: 'bullswarm.workflow.gaps.v2', intentId: result.intentId, programRevision: 0, requirements: [], actions: [], summary: `${status} run` },
+      };
+      writeFileSync(join(runDir, 'result.json'), JSON.stringify(envelope));
+      const human = run(wf('runs', 'result', 'v2r234'), { home });
+      // Exit codes are unchanged: the text form exits 1 for a run that did not complete.
+      assert.equal(human.status, 1, human.stderr);
+      assert.ok(human.stdout.split('\n').includes(line), human.stdout);
+      assert.doesNotMatch(human.stdout, /result ready/);
+      const json = run(wf('runs', 'result', 'v2r234', '--json'), { home });
+      assert.equal(json.status, 0, json.stderr);
+      assert.deepEqual(JSON.parse(json.stdout), envelope, 'JSON output is unchanged');
+    } finally { cleanup(); }
+  }
+});
+
 test('I10: runs list, show, and result expose native autonomous V2 state', () => {
   const { home, cleanup } = sandbox();
   try {

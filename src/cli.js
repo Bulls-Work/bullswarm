@@ -28,7 +28,7 @@ import {
   clearPoolLabel, loadPoolLabels, poolLabel, poolLabelEntries, resolvePoolId, setPoolLabel, withPoolLabels,
 } from './lib/pool-labels.js';
 import { hidePool, loadHiddenPools, unhidePool } from './lib/pool-display.js';
-import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, resolveAvoidPoolLabels, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
+import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, resolveAvoidPoolLabels, resolveUseLists, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
 import { normaliseProgramV3 } from './workflow/program-v3.js';
 import { meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
 import { previewStepPick } from './workflow/pick-preview.js';
@@ -611,6 +611,7 @@ export async function cmdRun(opts, dependencies = {}) {
     // decision log, no run folder. It dispatches nothing, so no --check hint.
     const { pools } = await buildPools();
     request = withAvoidLabelsResolved(request, pools, home);
+    if (!request) return 2;
     const [action] = normaliseProgramV3(runStepProgram(request)).steps;
     verdict = await previewStepPick({
       action, pools, bullswarmDir: home, coreState: state, targetDir: request.targetDir, runReasoning: request.reasoning,
@@ -632,6 +633,7 @@ export async function cmdRun(opts, dependencies = {}) {
     await (dependencies.refreshStrategy ?? maybeRefreshStrategy)(home);
     const { pools } = await buildPools();
     request = withAvoidLabelsResolved(request, pools, home);
+    if (!request) return 2;
     verdict = await (dependencies.runOneStep ?? runOneStep)({
       bullswarmDir: home, request, pools,
       ...(opts['no-wait'] ? { noWait: true } : {}),
@@ -642,13 +644,23 @@ export async function cmdRun(opts, dependencies = {}) {
   return verdict.ok ? 0 : 1;
 }
 
-// --avoid-pool takes a label too: resolve it to the pool id, note it on stderr,
-// then warn once about any name that is neither a pool, a label, nor a provider.
+// --avoid-pool and --use-pool take a label too: resolve each to the pool id
+// and note it on stderr. An unknown avoid name only warns; an unknown
+// --use-pool or --use-provider name, or lists that leave no pool, is a usage
+// error before anything is launched (null: the caller exits 2).
 function withAvoidLabelsResolved(request, pools, home) {
-  const resolved = resolveAvoidPoolLabels(request, pools, loadPoolLabels(home));
+  const labels = loadPoolLabels(home);
+  const resolved = resolveAvoidPoolLabels(request, pools, labels);
   for (const line of resolved.notes) console.error(line);
   for (const line of unknownAvoidWarnings(resolved.request, pools, resolved.unconfigured)) console.error(line);
-  return resolved.request;
+  const used = resolveUseLists(resolved.request, pools, labels);
+  if (used.error) {
+    console.error(used.error);
+    reportUsageError({ message: used.error });
+    return null;
+  }
+  for (const line of used.notes) console.error(line);
+  return used.request;
 }
 
 function emitRun(verdict, opts) {

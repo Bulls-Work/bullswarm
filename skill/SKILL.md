@@ -46,8 +46,8 @@ user's rights. Use `--task-file` for long text. Options you will use:
   to a file Bullswarm names, and the verdict carries the checked `answer` (a
   mismatch is failure kind `schema`).
 - `--check '<cmd>'`: a command Bullswarm runs after the worker (up to 5); exit 0 proves it. A build run without --check finishes unproven.
-- `--no-retry`: one attempt, not the default one retry.
-- `--avoid-pool`, `--use-provider`, `--avoid-provider`, `--model`: routing.
+- `--no-retry`: one attempt only.
+- `--use-pool`, `--avoid-pool`, `--use-provider`, `--avoid-provider`, `--model`: routing.
   `strategy set-free never --yes` stops free models being picked.
 - `--timeout <seconds>`: stop the worker after that long (failure kind
   `interrupted`; the retry runs).

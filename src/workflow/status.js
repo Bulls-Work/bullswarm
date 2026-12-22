@@ -24,3 +24,23 @@ export function isDeliveredWorkflowStatus(status) {
 
 // The V2 kernel's own terminal lifecycle statuses.
 export const V2_TERMINAL_STATUSES = new Set(['completed', 'partial', 'cancelled', 'failed']);
+
+/**
+ * How an ended run's outcome reads after its status: `result ready` only for
+ * a completed run; a partial run names how many steps did not succeed (as
+ * v2-outcome.js counts them: removed steps left out), `n of m steps
+ * unfinished`; anything else makes no claim. Null when there is nothing to say.
+ */
+export function endedOutcomeText(status, state) {
+  if (status === 'completed') return 'result ready';
+  if (status !== 'partial') return null;
+  const runtime = new Map((state?.actions ?? []).map((action) => [action.id, action.status]));
+  // The program's steps when it has them, else the recorded ones.
+  const steps = state?.program?.actions?.length ? state.program.actions : (state?.actions ?? []);
+  const live = steps.filter((action) => runtime.get(action.id) !== 'removed');
+  if (!live.length) return null;
+  const unfinished = live.filter((action) => runtime.get(action.id) !== 'succeeded').length;
+  // Partial for another reason (a check of the whole run): `# outcome` says it.
+  if (!unfinished) return null;
+  return `${unfinished} of ${live.length} step${live.length === 1 ? '' : 's'} unfinished`;
+}
