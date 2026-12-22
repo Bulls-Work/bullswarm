@@ -148,7 +148,10 @@ function commonGitDir(top) {
     if (named) {
       const folder = realpathSync(resolve(top, named));
       const common = smallFile(join(folder, 'commondir'))?.trim();
-      return common ? realpathSync(resolve(folder, common)) : folder.replace(/(\/\.git)\/worktrees\/[^/]+(?=\/modules\/)/, '$1');
+      if (common) return realpathSync(resolve(folder, common));
+      const [, tree, modules] = /^(.*\/worktrees\/[^/]+)(\/modules\/.*)$/.exec(folder) ?? [];
+      const shared = tree && smallFile(join(tree, 'commondir'))?.trim();
+      return shared ? `${realpathSync(resolve(tree, shared))}${modules}` : folder;
     }
   } catch { /* no readable .git: the tree stands for itself */ }
   return git;
@@ -178,8 +181,7 @@ function fileGrouper(repoOf) {
 // The tracked files of each dir inside a git work tree, listed at most once
 // per check (`git ls-files`, relative to the dir). A dir with no git, or any
 // error, lists nothing.
-function trackedLister(dirs, group, run = execFileSync) {
-  const cache = new Map();
+function trackedLister(dirs, group, cache, run = execFileSync) {
   // Per dir: tracked paths grouped by their last segment, so a cite only
   // compares paths with its own file name (final review 7ini5a: a linear scan
   // per cite took ~3 s for 200 cites over 500k files, inside a sync validator).
@@ -237,7 +239,7 @@ const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(p
  */
 export function checkCitations({ value, dirs = [], calls = [], earlierCalls = [], baseDir = null } = {}) {
   const cites = findCitations(value);
-  const context = { dirs, base: baseDir ?? dirs[0] ?? null, linesOf: counter(), repoOf: repoFinder() };
+  const context = { dirs, base: baseDir ?? dirs[0] ?? null, linesOf: counter(), repoOf: repoFinder(), lists: new Map() };
   const own = judgeCites(cites.slice(0, CITATIONS_MAX_CHECKED), calls ?? [], context);
   // This attempt's own calls judge first. What earlier attempts opened is only
   // asked about the cites that failed, and only to resolve them: it can never
@@ -257,7 +259,7 @@ export function checkCitations({ value, dirs = [], calls = [], earlierCalls = []
 
 // Each cite against the dirs and the files `calls` opened:
 // `{ item, resolved }`, `{ item, dropped }` or `{ item, why }`, in order.
-function judgeCites(cites, calls, { dirs, base, linesOf, repoOf }) {
+function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
   // Files read through a tool, then paths named in commands (a path may be a file).
   const files = [...new Set([...readPaths(calls, base), ...namedPaths(calls, base).dirs.slice(0, SHELL_ROOTS_MAX)])];
   // Folders the worker searched (Grep/Glob `path`, `cd` targets) are roots.
@@ -271,7 +273,7 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf }) {
   // step's own dirs already answer.
   const searchesInTurn = () => {
     const tops = [...new Set(files.map(repoOf).filter(Boolean))].slice(0, REPOS_MAX);
-    return [trackedLister(dirs, group), (path) => group(tops.map((top) => join(top, path))), trackedLister(tops, group)];
+    return [trackedLister(dirs, group, lists), (path) => group(tops.map((top) => join(top, path))), trackedLister(tops, group, lists)];
   };
   const judge = (item) => {
     // `./src/a.js` matches a read `/repo/src/a.js`; a leading `../` stays.

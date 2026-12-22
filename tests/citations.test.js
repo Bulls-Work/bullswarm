@@ -339,9 +339,18 @@ test('1222: a file of a submodule seen in two work trees of one repository is on
   };
   mkdirSync(join(root, 'main/.git/modules/sub'), { recursive: true });
   mkdirSync(join(root, 'main/.git/worktrees/two/modules/sub'), { recursive: true });
+  writeFileSync(join(root, 'main/.git/worktrees/two/commondir'), '../..\n');
+  // A bare repository's folder is not named `.git`.
+  for (const name of ['b1', 'b2']) {
+    mkdirSync(join(root, `bare.git/worktrees/${name}/modules/sub`), { recursive: true });
+    writeFileSync(join(root, `bare.git/worktrees/${name}/commondir`), '../..\n');
+  }
   const calls = [tree('main', join(root, 'main/.git/modules/sub')), tree('two', '../../main/.git/worktrees/two/modules/sub')];
   const notes = mkdtempSync(join(tmpdir(), 'bs-cite-notes-'));
   assert.deepEqual(checkFrom(notes, 'lib/q.js:2', calls).bad, []);
+  const bare = ['b1', 'b2'].map((name) => tree(name, join(root, `bare.git/worktrees/${name}/modules/sub`)));
+  assert.deepEqual(checkFrom(notes, 'lib/q.js:2', bare).bad, []);
+  assert.match(checkFrom(notes, 'lib/q.js:2', [calls[0], bare[0]]).bad[0].why, /^ambiguous: 2 /);
   for (const name of ['p', 'r']) { mkdirSync(join(root, name, 'lib'), { recursive: true }); writeFileSync(join(root, name, 'lib', 's.js'), 'one\n'); execFileSync('mkfifo', [join(root, name, '.git')]); }
   const fifo = ['p', 'r'].map((name) => ({ tool: 'Read', args: { file_path: join(root, name, 'x') } }));
   assert.equal(checkFrom(notes, 'lib/s.js:1', fifo).bad.length, 1);
