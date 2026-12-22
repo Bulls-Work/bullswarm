@@ -46,6 +46,9 @@ test('the decision over who may read which login', () => {
       ['foreign script, empty home, keychain', { argv1: foreign, keychain: true }, true],
       ['foreign script, stand-in home inside the account home', { argv1: foreign, path: join(account, 'tmp', 'h', '.claude'), home: join(account, 'tmp', 'h') }, false],
       ['foreign script, that stand-in home but a real login', { argv1: foreign, path: realLogin, home: join(account, 'tmp', 'h') }, true],
+      ['foreign script, HOME above the account home', { argv1: foreign, path: realLogin, home: dir }, true],
+      ['foreign script, HOME is the root', { argv1: foreign, path: realLogin, home: '/' }, true],
+      ['foreign script, HOME is a login folder', { argv1: foreign, path: realLogin, home: join(account, '.claude') }, true],
       ['unknown account home', { argv1: foreign, path: realLogin, accountHome: null }, false],
       ['unknown account home, keychain', { argv1: foreign, keychain: true, accountHome: null }, true],
       ['node -e with no argv[1], real login', { argv1: undefined, path: realLogin }, true],
@@ -145,6 +148,8 @@ test('a CLI is not started for a foreign script when its home or login folder is
     const deps = { argv1: join(empty, 'script.mjs'), accountHome: account };
     const refused = (env, own = {}) => { try { assertCliAccess('Starting x', env, { ...deps, ...own }); return false; } catch (err) { return err.code === 'login_access_refused'; } };
     assert.equal(refused({ HOME: account }), true);
+    assert.equal(refused({ HOME: '/', CLAUDE_CONFIG_DIR: join(account, '.claude') }), true);
+    assert.equal(refused({ HOME: '.' }), true, 'a relative home may turn out to be the real one');
     assert.equal(refused({}), true, 'without HOME the child finds the account home');
     assert.equal(refused({ HOME: empty, CLAUDE_CONFIG_DIR: join(account, '.claude-two') }), true);
     assert.equal(refused({ HOME: empty, CODEX_HOME: join(account, '.codex') }), true);

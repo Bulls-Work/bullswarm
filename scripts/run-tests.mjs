@@ -2,7 +2,7 @@
 // `npm test`: runs the suite with an empty home folder, so no test can read
 // the account's real logins. Arguments pass through to `node --test`.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { constants, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -36,11 +36,12 @@ if (!home || !account || realPath(home) === realPath(account)) {
   env.USERPROFILE = made;
 }
 
-// A bare word is a file when it looks like one and is not the value of the flag
-// before it. Without a file node would search the whole repository, so then the
-// suite is named.
-const VALUE_FLAG = /^(--(test-(name-pattern|skip-pattern|reporter|reporter-destination|concurrency|timeout|shard|global-setup|isolation|coverage-\w+)|import|require|loader|experimental-loader|conditions|env-file(-if-exists)?|watch-path|localstorage-file|disable-warning|input-type|title)|-[rC])$/;
-const hasFile = args.some((a, i) => !a.startsWith('-') && (/[*?]|\.[cm]?[jt]s$/.test(a) || existsSync(a)) && !VALUE_FLAG.test(args[i - 1] ?? ''));
+// Without a file node would search the whole repository, so then the suite is
+// named. A bare word after a flag may be the flag's value: it counts as a file
+// only after a flag known to take none, so a doubt runs the suite as well.
+const NO_VALUE = /^--(test-only|test-force-exit|test-update-snapshots|watch|no-warnings|enable-source-maps|experimental-test-(coverage|module-mocks))$/;
+const isValue = (before = '') => before.startsWith('-') && !before.includes('=') && !NO_VALUE.test(before);
+const hasFile = args.some((a, i) => !a.startsWith('-') && !isValue(args[i - 1]));
 const child = spawn(process.execPath, ['--test', ...args, ...(hasFile ? [] : ['tests/*.test.js'])], { stdio: 'inherit', env });
 
 const forward = (signal) => { child.kill(signal); };

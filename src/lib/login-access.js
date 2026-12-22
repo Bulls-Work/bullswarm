@@ -4,7 +4,7 @@
 // home folder.
 import { realpathSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -42,6 +42,8 @@ export function isBullswarmEntry(argv1, packageRoot = PACKAGE_ROOT) {
   return script === join(root, 'bin', 'bullswarm.js') || script === join(root, 'mcp', 'server.mjs');
 }
 
+const LOGIN_FOLDER = /^\.(claude|codex|grok|commandcode|config)/;
+
 // Pure decision. `path` is a login file or folder, or the home a child CLI
 // would get; `keychain` asks for the macOS keychain. Returns null when allowed,
 // else the reason it is refused. Bullswarm itself is always allowed, also when
@@ -56,9 +58,11 @@ export function loginAccessRefusal({
   const account = realPath(accountHome);
   const file = realPath(path);
   if (!inside(file, account)) return null;
-  // A stand-in home may itself lie in the account's home (TMPDIR=~/tmp).
+  // A stand-in home may itself lie in the account's home (TMPDIR=~/tmp): its
+  // own files are allowed. A folder above the account's home, or a login folder
+  // given as HOME, is no stand-in.
   const own = home ? realPath(home) : account;
-  if (own !== account && inside(file, own)) return null;
+  if (own !== account && inside(own, account) && inside(file, own) && !LOGIN_FOLDER.test(relative(account, own))) return null;
   return `${what} (${path}) is in the account's real home folder`;
 }
 
@@ -98,8 +102,10 @@ const LOGIN_FOLDER_VARS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GROK_HOME', 'COMM
 // A child without HOME falls back to the account's home, whatever ours is.
 export function assertCliAccess(what, env = process.env, deps = {}) {
   const account = 'accountHome' in deps ? deps.accountHome : defaultAccountHome();
-  const home = env.HOME || account;
-  for (const path of [home, ...LOGIN_FOLDER_VARS.map((name) => env[name])]) {
+  // A relative path is read from the child's folder, which is not known here.
+  const sure = (path) => (path && !isAbsolute(path) ? account : path);
+  const home = sure(env.HOME) || account;
+  for (const path of [home, ...LOGIN_FOLDER_VARS.map((name) => sure(env[name]))]) {
     if (path) assertLoginAccess({ what, path }, { ...deps, accountHome: account, home });
   }
 }

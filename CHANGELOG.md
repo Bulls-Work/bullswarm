@@ -5,8 +5,8 @@
 - `bullswarm run --use-pool <pool or label>` runs a task on the pool you name. Until now you had to avoid every other pool. An unknown name exits 2 before anything starts and lists the pools.
 - `bullswarm run --use-provider` refuses a name no pool uses (exit 2) instead of failing later with `no model on the … tier`. For a pool id or label it points to `--use-pool`.
 - When no pool can take a step, the message names a pool you closed (`caps set-pool <pool> 0`) first. It named only the other held pools, and called the closed one `capable, but no pick was made`.
-- `workflow runs result` says `result ready` only for a completed run. A partial run says how many steps are unfinished. JSON output and exit codes are unchanged.
-- The Budget, Fleet and Home pages say `reset since` beside a used percentage whose window is already over, as `bullswarm pools` does. They drew a full bar and a pace for a week that had ended.
+- `workflow runs result` and `workflow watch` say `result ready` only for a completed run. A partial run says how many steps are unfinished. JSON output and exit codes are unchanged.
+- The Budget, Fleet and Home pages say `reset since` for a used percentage whose window is already over, as `bullswarm pools` does. They drew a full bar and a pace for a week that had ended.
 - A login whose weekly window has just reset keeps its weekly pace when an external meter sampler blanks the number at the reset. It had no paced window for up to ten minutes, so routing could pick it in the wrong order.
 - `bullswarm strategy refresh` no longer stops with `write EPIPE` when a `claude` command exits before it reads its input. That login is reported as failed, with the exit code and the command's own words, and the refresh goes on. A tier with no model because its logins are signed out now names them instead of saying `no classified model`.
 - `bullswarm place` no longer offers a login that jobs already stay away from: one on hold after provider errors in a row, one whose provider refused it (no seat or plan), or one with any usage window at its limit. It used to check only the 5-hour window and the window it paces by.

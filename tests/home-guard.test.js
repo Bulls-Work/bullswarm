@@ -148,10 +148,11 @@ test('scripts/run-tests.mjs tells a flag value from a file', () => {
     mkdirSync(join(dir, 'tests'));
     const body = (name, code) => writeFileSync(join(dir, name), `import { test } from 'node:test';\n${code}\n`);
     body('tests/a.test.js', "test('suite one', () => {});");
+    writeFileSync(join(dir, 'package.json.log'), '');
     body('stray.test.js', "test('stray', () => {});");
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
     const run = (...args) => spawnSync(process.execPath, [RUNNER, ...args], { cwd: dir, env: childEnv({ HOME: home }), encoding: 'utf8' });
-    for (const args of [[], ['--test-name-pattern', '/^suite/i'], ['--disable-warning', 'ExperimentalWarning'], ['--test-reporter', 'tap', '--test-reporter-destination', join(dir, 'out', '..', 'r.txt')]]) {
+    for (const args of [[], ['--test-name-pattern', '/^suite/i'], ['--disable-warning', 'ExperimentalWarning'], ['--redirect-warnings', 'package.json.log'], ['--test-reporter', 'tap', '--test-reporter-destination', join(dir, 'out', '..', 'r.txt')]]) {
       const res = run(...args);
       const seen = res.stdout + res.stderr + (existsSync(join(dir, 'r.txt')) ? readFileSync(join(dir, 'r.txt'), 'utf8') : '');
       assert.equal(res.status, 0, seen);
@@ -159,6 +160,9 @@ test('scripts/run-tests.mjs tells a flag value from a file', () => {
       assert.doesNotMatch(seen, /stray/, args.join(' '));
     }
     assert.match(run('stray.test.js').stdout, /stray/, 'a bare file name is a file');
+    assert.doesNotMatch(run('--test-only', 'stray.test.js').stdout, /suite one/, 'nor does a flag without a value hide one');
+    assert.notEqual(run('tests/typo.test.js').status, 0, 'a mistyped file is an error');
+    assert.match(run('--test-name-pattern', 'stray', 'stray.test.js').stdout, /stray/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
