@@ -1617,7 +1617,8 @@ export function buildStrategy({ connectors, pools, state, discoveries, openRoute
     const eligible = enabled.filter((model) => !(freeOff && model.free));
     for (const tier of tiers) {
       const context = TIER_CONTEXTS[tier];
-      if (pool.enabled === false || windowSpent(pool) || !supportsContext(pool, context, { ownRungs: true })) continue;
+      // A pool whose sign-in is dead runs nothing (dispatch-pools.js meterSignInDead).
+      if (pool.enabled === false || pool.meterSignInFailed === true || windowSpent(pool) || !supportsContext(pool, context, { ownRungs: true })) continue;
       const candidates = rankCandidates(eligible
         .filter((model) => model.tier === tier)
         .map((model) => ({ pool: pool.name, model, key: tierKey(model, pool, tier) })));
@@ -1661,7 +1662,7 @@ export function buildStrategy({ connectors, pools, state, discoveries, openRoute
     const context = TIER_CONTEXTS[tier];
     const candidates = [];
     for (const pool of pools) {
-      if (pool.enabled === false || windowSpent(pool)) continue;
+      if (pool.enabled === false || pool.meterSignInFailed === true || windowSpent(pool)) continue;
       if (!supportsContext(pool, context)) continue;
       const discovery = rankedDiscoveries[pool.name];
       // The same exclusions the pool's own suggestion honours, so a tier is

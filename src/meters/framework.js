@@ -544,8 +544,8 @@ import { join } from 'node:path';
 export const FRESH_MS = 5 * 60_000;
 /**
  * The code of a meter read that found a login's short-lived access key lapsed.
- * The login itself is fine: its own CLI renews the key on the next use, so
- * nothing on this machine has used it since the last reading.
+ * That is no sign-in failure: the login's own CLI renews the key on its next
+ * use, so nothing has used the login since the key lapsed.
  */
 export const LAPSED_KEY_ERROR = 'expired';
 

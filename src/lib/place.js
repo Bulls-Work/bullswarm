@@ -6,6 +6,7 @@
 // catch-up routing uses as pace surplus, highest first.
 
 import { LAPSED_KEY_ERROR } from '../meters/framework.js';
+import { meterSignInDead, meterSignInText } from '../workflow/dispatch-pools.js';
 
 const FIVE_HOUR_MS = 5 * 3600_000;
 const SPENT_PCT = 98;
@@ -63,15 +64,28 @@ function matches(pool, token) {
   return loginOf(pool) === token || pool.name === token;
 }
 
-function exclusionReason(pool, { fiveHourCap, avoid }) {
+/**
+ * The pacing window as it stands now. Once the reset in the last reading has
+ * passed, that window is over and the next one is open and new: its old used%
+ * neither blocks the login nor, with 100% elapsed, puts it ahead of every other.
+ */
+function windowNow(pool, now) {
+  const resetMs = Date.parse(pool.paceResetsAt ?? '');
+  return Number.isFinite(resetMs) && resetMs <= now
+    ? { used: 0, elapsed: 0 }
+    : { used: pool.usedPct, elapsed: pool.elapsedPct };
+}
+
+function exclusionReason(pool, { fiveHourCap, avoid, now }) {
   if (pool.enabled === false) return 'disabled';
   if (pool.hold && typeof pool.hold === 'object') {
     const why = typeof pool.hold.reason === 'string' && pool.hold.reason.trim() ? pool.hold.reason.trim() : '';
     return why ? `held (${why})` : 'held';
   }
   if (pool.reserve && typeof pool.reserve === 'object') return 'reserved';
-  // A lapsed access key is an unused login, not a broken one: judged on its
-  // last reading, and opening a session there renews the key.
+  if (meterSignInDead(pool, now)) return meterSignInText(pool, now);
+  // A lapsed access key is no broken login: it is judged on its last reading,
+  // and opening a session there renews the key.
   if (typeof pool.meterError === 'string' && pool.meterError.trim() && pool.meterError !== LAPSED_KEY_ERROR) return `meter error: ${pool.meterError.trim()}`;
   const snap = pool.meterSnapshot;
   if (snap?.stale === true) return 'meter stale';
@@ -81,14 +95,13 @@ function exclusionReason(pool, { fiveHourCap, avoid }) {
   if (Number.isFinite(pool.fiveHourUsedPct) && pool.fiveHourUsedPct >= fiveHourCap) {
     return `5h used ${numText(pool.fiveHourUsedPct)}% >= cap ${numText(fiveHourCap)}%`;
   }
-  if (pool.usedPct >= SPENT_PCT) return `window spent (used ${numText(pool.usedPct)}%)`;
+  if (windowNow(pool, now).used >= SPENT_PCT) return `window spent (used ${numText(pool.usedPct)}%)`;
   if (avoid.some((token) => matches(pool, token))) return 'avoid';
   return null;
 }
 
 function viewOf(pool, tier, now) {
-  const used = pool.usedPct;
-  const elapsed = pool.elapsedPct;
+  const { used, elapsed } = windowNow(pool, now);
   const catchUp = (100 - used) / Math.max(1, 100 - elapsed);
   const deficit = elapsed - used;
   const fiveElapsed = fiveHourElapsedPct(pool.fiveHourResetsAt, now);
@@ -191,7 +204,7 @@ export function placeCaller(pools, {
   const excluded = [];
   let pinnedReason = null;
   for (const pool of considered) {
-    const reason = exclusionReason(pool, { fiveHourCap, avoid: avoidList });
+    const reason = exclusionReason(pool, { fiveHourCap, avoid: avoidList, now });
     if (reason) {
       excluded.push({ login: loginOf(pool), pool: pool.name, reason });
       if (pinned && pool === pinned) pinnedReason = reason;
@@ -209,7 +222,7 @@ export function placeCaller(pools, {
   };
   if (pinnedReason) doc.warning = pinnedReason;
   if (currentPool) {
-    const currentReason = exclusionReason(currentPool, { fiveHourCap, avoid: avoidList });
+    const currentReason = exclusionReason(currentPool, { fiveHourCap, avoid: avoidList, now });
     doc.current = moveOf(currentPool, pick, now, currentReason);
   }
   return doc;

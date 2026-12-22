@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-- A Claude login that nobody used for some hours no longer disappears from `bullswarm pools`. Its short-lived access key lapses when no session uses it, and the pool list was built only from logins with a live key. Such a login now stays listed with its last reading, the reading's age and the reason, for example `[stale · read 1h 20m ago · access key lapsed while unused, renewed on next use, retry in 4m]`. It can get work again, and that work renews the key. If the 5-hour reset in the last reading has passed, the 5-hour window counts as open.
-- Routing charges such a login a flat 5 points for its old reading, not its past spending rate times the hours it was idle, and `bullswarm place` offers it on its last reading.
-- A login that is recorded in its home folder but has no readable key is listed as `not ready`, with the reason, instead of being left out.
+- A Claude login that nobody used for some hours no longer disappears from `bullswarm pools`. Its short-lived access key lapses when no session uses it, and the pool list was built only from logins with a live key. Such a login now stays listed with its last reading, the reading's age and the reason, for example `[stale · read 1h 20m ago · access key lapsed, renewed on next use]`. It can get work again, and that work renews the key. If the 5-hour reset in the last reading has passed, the 5-hour window counts as open.
+- Routing charges such a login for spending it may have missed only up to the moment its key lapsed, not for the idle hours after it. `bullswarm place` offers it on its last reading, leaves out a login whose sign-in is known to be dead, and counts a weekly window whose reset has passed as new.
+- The dashboard measures spending forecasts again when any pool's reading changes, not only the oldest one, so one unused login cannot freeze them.
+- A login that is recorded in its home folder but has no readable key is listed as `not ready`, with the reason, instead of being left out. The strategy report does not recommend it.
 
 ## 0.43.13 — Citations in folders with brackets
 

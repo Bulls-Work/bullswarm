@@ -6,6 +6,7 @@ import {
   appendFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import {
+  LAPSED_KEY_ERROR,
   MeterCache, paceSnapshot, FRESH_MS, STALE_MS, WINDOW_MS,
   normalizePacingWindow, meterResolutionPct, usedPctOf, monotonicIntervalDelta, refusalResetKnown,
   declaredWindowMs,
@@ -226,8 +227,16 @@ function errorFromHold(hold) {
   return error;
 }
 
+/**
+ * How long a lapsed access key is taken as read. It is found on this machine
+ * without a provider call, and the login's next use renews it, so the pool
+ * must not show old numbers for a whole FRESH_MS after that.
+ */
+const LAPSED_KEY_HOLD_MS = 60_000;
+
 function holdForError(error, nowMs) {
-  const retryAfterMs = Number(error?.retryAfterMs);
+  const lapsed = error?.code === LAPSED_KEY_ERROR;
+  const retryAfterMs = lapsed ? LAPSED_KEY_HOLD_MS : Number(error?.retryAfterMs);
   // A zero/negative server hint is not a useful negative cache for a
   // rate-limited endpoint; retain the named freshness window rather than
   // immediately hammering it again. Positive Retry-After values are honored.
@@ -238,6 +247,7 @@ function holdForError(error, nowMs) {
     retry_after_ms: retry,
     reason,
     ...(meterSignInFailed(error) ? { sign_in_failed: true } : {}),
+    ...(lapsed && Number.isFinite(error.keyExpiresAt) ? { key_expires_at: error.keyExpiresAt } : {}),
   };
 }
 
@@ -246,6 +256,7 @@ function decorateError(error, hold, holdUntil) {
     error.holdUntil = holdUntil;
     error.meterError = typeof hold?.reason === 'string' ? hold.reason : meterErrorText(error);
     if (hold?.sign_in_failed === true) error.signInFailed = true;
+    if (Number.isFinite(hold?.key_expires_at)) error.keyExpiresAt = hold.key_expires_at;
   }
   return error;
 }
@@ -324,6 +335,7 @@ function staleResult(cached, nowMs, error, holdUntil, reason) {
     meterError,
     holdUntil,
     ...(meterSignInFailed(error) ? { signInFailed: true } : {}),
+    ...(Number.isFinite(error?.keyExpiresAt) ? { keyExpiresAt: error.keyExpiresAt } : {}),
     ageMs,
     ...paceSnapshot(cached, nowMs),
   }, cached);

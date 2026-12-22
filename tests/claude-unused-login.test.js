@@ -13,6 +13,8 @@ import { connectors, discoverClaudeAccounts, readUsage } from '../src/providers/
 import { getAllMeterReadings } from '../src/meters/registry.js';
 import { fiveHourFromReading } from '../src/lib/config.js';
 import { meterSourceLabel } from '../src/cli.js';
+import { paceSnapshot } from '../src/meters/framework.js';
+import { loadUsage } from '../src/workflow/usage-view.js';
 import { pickPool } from '../src/lib/route.js';
 import { placeCaller } from '../src/lib/place.js';
 
@@ -64,6 +66,9 @@ test('one account in two homes: the home with a live key is the pool, whichever 
   '': { key: HOUR, account: 'a0' }, one: { key: -HOUR, account: 'same' }, two: { key: HOUR, account: 'same' },
 }, (home) => {
   assert.deepEqual(poolsOf(home), ['claude-code', 'claude-code:two']);
+  rmSync(join(home, '.claude-two', '.credentials.json'));
+  assert.deepEqual(poolsOf(home), ['claude-code', 'claude-code:one'], 'a lapsed key goes before no key');
+  writeFileSync(join(home, '.claude-two', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'fake-two', expiresAt: NOW + HOUR } }));
   // The usage reader's own search is unchanged: live keys only by default.
   assert.deepEqual(discoverClaudeAccounts(optsOf(home)).map((a) => a.pool), ['claude-code', 'claude-code:two']);
 }));
@@ -84,33 +89,75 @@ test('the reading of a lapsed login: last numbers, age and reason; a passed 5-ho
   assert.equal(reading.source, 'stale');
   assert.equal(reading.meterError, 'expired');
   assert.equal(reading.signInFailed, undefined);
+  assert.equal(reading.keyExpiresAt, NOW - HOUR);
+  assert.equal(reading.holdUntil, NOW + 60_000, 'looked at again within a minute: the next use renews the key');
+  const { 'claude-code:unused': held } = await getAllMeterReadings(['claude-code:unused'], { bullswarmDir, reader: () => assert.fail('held'), nowMs: NOW + 30_000 });
+  assert.equal(held.keyExpiresAt, NOW - HOUR, 'the hold keeps the moment the key lapsed');
   assert.equal(reading.snapshot.captured_at, captured);
   assert.deepEqual(fiveHourFromReading(reading, NOW), { usedPct: 0, resetsAt: null, nearLimit: false, resetPassed: true });
   assert.equal(
     meterSourceLabel({ meterSource: 'stale', meterError: 'expired', meterCapturedAt: captured, meterHoldUntil: NOW + 4 * 60_000 }, NOW),
-    'stale · read 1h 20m ago · access key lapsed while unused, renewed on next use, retry in 4m',
+    'stale · read 1h 20m ago · access key lapsed, renewed on next use',
   );
 }));
 
 const poolRow = (name, over) => ({ name, enabled: true, lanes: ['analyze', 'build', 'chore'], connector: { name }, ...over });
 
-test('an unused login is not charged for hours of spending it cannot have had', () => {
+test('an unused login is charged by its rate only up to the moment its key lapsed', () => {
   const old = { pace: 57, usedPct: 17, fiveHourUsedPct: 0, meterCapturedAt: iso(NOW - 4 * HOUR), spend: { pacing: { ratePerMinute: 0.5 }, fiveHour: { ratePerMinute: 1 } } };
   const other = poolRow('b', { pace: 20, usedPct: 30, fiveHourUsedPct: 10 });
-  const route = pickPool('build', [poolRow('a', { ...old, meterError: 'expired' }), other], { now: NOW });
+  const route = pickPool('build', [poolRow('a', { ...old, meterError: 'expired', meterKeyExpiresAt: iso(NOW - 4 * HOUR + 60_000) }), other], { now: NOW });
   assert.equal(route.pick.pool, 'a');
   assert.deepEqual(route.candidates.find((c) => c.pool === 'a').staleMeter, { minutes: 240, fiveHourPenalty: 5, pacingPenalty: 5 });
+  // It may have worked for hours between the last reading and the lapse.
+  const worked = pickPool('build', [poolRow('a', { ...old, meterError: 'expired', meterKeyExpiresAt: iso(NOW - 3 * HOUR) }), other], { now: NOW });
+  assert.deepEqual(worked.candidates.find((c) => c.pool === 'a').staleMeter, { minutes: 240, fiveHourPenalty: 50, pacingPenalty: 30 });
   // Any other failed read keeps the charge by measured rate.
   const failed = pickPool('build', [poolRow('a', { ...old, meterError: '429' }), other], { now: NOW });
   assert.equal(failed.candidates.find((c) => c.pool === 'a').staleMeter.pacingPenalty, 50);
 });
 
+const claudeLogin = (name, over) => poolRow(name, {
+  usedPct: 17, elapsedPct: 75, fiveHourUsedPct: 0, pacingWindow: 'weekly', paceResetsAt: iso(NOW + 24 * HOUR),
+  connector: { name, bin: 'claude', env: { CLAUDE_CONFIG_DIR: `/h/.claude-${name.split(':')[1]}` } }, meterSnapshot: { captured_at: iso(NOW - 2 * HOUR) }, ...over,
+});
+
+test('place never picks a login whose sign-in is known to be dead', () => {
+  const dead = claudeLogin('claude-code:dead', { usedPct: 1, meterError: 'expired', authHold: { until: iso(NOW + 15 * 60_000) } });
+  const doc = placeCaller([dead, claudeLogin('claude-code:good', { usedPct: 60 })], { role: 'lead', now: NOW });
+  assert.equal(doc.pick.login, 'good');
+  assert.deepEqual(doc.excluded.map((x) => x.login), ['dead']);
+});
+
+test('place counts a weekly window whose reset has passed as open and new', () => {
+  const over = { meterError: 'expired', elapsedPct: 100, paceResetsAt: iso(NOW - 2 * HOUR) };
+  const spent = placeCaller([claudeLogin('claude-code:a', { ...over, usedPct: 100 })], { role: 'lead', now: NOW });
+  assert.equal(spent.pick.login, 'a');
+  assert.equal(spent.pick.usedPct, 0);
+  // And a low old number does not outrank a login that must be used up now.
+  const ranked = placeCaller([claudeLogin('claude-code:a', over), claudeLogin('claude-code:b', { elapsedPct: 80 })], { role: 'lead', now: NOW });
+  assert.equal(ranked.pick.login, 'b');
+});
+
+test('one unused login does not freeze the forecast of the other pools', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-unused-dash-'));
+  try {
+    mkdirSync(join(dir, 'connectors'), { recursive: true });
+    for (const name of ['idle', 'busy']) writeFileSync(join(dir, 'connectors', `${name}.json`), JSON.stringify({ name, costRank: 2, lanes: ['build'], meter: { type: 'reader', window: 'weekly' } }));
+    const reading = (at, used) => {
+      const snapshot = { captured_at: iso(at), seven_day: { utilization: used, resets_at: iso(NOW + 48 * HOUR) } };
+      return { snapshot, source: 'cache', ...paceSnapshot(snapshot, NOW) };
+    };
+    const tick = async (at, used) => (await loadUsage(dir, at, {
+      getReadings: async (names) => Object.fromEntries(names.map((n) => [n, n === 'idle' ? reading(NOW - 9 * HOUR, 5) : reading(at, used)])),
+    })).pools.find((p) => p.name === 'busy');
+    assert.equal((await tick(NOW, 20)).projectedPacingPct, 20);
+    assert.equal((await tick(NOW + 60_000, 80)).projectedPacingPct, 80);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('place offers an unused login on its last reading, and still refuses one that cannot be read', () => {
-  const login = (name, over) => poolRow(name, {
-    usedPct: 17, elapsedPct: 75, fiveHourUsedPct: 0, pacingWindow: 'weekly',
-    connector: { name, bin: 'claude', env: { CLAUDE_CONFIG_DIR: `/h/.claude-${name.split(':')[1]}` } }, meterSnapshot: { captured_at: iso(NOW - 2 * HOUR) }, ...over,
-  });
-  const doc = placeCaller([login('claude-code:unused', { meterError: 'expired' }), login('claude-code:down', { meterError: '401' })], { role: 'lead', now: NOW });
+  const doc = placeCaller([claudeLogin('claude-code:unused', { meterError: 'expired' }), claudeLogin('claude-code:down', { meterError: '401' })], { role: 'lead', now: NOW });
   assert.equal(doc.pick?.login, 'unused');
   assert.match(JSON.stringify(doc), /meter error: 401/);
 });

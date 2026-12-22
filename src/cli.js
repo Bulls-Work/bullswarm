@@ -87,7 +87,7 @@ export function parseArgs(argv, { lists = [] } = {}) {
 
 /** Why a meter could not be read, in words where its code says little. */
 function meterErrorWords(code) {
-  return code === LAPSED_KEY_ERROR ? 'access key lapsed while unused, renewed on next use' : code;
+  return code === LAPSED_KEY_ERROR ? 'access key lapsed, renewed on next use' : code;
 }
 
 /** The bracketed meter source shown by `bullswarm pools`. */
@@ -119,7 +119,8 @@ export function meterSourceLabel(pool, nowMs = Date.now()) {
   if (source === 'stale' && pool?.meterError) {
     const holdUntil = Number(pool.meterHoldUntil);
     const remainingMs = holdUntil - nowMs;
-    const retry = Number.isFinite(remainingMs) && remainingMs > 0
+    // Waiting does not renew a lapsed key, so it names no retry time.
+    const retry = pool.meterError !== LAPSED_KEY_ERROR && Number.isFinite(remainingMs) && remainingMs > 0
       ? `, retry in ${remainingMs < 60_000
         ? `${Math.ceil(remainingMs / 1000)}s`
         : `${Math.ceil(remainingMs / 60_000)}m`}`
@@ -367,8 +368,11 @@ async function cmdPools(opts, { ensureHome } = {}) {
     // A window whose end the operator declared (the provider reported none)
     // is paced from that date and says so; the used% is still the provider's.
     const meter = src === 'none'
-      ? (p.meterError ? `no reading [${meterErrorWords(p.meterError)}]` : 'unmetered')
-      : `${window}used ${p.usedPct ?? '?'}% elapsed ${p.elapsedPct ?? '?'}% [${meterSourceLabel(p, now)}]`;
+      ? (!p.meterError ? 'unmetered'
+        // A last reading can exist and name no weekly or monthly window.
+        : p.meterCapturedAt ? `no paced window [${meterSourceLabel({ ...p, meterSource: 'stale' }, now)}]`
+          : `no reading [${meterErrorWords(p.meterError)}]`)
+      : `${window}used ${p.usedPct ?? '?'}%${Date.parse(p.paceResetsAt ?? '') <= now ? ' (reset since)' : ''} elapsed ${p.elapsedPct ?? '?'}% [${meterSourceLabel(p, now)}]`;
     // 5h is a gate, never a pace (doctrine M3): show the reading and whether
     // routing now deprioritizes this pool for it. When in-flight work makes
     // the projection differ from the reading, both are shown — routing decides
@@ -851,7 +855,7 @@ async function cmdDoctor(opts) {
     });
     const live = pools.filter((p) => p.meterSource === 'live' || p.meterSource === 'cache');
     const enabled = pools.filter((p) => p.enabled);
-    const delegates = enabled.filter((p) => !p.testFixture);
+    const delegates = enabled.filter((p) => !p.testFixture && !meterSignInDead(p));
     checks.push({
       id: 'meters',
       ok: enabled.length > 0,

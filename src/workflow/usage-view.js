@@ -228,8 +228,9 @@ function capturedAtOf(pools) {
  */
 // attachForecast re-reads every pool's meter history (about 110 ms on this
 // machine), so a page refreshing once a second must not pay for it each tick.
-// What it stamped is cached against the meter snapshot it was measured from
-// and re-stamped while that snapshot stands; one entry per home.
+// What it stamped is cached against the meter snapshots it was measured from
+// and re-stamped while they stand, for five minutes at most; one entry per home.
+const FORECAST_CACHE_MS = 5 * 60_000;
 const forecastCache = new Map();
 
 /**
@@ -245,7 +246,11 @@ function attachPacing(pools, bullswarmDir, { nowMs, capturedAt, state = null }) 
   const list = Array.isArray(pools) ? pools : [];
   if (!list.length || typeof bullswarmDir !== 'string' || !bullswarmDir) return list;
   const cached = forecastCache.get(bullswarmDir);
-  if (capturedAt != null && cached && cached.capturedAt === capturedAt) {
+  // Every pool's reading, not the oldest alone: a login nobody uses keeps one
+  // old reading for days, and the other pools' forecasts would freeze with it.
+  const readings = list.map((pool) => `${pool.name}@${pool.meterSnapshot?.captured_at ?? ''}`).join('|');
+  const ageMs = nowMs - (cached?.atMs ?? NaN);
+  if (capturedAt != null && cached?.readings === readings && ageMs >= 0 && ageMs < FORECAST_CACHE_MS) {
     for (const pool of list) Object.assign(pool, cached.stamped.get(pool.name) ?? {});
     return list;
   }
@@ -271,7 +276,7 @@ function attachPacing(pools, bullswarmDir, { nowMs, capturedAt, state = null }) 
     }
     stamped.set(pool.name, changed);
   });
-  if (capturedAt != null) forecastCache.set(bullswarmDir, { capturedAt, stamped });
+  if (capturedAt != null) forecastCache.set(bullswarmDir, { readings, atMs: nowMs, stamped });
   return list;
 }
 
