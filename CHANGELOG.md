@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A Claude login whose 5-hour window has just reset counts as open at once. With an external meter sampler (`BULLSWARM_METER_SNAPSHOT_DIR`), the sampler may blank the number when the window resets. Bullswarm read that as unknown: `bullswarm pools` said `5h=?->100%` for up to ten minutes and routing ranked the login last. It now reads 0% of a new window, as it already did for its own readings.
+
 ## 0.43.14 — Unused Claude logins stay in the pool list
 
 - A Claude login that nobody used for some hours no longer disappears from `bullswarm pools`. Its short-lived access key lapses when no session uses it, and the pool list was built only from logins with a live key. Such a login now stays listed with its last reading, the reading's age and the reason, for example `[stale · read 1h 20m ago · access key lapsed, renewed on next use]`. It can get work again, and that work renews the key. If the 5-hour reset in the last reading has passed, the 5-hour window counts as open.
