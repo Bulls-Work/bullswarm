@@ -3,38 +3,35 @@
 // when one of them certainly cannot start: its program is not on the PATH, or
 // `python -m <tool>` names a known tool (PYTHON_TOOLS) that python cannot find.
 //
-// It only looks. It never runs the check or any part of it; the one process it
-// starts is `python -c "find_spec(...)"`, for a module, with a 5 s limit.
+// It only looks. It never runs the check or any part of it. It asks the shell
+// that will run the check whether it knows a name (`command -v`), and python
+// whether it finds a module (`find_spec`), each killed after LOOK_MS.
 // It refuses only what is certain: the reading stops at the first thing it
 // cannot read for sure (`||`, `|`, `$(...)`, a variable or glob in the program
-// position, a quote it cannot parse, `if`/`for`, `eval`, `source`, a PATH
-// change). A command decides the check only when no `;` or newline follows it
+// position, a quote it cannot parse, a here-document, `if`/`for`, `eval`, `alias`,
+// `exit`, `source`, a PATH change). A command decides the check only when no `;` or newline follows it
 // and the whole text was read: `pnpm x; true` and `pnpm x && y || true` pass
 // without pnpm. A program given as a path, a script file and the folder of a `cd`
-// may be made by the worker, so they are never refused. A missing `cd` folder
+// may be made by the worker, so they are never refused; nor is any program when
+// a PATH entry is relative or inside the step's folder, where an install puts it. A missing `cd` folder
 // is an advisory and ends the reading. A fault in this look gives no finding.
 // Not caught: what a script calls inside (`bash check.sh`) or shell syntax the
 // shell rejects (`sh check.sh` with bash-only lines).
 
-import { accessSync, constants, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 // Tools a project installs, never a package the worker writes for this step.
 const PYTHON_TOOLS = new Set(['pytest', 'mypy', 'ruff', 'black', 'isort', 'flake8', 'pylint', 'pyright', 'coverage', 'tox', 'nox']);
 // Assignments that change which program or module is found.
 const CHANGES_LOOKUP = /^(PATH|PYTHON\w*|VIRTUAL_ENV)=/;
-const MODULE_LOOK_MS = 5000;
-const BUILTINS = new Set([
-  ':', 'cd', 'echo', 'printf', 'true', 'false', 'test', '[', 'pwd', 'read', 'shift', 'exit', 'return', 'umask',
-  'wait', 'ulimit', 'type', 'hash', 'getopts', 'set', 'unset', 'export', 'readonly', 'local', 'alias', 'unalias',
-  'times', 'break', 'continue', 'command',
-]);
+const LOOK_MS = 3000;
 // Read no further after these: they change what runs next, or run another program.
 const STOPPERS = new Set([
   'if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'select', 'function',
   '{', '}', '!', 'eval', 'exec', 'source', '.', 'trap', 'env', 'time', 'nohup', 'sudo', 'xargs', 'timeout', 'nice',
-  'builtin', 'command',
+  'builtin', 'command', 'alias', 'unalias', 'hash', 'exit', 'return', 'enable', 'shopt', 'set', 'pushd', 'popd', 'break', 'continue',
 ]);
 const PYTHON = /^python(\d+(\.\d+)?)?$/;
 const SKIPPABLE_PYTHON_FLAGS = new Set(['-u', '-B', '-I', '-O', '-OO', '-E', '-s', '-S', '-q', '-b', '-bb', '-d', '-v']);
@@ -74,12 +71,13 @@ function splitLeading(cmd) {
       if (cmd[i + 1] === '(' || cmd[i + 1] === '{') return stop();
       word = `${word ?? ''}$`;
       i += 1;
-    } else if (ch === '|') {
+    } else if (ch === '|' || (ch === '<' && cmd[i + 1] === '<')) {
       return stop();
     } else if (ch === '&') {
       if (cmd[i + 1] === '&') { endCommand(); i += 2; continue; }
-      // `2>&1`, `>&2`, `&>file` belong to a redirect; a lone `&` backgrounds.
-      if (cmd[i - 1] === '>' || cmd[i - 1] === '<' || cmd[i + 1] === '>') { word = `${word ?? ''}&`; i += 1; continue; }
+      // `2>&1`, `>&2` belong to a redirect; a lone `&` backgrounds.
+      // (`&>` is a redirect in bash and a background job in dash: not read.)
+      if (cmd[i - 1] === '>' || cmd[i - 1] === '<') { word = `${word ?? ''}&`; i += 1; continue; }
       return stop();
     } else if (ch === ';') {
       if (cmd[i + 1] === ';') return stop();
@@ -108,14 +106,23 @@ const mark = (value) => value.replace(/[$`*?[~{\\]/g, (m) => `\u0001${m}`);
 const unquote = (value) => value.replace(/\u0001/g, '');
 const hasExpansion = (value) => /[$`*?[~{]/.test(value.replace(/\u0001./g, ''));
 
-function onPath(program, pathValue, cwd) {
-  for (const entry of pathValue.split(':')) {
-    const file = join(entry === '' ? cwd : (isAbsolute(entry) ? entry : resolve(cwd, entry)), program);
-    try {
-      if (statSync(file).isFile()) { accessSync(file, constants.X_OK); return file; }
-    } catch { /* not here */ }
+const realOf = (path) => { try { return realpathSync(path); } catch { return path; } };
+const inside = (path, folder) => { const rel = relative(folder, path); return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)); };
+
+// Whether what the worker does in its folder could put a program on this PATH.
+const workerCanAdd = (pathValue, cwd) => pathValue.split(':')
+  .some((entry) => !isAbsolute(entry) || inside(resolve(entry), cwd) || inside(realOf(entry), realOf(cwd)));
+
+// Where the check's own shell finds `program` (a path, or the name of a
+// builtin or function), '' when it does not, null when that is not known.
+function shellFinds(program, { cwd, env, exec }) {
+  try {
+    return String(exec('/bin/sh', ['-c', 'command -v "$1"', 'sh', program], {
+      cwd, env, timeout: LOOK_MS, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'],
+    })).trim() || null;
+  } catch (err) {
+    return (err?.status === 1 || err?.status === 127) && !err.signal ? '' : null;
   }
-  return null;
 }
 
 function pythonLacks(python, args, { cwd, env, exec }) {
@@ -128,7 +135,7 @@ function pythonLacks(python, args, { cwd, env, exec }) {
   if (!PYTHON_TOOLS.has(top)) return null;
   try {
     exec(python, ['-c', 'import importlib.util,sys;sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 3)', top], {
-      cwd, env, timeout: MODULE_LOOK_MS, stdio: 'ignore',
+      cwd, env, timeout: LOOK_MS, killSignal: 'SIGKILL', stdio: 'ignore',
     });
     return null;
   } catch (err) {
@@ -146,6 +153,7 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
   try {
     if (typeof cmd !== 'string' || !cmd.trim() || !cwd || typeof env.PATH !== 'string') return none;
     const fix = 'fix the check or install it, then run the step again';
+    if (workerCanAdd(env.PATH, cwd)) return none;
     let dir = cwd;
     const { commands, complete, decides } = splitLeading(cmd);
     for (const [index, words] of commands.entries()) {
@@ -173,11 +181,14 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
         continue;
       }
       if (program === 'export' && args.some((arg) => CHANGES_LOOKUP.test(arg))) return none;
-      if (BUILTINS.has(program) || program.includes('/')) continue;
-      const found = onPath(program, env.PATH, dir);
-      if (!found && !certain) return none;
-      if (!found) return { refusal: `check cannot run: "${program}" is not on the PATH (${cmd}); ${fix}`, advisory: null };
-      if (certain && PYTHON.test(program)) {
+      if (program.includes('/')) continue;
+      // A name that does not decide the check needs no look.
+      if (!certain) continue;
+      const found = shellFinds(program, { cwd: dir, env, exec });
+      if (found === null) return none;
+      if (found === '') return { refusal: `check cannot run: "${program}" is not on the PATH (${cmd}); ${fix}`, advisory: null };
+      if (PYTHON.test(program)) {
+        if (!isAbsolute(found) || inside(realOf(found), realOf(cwd))) return none;
         const missing = pythonLacks(found, args, { cwd: dir, env, exec });
         if (missing) return { refusal: `check cannot run: ${program} cannot find the module "${missing}" (${cmd}); ${fix}`, advisory: null };
       }

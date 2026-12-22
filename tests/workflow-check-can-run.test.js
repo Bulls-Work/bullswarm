@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checksCannotRun, lookAtCheck } from '../src/workflow/check-can-run.js';
@@ -12,6 +13,8 @@ function tempDir(t) {
 }
 
 const env = { PATH: process.env.PATH };
+// Only python's look is faked; the shell's lookup is the real one.
+const python = (fake) => (file, args, options) => (file === '/bin/sh' ? execFileSync(file, args, options) : fake());
 const refused = (cmd, cwd, extra = {}) => lookAtCheck(cmd, { cwd, env, ...extra }).refusal;
 
 test('a program missing from the PATH is refused with the plain line', (t) => {
@@ -27,19 +30,19 @@ test('a program missing from the PATH is refused with the plain line', (t) => {
 test('python -m <module> is refused when that python cannot find the module', (t) => {
   const cwd = tempDir(t);
   const lacks = () => { throw Object.assign(new Error('x'), { status: 3 }); };
-  assert.match(refused('python3 -m pytest -q', cwd, { exec: lacks }) ?? '', /python3 cannot find the module "pytest"/);
-  assert.equal(refused('python3 -m pytest -q', cwd, { exec: () => '' }), null);
+  assert.match(refused('python3 -m pytest -q', cwd, { exec: python(lacks) }) ?? '', /python3 cannot find the module "pytest"/);
+  assert.equal(refused('python3 -m pytest -q', cwd, { exec: python(() => '') }), null);
   // Only a known tool: another name may be a package the worker writes.
-  assert.equal(refused('python3 -m acme_no_such_module -q', cwd, { exec: lacks }), null);
+  assert.equal(refused('python3 -m acme_no_such_module -q', cwd, { exec: python(lacks) }), null);
   // The check says where python looks: not read further.
-  for (const cmd of ['PYTHONPATH=vendor python3 -m pytest', 'export PYTHONPATH=vendor && python3 -m pytest']) assert.equal(refused(cmd, cwd, { exec: lacks }), null, cmd);
+  for (const cmd of ['PYTHONPATH=vendor python3 -m pytest', 'export PYTHONPATH=vendor && python3 -m pytest']) assert.equal(refused(cmd, cwd, { exec: python(lacks) }), null, cmd);
   assert.equal(refused('python3 -m json.tool', cwd), null, 'a stdlib module is found');
   // a module that lives in the check's folder is found too
   writeFileSync(join(cwd, 'acme_local_mod.py'), '');
   assert.equal(refused('python3 -m acme_local_mod', cwd), null);
   // a timeout or crash of the look is not a refusal
   const crash = () => { const err = new Error('x'); err.status = 1; throw err; };
-  assert.equal(refused('python3 -m pytest', cwd, { exec: crash }), null);
+  assert.equal(refused('python3 -m pytest', cwd, { exec: python(crash) }), null);
 });
 
 test('a leading cd into a missing folder is an advisory and stops the reading', (t) => {
@@ -98,4 +101,31 @@ test('a missing program that does not decide the check is let through', (t) => {
   for (const cmd of ['true; acme-no-such-tool', 'acme-no-such-tool && true', 'acme-no-such-tool;', 'cd . && acme-no-such-tool --x 2>&1']) {
     assert.match(refused(cmd, cwd) ?? '', /is not on the PATH/, cmd);
   }
+});
+
+// Each of these exits 0 under /bin/sh -c (asserted), so none may be refused.
+test('a check the shell passes is never refused', (t) => {
+  const cwd = tempDir(t);
+  mkdirSync(join(cwd, 'sub'));
+  for (const cmd of [
+    "sh <<'EOF'\nset -e\ntrue\nEOF", 'cat > out.txt <<EOF\nEOF', 'pushd sub >/dev/null && pwd', 'typeset X=1 && echo ok', 'alias acmetool=true\ntrue',
+    'hash -p /usr/bin/true acmetool\nacmetool', 'exit 0\nacme-no-such-tool', 'true # acme-no-such-tool', "echo 'acme-no-such-tool' && true", 'X=1 true', '! false', '{ true; }',
+  ]) {
+    execFileSync('/bin/sh', ['-c', cmd], { cwd, env, stdio: 'ignore' });
+    assert.equal(refused(cmd, cwd), null, cmd);
+  }
+  assert.equal(refused('acme-no-such-tool &>/dev/null', cwd), null, 'a background job in dash');
+});
+
+test('a program an install in the step\'s folder would add is never refused', (t) => {
+  const cwd = tempDir(t);
+  for (const extra of ['node_modules/.bin', join(cwd, 'venv/bin'), '']) {
+    assert.equal(refused('acme-no-such-tool run', cwd, { env: { PATH: `${extra}:${process.env.PATH}` } }), null, extra);
+  }
+  // A ~ in a PATH entry is read as the shell reads it.
+  const home = tempDir(t);
+  mkdirSync(join(home, 'tbin'));
+  writeFileSync(join(home, 'tbin/acmetool'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(home, 'tbin/acmetool'), 0o755);
+  assert.equal(refused('acmetool --x', cwd, { env: { HOME: home, PATH: `~/tbin:${process.env.PATH}` } }), null);
 });
