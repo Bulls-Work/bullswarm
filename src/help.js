@@ -351,7 +351,7 @@ const runText = rich({
     { name: '<task text...>', desc: 'the task prompt, as trailing words; mutually exclusive with --prompt and --task-file' },
   ],
   options: [
-    { flag: '--lane <analyze|build|chore>', desc: 'which routing lane to use: analyze (exploratory/large), build (implementation), chore (small/cheap)', default: 'required — omitting it, or passing anything else, exits 2' },
+    { flag: '--lane <analyze|build|chore>', desc: 'which routing lane to use: analyze (exploratory/large; asks the worker not to change files, it keeps your account\'s rights), build (implementation), chore (small/cheap)', default: 'required — omitting it, or passing anything else, exits 2' },
     { flag: '--add-dir <dir>', desc: 'working directory the delegate operates in', default: 'current directory' },
     { flag: '--task-file <file>', desc: 'read the task text from a file instead of trailing words' },
     { flag: '--prompt <text>', desc: 'pass the task text inline as one flag value' },
@@ -360,6 +360,7 @@ const runText = rich({
     { flag: '--model <model>', desc: "run on exactly this model: only pools whose last model discovery (strategy refresh) lists it stay eligible, spare quota picks among them, and nothing substitutes another model; with none able to run it the run comes back to you with each pool's reason. Prefer --effort, which lets routing choose the model", default: "the effort tier's model on the picked pool" },
     { flag: '--answer-schema <file>', desc: 'a JSON schema for a typed answer: the worker writes its answer as JSON to a file Bullswarm names, and the verdict carries `answer` and `answerCheck`; a mismatch is failure kind schema. A valid answer\'s file:line citations are checked against the cwd, --add-dir and the files the worker read: one that is not there fails as bad-citation, and the verdict carries `citations`', default: 'none — no typed answer' },
     { flag: '--no-citation-check', desc: 'with --answer-schema: do not check the answer\'s file:line citations (for an answer that quotes other people\'s references on purpose)', default: 'off — citations are checked' },
+    { flag: '--connected-tools', desc: 'let the worker start its login\'s connected tools (MCP servers); only a named Claude login (claude-code:<name>) can, so the run goes to no other pool and, with none free, comes back to you', default: 'off — the worker starts none' },
     { flag: '--check <cmd>', desc: 'a command Bullswarm runs in --add-dir after the worker finishes, read-only; exit 0 proves the step (the verdict reads `proof: proven by command`), a non-zero exit fails it as failure kind failed-evidence with the command\'s tail and gets the one same-pool retry; repeat it for up to 5 checks, run in the order given; a check that can never run (its program is not on the PATH) fails the step before the worker starts, and --dry-run shows it as an advisory; a command that starts with -- is given as --check=--x', default: 'none — the step passes by its facts alone, and a build run says so first with one hint line on stderr: it can only finish unproven' },
     { flag: '--check-timeout <seconds>', desc: 'the time limit for each --check command, a whole number of seconds from 1 to 600 (needs --check)', default: '120 s (the evidence default)' },
     { flag: '--no-retry', desc: 'one attempt only; without it the step gets its one automatic retry (a usage limit is never retried)', default: 'off — one retry' },
@@ -376,6 +377,7 @@ const runText = rich({
   ],
   safety: [
     'spawns a real external coding-agent CLI process rooted at --add-dir (never with --dry-run)',
+    'the worker runs with the rights of your own account in every lane (Grok follows its own settings): it can read, change and send what your account can and use the internet; --lane analyze only asks it not to change files',
     'records the run under ~/.bullswarm/workflows/<id>/ (see bullswarm workflow runs --all) and each attempt in the decision log; --dry-run writes neither',
     'registers the picked pool in the shared in-flight ledger (~/.bullswarm/assignments/) for the life of each attempt and releases it when the attempt ends; --dry-run registers nothing',
     'a build or chore run must change a file (else failure kind not-produced), as every workflow step must; files its worker wrote outside the cwd, named in its own tool calls, count and are listed as changed outside cwd; files git ignores count too, except caches and build output (dist, build, coverage, target, *.log); outside a git repository Bullswarm lists the folder (up to 5,000 files and 64 MiB, .git and node_modules skipped) to see it',

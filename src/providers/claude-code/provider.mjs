@@ -528,8 +528,13 @@ export function connectors(ctx = {}) {
   // configuration but --mcp-config, which Bullswarm never passes. So a
   // default-pool worker has NO MCP server: no user-scope server, and also
   // none of the plugin servers (enabledPlugins) or claude.ai connectors that
-  // a 0.38.11 worker under ~/.claude still loaded. A named home keeps its
-  // spawn, so a step that needs a connector routes to a named home.
+  // a 0.38.11 worker under ~/.claude still loaded. A named home's worker
+  // starts with --strict-mcp-config too: its login's MCP servers stay off
+  // unless the step asks for them (`connectedTools: true`, `run
+  // --connected-tools`), which drops the flag for that worker only
+  // (worker-argv.js connectorForStep). The default home cannot take such a
+  // step: its config file ~/.claude.json is the user's own, shared with their
+  // interactive sessions, so it declares no `connectedTools`.
   const baseSpawn = structuredClone(base.spawn ?? null);
   const useDefault = (defaultDir) => {
     const launch = claudeHomeLaunch(defaultDir, homeDir);
@@ -566,8 +571,15 @@ export function connectors(ctx = {}) {
     names.add(poolName);
     const clone = structuredClone(base);
     clone.name = poolName;
-    // A named home keeps the spawn it always had (its own config file).
-    if (baseSpawn) clone.spawn = structuredClone(baseSpawn);
+    // A named home runs with no MCP server by default, like the default
+    // home; a step that asks for connected tools runs without the flag.
+    if (Array.isArray(baseSpawn?.cmd)) {
+      clone.spawn = {
+        ...structuredClone(baseSpawn),
+        cmd: baseSpawn.cmd.includes(STRICT_MCP_FLAG) ? [...baseSpawn.cmd] : [...baseSpawn.cmd, STRICT_MCP_FLAG],
+      };
+      clone.connectedTools = { offArgs: [STRICT_MCP_FLAG] };
+    } else if (baseSpawn) clone.spawn = structuredClone(baseSpawn);
     // No credentialGroup, deliberately: each home is a SEPARATE subscription
     // with its own credential and its own window. One seat's auth failure
     // says nothing about the next one, so a dispatch never skips one for

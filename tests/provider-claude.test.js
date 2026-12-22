@@ -29,8 +29,8 @@ import { readUsage as readGrokUsage } from '../src/providers/grok/provider.mjs';
 import { loadProviders, REPO_ROOT } from '../src/lib/providers.js';
 import { watchOnce } from '../src/lib/watch.js';
 import { meterSignInFailed } from '../src/meters/registry.js';
-import { preparePools } from '../src/workflow/dispatch-pools.js';
-import { argvWithModel, workerEnv } from '../src/lib/worker-argv.js';
+import { connectedToolsRefusal, preparePools } from '../src/workflow/dispatch-pools.js';
+import { argvWithModel, connectorForStep, workerEnv } from '../src/lib/worker-argv.js';
 import { childDepthEnv } from '../src/lib/state.js';
 
 const FIRST_CLASS = join(REPO_ROOT, 'src', 'providers');
@@ -520,7 +520,7 @@ test("a worker bills its own pool's account even when the caller runs under anot
   }
 });
 
-test("the default pool's workers start no MCP server at all (their config file is ~/.claude.json, which lists the user's own; the flag also drops plugin and claude.ai servers); a named home keeps its spawn", () => {
+test("the default pool's workers start no MCP server at all (their config file is ~/.claude.json, which lists the user's own; the flag also drops plugin and claude.ai servers); a named home starts none either unless the step asks for connected tools", () => {
   const home = makeHome();
   try {
     twoLogins(home);
@@ -531,8 +531,17 @@ test("the default pool's workers start no MCP server at all (their config file i
     const paths = { taskFile: '/t/task.md', outFile: '/t/out.md', cwd: '/work' };
     assert.deepEqual(argvWithModel(base, paths).filter((arg) => arg === '--strict-mcp-config'), ['--strict-mcp-config']);
     assert.ok(argvWithModel(base, paths).includes('--dangerously-skip-permissions'), 'the rest of the spawn is unchanged');
-    assert.deepEqual(extra.spawn.cmd, before, 'a named home reads its own config file and keeps its spawn');
-    assert.ok(!argvWithModel(extra, paths).includes('--strict-mcp-config'));
+    assert.deepEqual(extra.spawn.cmd, [...before, '--strict-mcp-config'], 'a named home starts no MCP server by default');
+    assert.deepEqual(extra.connectedTools, { offArgs: ['--strict-mcp-config'] });
+    assert.equal(base.connectedTools, undefined, 'the default home cannot turn them on: its config file is the user\'s own');
+    // A step that asks for connected tools drops the flag on a named home only.
+    const asks = { connectedTools: true };
+    assert.ok(!argvWithModel(connectorForStep(extra, asks), paths).includes('--strict-mcp-config'));
+    assert.ok(argvWithModel(connectorForStep(extra, {}), paths).includes('--strict-mcp-config'));
+    assert.ok(argvWithModel(connectorForStep(base, asks), paths).includes('--strict-mcp-config'));
+    assert.equal(connectedToolsRefusal({ name: 'claude-code', connector: base }, asks), "claude-code cannot start its login's connected tools (MCP servers) for a worker");
+    assert.equal(connectedToolsRefusal({ name: extra.name, connector: extra }, asks), null);
+    assert.equal(connectedToolsRefusal({ name: 'claude-code', connector: base }, {}), null);
     // Extra homes switched off, or a test process: the default pool still gets it, once.
     for (const ctx of [{ env: { BULLSWARM_DISABLE_CLAUDE_PROFILES: '1' }, opts: {} }, { env: {}, opts: { disabled: true } }, { env: { NODE_TEST_CONTEXT: '1' }, opts: {} }]) {
       const [only] = connectors({ template: JSON.parse(JSON.stringify(template)), home, ...ctx });

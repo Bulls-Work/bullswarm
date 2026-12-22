@@ -17,6 +17,7 @@ import {
 } from '../lib/state.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { watchOnce } from '../lib/watch.js';
+import { connectorForStep } from '../lib/worker-argv.js';
 import { MAX_THROTTLE_RETRIES, throttleBackoffMs } from '../lib/quota.js';
 import {
   expectedMinutesFromSpendModel, registerAssignment, releaseAssignment, updateAssignment,
@@ -1168,7 +1169,9 @@ async function dispatchUncapped({
     const attemptSubscription = pool.pacingWindow === '5h'
       ? { ...(baseSubscription ?? {}), window: '5h', quotaWindow: '5h' }
       : baseSubscription;
-    const runtimeConnector = { ...connector, subscription: attemptSubscription };
+    // A step that asks for its login's connected tools runs without the
+    // arguments that keep them off (worker-argv.js connectorForStep).
+    const runtimeConnector = connectorForStep({ ...connector, subscription: attemptSubscription }, action);
     // In-flight the instant the pool is picked — before the spawn, so four
     // concurrent kernel actions cannot all read this pool as idle.
     const ledgerEntry = withLedger(() => registerAssignment(bullswarmDir, {

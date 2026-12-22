@@ -73,6 +73,21 @@ export function buildCheckRefusal(pool, action) {
   return checked ? null : `${pool.name} takes build steps only with a check (--check or command/schema evidence)`;
 }
 
+/**
+ * Why a pool may not take a step that asks for its login's connected tools
+ * (`connectedTools: true`, `run --connected-tools`), or null. Only a pool
+ * whose connector declares `connectedTools` (the arguments that keep them
+ * off) can turn them on; every other pool is left out, so the step goes to
+ * the caller with this reason instead of running without them.
+ */
+export function connectedToolsRefusal(pool, action) {
+  if (action?.connectedTools !== true) return null;
+  const connector = pool?.connector ?? pool;
+  return Array.isArray(connector?.connectedTools?.offArgs)
+    ? null
+    : `${pool.name} cannot start its login's connected tools (MCP servers) for a worker`;
+}
+
 export function preparePools(pools, action, effort, {
   preferredModel = null, strictPool = null, now = Date.now(),
   // Which pools COULD run this action were none at its limit: a pool with a
@@ -113,6 +128,7 @@ export function preparePools(pools, action, effort, {
     if (pool.enabled === false || (!ignoreBurstGate && (windowSpent(pool, now) || signInDead || cooling || errorHeld))) continue;
     if (routeFilter && !poolPassesRoute(pool, routeFilter)) continue;
     if (buildCheckRefusal(pool, action)) continue;
+    if (connectedToolsRefusal(pool, action)) continue;
     // A rung limited to some lanes (strategy set-rung --lanes) leaves the pool
     // out of this tier for other lanes; a caller's exact model pin is not held to it.
     // An action with no lane runs as chore, as everywhere else (v2-dispatch.js, pick-preview.js).

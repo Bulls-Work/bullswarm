@@ -38,7 +38,8 @@ bullswarm run --lane=build --add-dir=<abs-dir> --check='npm test' --prompt='<tas
 ```
 
 Lanes: `analyze` reads, `build` changes files, `chore` makes mechanical
-changes. Use `--task-file` for long text. Options you will use:
+changes. A lane is a sentence in the task, not a limit: every worker (except
+Grok) runs with the user's own rights, can change files and use the internet. Use `--task-file` for long text. Options you will use:
 
 - `--answer-schema <file>`: a JSON schema. The worker writes its answer as JSON
   to a file Bullswarm names, and the verdict carries the checked `answer` (a

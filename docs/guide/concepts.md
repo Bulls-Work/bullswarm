@@ -13,7 +13,7 @@ A **pool** is one installed agent CLI, or one account of that CLI. Two Claude ac
 
 ## Lane
 
-A **lane** is the nature of the work, never a pool. `analyze` is read-only exploration, `build` is implementation that edits files, and `chore` is small mechanical edits. `bullswarm run` requires one with `--lane`, and the router picks among the pools whose connector declares that lane — there is no fixed lane-to-pool table.
+A **lane** is the nature of the work, never a pool. `analyze` asks the worker only to read and report, `build` is implementation that edits files, and `chore` is small mechanical edits. The lane is a sentence in the worker's task, not a limit: every worker runs with your account's rights in all three lanes (see [What a worker can do](https://github.com/Bulls-Work/bullswarm#what-a-worker-can-do)). `bullswarm run` requires one with `--lane`, and the router picks among the pools whose connector declares that lane — there is no fixed lane-to-pool table.
 
 ## Role and deliverable
 

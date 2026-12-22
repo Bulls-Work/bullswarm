@@ -240,7 +240,7 @@ Trailing `<task text...>` is mutually exclusive with `--prompt` and `--task-file
 
 | Flag | Meaning | Default |
 |---|---|---|
-| `--lane <analyze\|build\|chore>` | routing lane: analyze (exploratory/large), build (implementation), chore (small/cheap) | required — omitting it, or passing anything else, exits 2 |
+| `--lane <analyze\|build\|chore>` | routing lane: analyze (exploratory/large; asks the worker not to change files, it keeps your account's rights), build (implementation), chore (small/cheap) | required — omitting it, or passing anything else, exits 2 |
 | `--add-dir <dir>` | working directory the delegate operates in | current directory |
 | `--task-file <file>` | read the task text from a file instead of trailing words | unset |
 | `--prompt <text>` | pass the task text inline as one flag value | unset |
@@ -258,6 +258,7 @@ Trailing `<task text...>` is mutually exclusive with `--prompt` and `--task-file
 | `--dry-run` | print the kernel's routing pick, the forecast, and the exact command that would be spawned, without spawning, recording a run, registering an assignment, or writing the decision log | off (dispatches for real) |
 | `--no-caller` | accepted and ignored for one release: the calling agent is never a pool of its own run | removed in 0.37.0 |
 | `--json` | print the compact machine-readable verdict; top-level `pool` and `model` name who ran the last attempt (null when nothing was dispatched; `pick` keeps the same two beside the command); its last field, details, is the command for the full record and per-attempt cost (`bullswarm workflow runs result <shortId> --json`) | human-readable summary ending with the run id and that command |
+| `--connected-tools` | let the worker start its login's connected tools (MCP servers); only a named Claude login (`claude-code:<name>`) can, so the run goes to no other pool and, with none free, comes back to you | off — the worker starts none |
 
 A run is a one-step workflow, recorded under `workflows/<id>/` (`bullswarm workflow runs --all`). It gets the step's one automatic retry unless `--no-retry`; a usage limit exits 1 with no retry, and the pool's meter is read again at once, so a window it shows at its limit (5-hour at 99% or more, weekly or monthly at 100%) keeps the pool out of later picks until that window resets. Nothing else about a failed pool is remembered. A build or chore run must change a file (else failure kind `not-produced`). The JSON shape is in [Result envelope](/reference/result).
 
