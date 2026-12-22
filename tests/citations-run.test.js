@@ -2,6 +2,7 @@
 // check off in the one-step program, and the --json verdict carries the
 // attempt's `citations` beside `answer`. No worker runs.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runStepProgram, runStepRequest } from '../src/lib/run-step.js';

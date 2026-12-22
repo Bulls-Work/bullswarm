@@ -2,6 +2,7 @@
 // (its decisions, the carry-forward rule, the measures and the labels) over
 // synthetic saved states.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

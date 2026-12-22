@@ -4,6 +4,7 @@
 // in-repo fixture into one). A "manifest" is the sha256 of every file outside a
 // workspaces/ directory plus the target of every symlink; equal manifests before
 // and after prove nothing durable moved.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

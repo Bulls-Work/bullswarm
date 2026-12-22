@@ -4,6 +4,7 @@
 // dispatch is scripted. (Accepting a review's failing requirement went with
 // the review task in 0.38.0; saved runs keep showing it.)
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

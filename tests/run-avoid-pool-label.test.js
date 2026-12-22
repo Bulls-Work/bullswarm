@@ -5,6 +5,7 @@
 // (no worker, no meters); the dry run spawns the CLI on a fixture home with the
 // echo connector. stdout stays clean in every case.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

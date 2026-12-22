@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';

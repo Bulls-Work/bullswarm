@@ -1,6 +1,7 @@
 // windowSpent: the one gate every pick reads (pickPool, preparePools, no-pool-why).
 // Fixed clock, hand-built pool views, no meters read.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { windowSpent } from '../src/meters/framework.js';

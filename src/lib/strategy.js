@@ -3,6 +3,7 @@
 // connector JSON. Core only executes and normalizes those declarations.
 
 import { execFile } from 'node:child_process';
+import { assertCliAccess } from './login-access.js';
 import { isFreeModel } from './usage.js';
 import {
   compareVersions, generationFallback, modelRanking, versionLabelParts,
@@ -1003,6 +1004,8 @@ export function parseDiscoveredModels(output, discovery = {}) {
 // synchronous list command (some take 15 s or more) would freeze the event
 // loop while the protocol handshakes of other providers wait on their timers.
 function defaultExecutor(command, args, opts) {
+  // Starting the real CLI with the real home reads its login.
+  assertCliAccess(`Starting ${command} for model discovery`, opts?.env);
   return new Promise((resolve, reject) => {
     const child = execFile(command, args, {
       encoding: 'utf8',

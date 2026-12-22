@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPoolRefresher, DEFAULT_REFRESH_INTERVAL_MS } from '../src/workflow/pool-refresh.js';

@@ -12,6 +12,7 @@
 // snapshots. No provider is polled and no delegate is ever spawned:
 // `run --dry-run` stops at the routing decision.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

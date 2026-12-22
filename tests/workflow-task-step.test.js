@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

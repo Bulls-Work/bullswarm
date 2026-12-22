@@ -1,6 +1,7 @@
 // The last readers of a raw window utilization read it through usedPctOf:
 // garbage is no reading, exactly as a null/absent value (tests/meter-used-pct.test.js).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

@@ -5,6 +5,7 @@
 // still running on claude-code; the handoff is built from that attempt's real
 // persisted stream.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

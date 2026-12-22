@@ -9,6 +9,7 @@
 //   L3. in-process — the known-flag table and src/help.js cannot drift apart,
 //       and every command form README/SKILL/operations.md documents is
 //       accepted by the table for its own command path.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';

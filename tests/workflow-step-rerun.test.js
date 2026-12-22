@@ -3,6 +3,7 @@
 // with --avoid adds pools to the step's route. The runs here are real program
 // runs driven by the real kernel; only the worker dispatch is scripted.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

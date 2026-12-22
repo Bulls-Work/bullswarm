@@ -39,7 +39,7 @@ jobs:
           node scripts/refresh-epoch-benchmarks.mjs --input-dir "$EPOCH_DIR" --output data/epoch-benchmarks.json
 
       - name: Test the generated datapacks
-        run: node --test tests/openrouter-models.test.js tests/epoch-benchmarks.test.js
+        run: npm test -- tests/openrouter-models.test.js tests/epoch-benchmarks.test.js
 
       - name: Publish the public rolling datapack
         env:

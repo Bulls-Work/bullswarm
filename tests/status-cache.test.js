@@ -1,6 +1,7 @@
 // The status line's other two reads share one cache like pools does: every
 // mod refresh also ran `workflow runs --json` and `assignments --json`, each a
 // full CLI load (~280 MB), once per Claude session (2026-10-21).
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import {

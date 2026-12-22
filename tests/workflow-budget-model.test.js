@@ -17,6 +17,7 @@
 // network. Price fallback tests use their own temporary plan table so the
 // bundled vendor data cannot mask an undeclared fixture.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

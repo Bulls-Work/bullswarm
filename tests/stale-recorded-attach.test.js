@@ -4,6 +4,7 @@
 // later `attempt.stale_cleared` closed. Staged from the scrubbed fixture run
 // (tests/fixtures/home-351), as workflow-watch-cli.test.js does.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

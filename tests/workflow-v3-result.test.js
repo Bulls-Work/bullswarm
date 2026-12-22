@@ -2,6 +2,7 @@
 // document carry each step's checked answer (as watch and wait do), and a v3
 // run prints no v2 `# gaps` line (it reports facts, not requirements).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

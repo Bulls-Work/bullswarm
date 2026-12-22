@@ -2,6 +2,7 @@
 // citations, and how each resolves against the cwd, the add-dirs and the
 // files the worker read. Temp dirs and fake streams only; no worker runs.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

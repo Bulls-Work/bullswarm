@@ -4,6 +4,7 @@
 // stream reported error" with no reset. The error event below is the real
 // shape opencode wrote (ids shortened).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decideUsageLimit, findQuotaFailure, meterSpentPctFor, QUOTA_METER_SPENT_PCT } from '../src/lib/quota.js';

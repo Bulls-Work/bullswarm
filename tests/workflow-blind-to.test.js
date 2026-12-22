@@ -3,6 +3,7 @@
 // left out of its task and of a loop's Previous round block; the dependency
 // still orders it. Validation follows route.independentOf. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

@@ -1,6 +1,7 @@
 // Brief text and the D16 marker. The golden kind-only brief was captured from
 // buildProgramWorkTask before the deliverable lines were added.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

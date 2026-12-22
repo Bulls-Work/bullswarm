@@ -4,6 +4,7 @@
 // tests/fixtures/home-351; the kernel test runs the real dispatcher with a
 // scripted worker in place of the provider CLI.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

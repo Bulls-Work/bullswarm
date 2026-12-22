@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fleetPickAction, FLEET_PICK_LANES } from '../src/workflow/usage-view.js';

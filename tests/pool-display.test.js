@@ -1,6 +1,7 @@
 // `bullswarm pools hide`: a per-home display setting that takes pools off the
 // meter views (Budget, the Claude mod's cards). Display only — routing, the
 // `pools` rows and every JSON output keep every pool.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

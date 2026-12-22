@@ -4,6 +4,7 @@
 // listed, with its last reading, the reading's age and why it is not fresh.
 // Fake homes and keys only; no keychain, no network.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

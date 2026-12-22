@@ -4,6 +4,7 @@
 // but does not parse, and updateState then saved the mutated default over it,
 // erasing every pool record, decision-log row, spend record and setting.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

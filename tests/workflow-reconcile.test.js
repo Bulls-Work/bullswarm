@@ -7,6 +7,7 @@
 // instructions.` for Codex, `Read the file {taskFile} and follow its
 // instructions exactly.` for Claude Code). Task paths are /home/dev paths.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

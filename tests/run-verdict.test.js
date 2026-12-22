@@ -3,6 +3,7 @@
 // `returnedEarly` puts `notDone` in the verdict, at most five items, each
 // trimmed, and one text line; `ok` and `why` stay the run's facts.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -1,6 +1,7 @@
 // decideUsageLimit on a plain throttle line: the 94/95 meter boundary, a reset
 // that has passed, a quota-refusal window, and which full window wins.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decideUsageLimit, QUOTA_METER_SPENT_PCT } from '../src/lib/quota.js';

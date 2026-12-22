@@ -4,6 +4,7 @@
 // with a reworded description is not making new ground. Run through the REAL
 // packaged claude-code connector, as tests/new-ground-real-connector.test.js does.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

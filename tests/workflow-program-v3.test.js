@@ -3,6 +3,7 @@
 // requirement, and the answer file. Built from the reviewer probes in the
 // design's section 12. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

@@ -2,6 +2,7 @@
 // assignments and finished run decisions normalize to the same identifying
 // fields, while older decision rows remain readable.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

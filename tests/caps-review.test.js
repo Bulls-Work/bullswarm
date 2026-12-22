@@ -29,6 +29,7 @@
 //       `{ ok: false, failureKind: 'capped', why: <refusal without "✗ ">,
 //       attempts: [] }` and no worker starts. `bullswarm run --no-wait` sets it
 //       (the launch check stays as the fast path).
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

@@ -1,6 +1,7 @@
 // BULLSWARM_CLAUDE_CACHE_5M: opt-in 5-minute prompt-cache writes for Claude
 // Code workers. A fake worker records the FORCE_PROMPT_CACHING_5M it was
 // launched with, through the real dispatch spawn path.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

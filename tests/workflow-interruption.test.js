@@ -7,6 +7,7 @@
 // V2 kernel: a real child kernel, a real connector and a real delegate child
 // process, with no provider dispatched and no network.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

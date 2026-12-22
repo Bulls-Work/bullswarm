@@ -1,5 +1,6 @@
 // Project/cwd backfill acceptance for workflow and standalone run records.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

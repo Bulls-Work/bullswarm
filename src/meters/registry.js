@@ -504,6 +504,9 @@ export async function getMeterReading(pool, opts = {}) {
       const result = { snapshot, source: 'live', ...paceSnapshot(snapshot, nowMs) };
       return heldMarker ? readingWithMarker(result, snapshot) : result;
     } catch (err) {
+      // Refused to a program that is not Bullswarm: says nothing about the
+      // login, so no hold may keep the real Bullswarm from reading it.
+      if (err?.code === 'login_access_refused') throw err;
       const hold = holdForError(err, nowMs);
       const holdUntil = nowMs + hold.retry_after_ms;
       try { cache.putHold(pool, hold); } catch { /* negative cache is best effort */ }

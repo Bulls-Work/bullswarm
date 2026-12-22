@@ -1,6 +1,7 @@
 // Selection order inside pickPool when a configured assignment (preferredPool)
 // meets a free pool, an over-limit forecast, a draining pool or a near-limit pool.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickPool } from '../src/lib/route.js';

@@ -2,6 +2,7 @@
 // new is saved (state.json and result.json say what they always said); every
 // text view decides at display time. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

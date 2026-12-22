@@ -3,6 +3,7 @@
 // had its torn text memoized under the old key. The memo now keeps a read
 // only when the file's stat after the read matches the stat before it.
 // Temp files only; no live meter, no worker CLI.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';

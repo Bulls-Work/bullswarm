@@ -2,6 +2,7 @@
 // with a folder is shown by the words after it, so runs in different
 // folders with the same lead-in can be told apart.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

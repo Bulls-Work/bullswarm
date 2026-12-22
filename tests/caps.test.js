@@ -2,6 +2,7 @@
 // queue a step over the cap, a per-pool backstop, and the `bullswarm caps`
 // CLI. Every test runs in a throwaway BULLSWARM_HOME with injected workers:
 // nothing here spawns a real CLI or reads a live meter.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

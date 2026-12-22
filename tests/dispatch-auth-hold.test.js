@@ -1,6 +1,7 @@
 // A sign-in failure at dispatch holds the pool for later runs
 // (src/lib/auth-hold.js): real state file in a temp home, fake worker CLIs,
 // an injected clock. Each `go` is a separate dispatch over the same home.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

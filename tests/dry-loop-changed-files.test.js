@@ -2,6 +2,7 @@
 // the fix attempts' changedFiles). Pure unit tests of reviewRoundBlock on
 // state objects; nothing dispatches. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FINDINGS_ANSWER, reviewRoundBlock } from '../src/workflow/dry-loops.js';

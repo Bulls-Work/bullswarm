@@ -7,6 +7,7 @@
 // ignored files too (bounded, folder-walk.js), a step's declared files count
 // wherever they are, and no worker prompt names a commit as a way to produce.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

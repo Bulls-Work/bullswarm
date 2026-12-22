@@ -9,6 +9,7 @@
 // placeholders (no connector rule reads those lines). Every id, count and cost
 // is as the provider wrote it.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

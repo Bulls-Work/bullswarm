@@ -4,6 +4,7 @@
 // fails an attempt whose answer cites a line that is not there. Temp dirs and
 // fake streams only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';

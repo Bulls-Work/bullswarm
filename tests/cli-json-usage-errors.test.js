@@ -2,6 +2,7 @@
 // one JSON object a caller can parse: { error: 'usage', message, usage }.
 // Without --json the text is unchanged.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs';

@@ -4,6 +4,7 @@
 // move; every interactive path still paints unconditionally, and every page
 // but Home and Runs never skips. Each test counts frames with onFrame, which
 // fires only when a frame is built, never on a skip.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, renameSync } from 'node:fs';

@@ -15,6 +15,7 @@
 // painted, and every page switch paints at once. The plan's rung test (3)
 // is dropped: nothing on Home or Runs renders model.rungs (Fleet only,
 // which never skips).
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

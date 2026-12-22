@@ -1,6 +1,7 @@
 // An `- outside: none` placeholder is not a blocker: outsideBlockers drops it,
 // and a failed check whose report holds only one still gets its automatic retry.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

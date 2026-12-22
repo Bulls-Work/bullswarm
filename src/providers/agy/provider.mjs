@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { MeterError, snapshot } from '../../provider-kit.js';
 import { REASONING_LEVELS } from '../../lib/reasoning.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
+import { assertCliAccess } from '../../lib/login-access.js';
 
 export const name = 'agy';
 export const displayName = 'AGY';
@@ -177,6 +178,8 @@ function underTest(env = process.env) {
 }
 
 function runAgy({ command, args, env, timeoutMs }) {
+  // Starting the real CLI with the real home reads its login.
+  assertCliAccess('Starting agy', env);
   return new Promise((resolve, reject) => {
     const child = execFile(command, args, {
       env, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024,

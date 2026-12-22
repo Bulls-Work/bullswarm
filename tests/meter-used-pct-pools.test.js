@@ -2,6 +2,7 @@
 // the refusal-marker path or the registry's window checks (usedPctOf is the
 // one rule: tests/meter-used-pct.test.js).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

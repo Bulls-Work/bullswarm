@@ -1,6 +1,7 @@
 // parseQuotaResetAt edges: wall-clock rollover, midnight/noon, named zones, a
 // date already past, the 7-day cap, and a number with no unit.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseQuotaResetAt } from '../src/lib/quota.js';

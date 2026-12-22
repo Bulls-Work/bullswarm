@@ -1,6 +1,7 @@
 // A pool whose 5h meter reads 99% or more is not dispatched to (FIVE_HOUR_WALL_PCT).
 // Evidence: 12 of 12 dispatches picked at 99% failed; 4 of 10 at 95-98%.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickPool, isExhausted } from '../src/lib/route.js';

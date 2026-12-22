@@ -7,6 +7,7 @@
 // succeeded 13 of 25 times, so that one stays, and a process failure still
 // moves to another pool.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

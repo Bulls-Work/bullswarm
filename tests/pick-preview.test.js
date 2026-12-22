@@ -2,6 +2,7 @@
 // can take the step in the dispatch's own words: a window at its limit first,
 // then a route, then a missing tier model; with the dispatch's failure kind.
 
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

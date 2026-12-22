@@ -3,6 +3,7 @@
 // first, then validation, the kernel with a fake worker, and two end-to-end
 // runs with the echo provider in an isolated home. Made-up names only.
 
+import './home-guard.mjs';
 import { WORKER_TEXT_NOTE } from '../src/workflow/worker-text.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

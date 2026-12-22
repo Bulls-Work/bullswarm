@@ -2,6 +2,7 @@
 // the JSON path and the reason, instead of failing after a paid worker run.
 // Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normaliseProgramV3 } from '../src/workflow/program-v3.js';

@@ -1,6 +1,7 @@
 // pickPool tests exhaustion on the RAW pool (windowSpent), then charges a stale
 // meter (staleAdjusted) only as a soft score. These pin what that does today.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pickPool } from '../src/lib/route.js';

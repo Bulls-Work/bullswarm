@@ -150,6 +150,7 @@ first, and a failure that recorded no model stays with that provider
 
 ```bash
 npm test            # full suite, no network needed (meters read from cache)
+npm test -- tests/router.test.js   # one or more files
 node bin/bullswarm.js doctor --json   # readiness report
 node bin/bullswarm.js workflow goal "Fix the failing tests" --program plan.json
 node bin/bullswarm.js workflow runs   # ongoing workflow instances
@@ -174,6 +175,14 @@ author (`bullswarm workflow plan contract` returns the schema). There is no
 classifier or preview step. The skill is published alongside the package and
 is the canonical reference for the CLI surface.
 
+- Tests run with an empty home folder: `npm test` (scripts/run-tests.mjs) makes
+  one and drops variables that point at a real login (`CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, `BULLSWARM_HOME`, ...). Every `tests/*.test.js` imports
+  `./home-guard.mjs` first, which refuses the account's real home, so a bare
+  `node --test` with your own HOME fails. A script of your own that imports
+  `src/` must also run with HOME set to an empty folder: only Bullswarm's own
+  commands (`bin/bullswarm.js`, `mcp/server.mjs`) may read real logins or the
+  macOS keychain, or start a worker CLI on them (`src/lib/login-access.js`).
 - Zero runtime dependencies. Node >= 22.12 (providers load synchronously
   through `require` of ES modules). Tests must never require network:
   prime `~/.bullswarm/meters/*.json` caches with fresh timestamps if needed.

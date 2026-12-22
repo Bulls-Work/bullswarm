@@ -15,6 +15,7 @@
 // the same path the dashboard reads. Nothing touches the developer's real
 // ~/.bullswarm and nothing needs the network.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';

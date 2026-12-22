@@ -1,6 +1,7 @@
 // Urgency safeguards in expiringSoonView: the window-left floor, the headroom an
 // unmeasured pool needs, and the clock-relative draining test.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

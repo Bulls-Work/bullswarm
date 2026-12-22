@@ -1,6 +1,7 @@
 // From inside a worker (BULLSWARM_DEPTH set), the verbs that steer a run act
 // only on a run that worker itself started (src/workflow/cli-run-lookup.js
 // workerSteerRefusal); outside a worker nothing changes.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

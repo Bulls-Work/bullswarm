@@ -8,6 +8,7 @@
 // no kernel.lock, no programFormat 3 marker, no caller.json, and no live
 // launcher process.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';

@@ -5,6 +5,7 @@
 // capped at 90% of the hard limit, so the worker is told to stop before it is
 // killed; a hard limit longer than the box changes nothing.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

@@ -2,6 +2,7 @@
 // "Presentation"; tests per section 6). Every change applies only when the
 // stored action has a role, so kind-only steps read exactly as before.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

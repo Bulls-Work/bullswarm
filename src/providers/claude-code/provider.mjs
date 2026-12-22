@@ -17,6 +17,7 @@ import { homedir, platform } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { retryAfterMsFromHeaders } from '../../meters/framework.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
+import { assertCliAccess, assertLoginAccess } from '../../lib/login-access.js';
 import {
   buildTranscriptIndex as buildClaudeTranscriptIndex,
   readTranscriptUsage as readClaudeTranscriptUsage,
@@ -98,6 +99,8 @@ export function parseClaudeModelDiscovery(output) {
 }
 
 function runClaudeDiscovery({ command, args, env, input, timeoutMs }) {
+  // Starting the real CLI with the real home reads its login.
+  assertCliAccess('Starting claude for model discovery', env);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
@@ -201,6 +204,8 @@ const keychainCache = new Map();
 // So when the first item has no Claude token, every account of the service is
 // tried and the token that lasts longest wins.
 export function readFromMacKeychain(service = DEFAULT_KEYCHAIN_SERVICE, { now = Date.now(), run = execFileSync } = {}) {
+  // Only the real `security` command is guarded; an injected runner is a test's.
+  if (run === execFileSync) assertLoginAccess({ what: 'Reading the Claude login from the macOS keychain', keychain: true });
   const cached = keychainCache.get(service);
   if (cached && now - cached.at < KEYCHAIN_CACHE_MS) return cached.value;
   const security = (args) => run('security', args, { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
@@ -374,6 +379,8 @@ export function discoverClaudeConfigDirs(opts = {}) {
 }
 
 function readCredentialsFile(path) {
+  // Outside the try: a refusal must stop the read, not read as "no login".
+  assertLoginAccess({ what: 'Reading the Claude login file', path });
   try {
     return extractCredentials(readFileSync(path, 'utf8'));
   } catch {
@@ -454,8 +461,11 @@ export function claudeConfigFile(configDir, homeDir = homedir()) {
 
 export function accountIdentity(configDir, opts = {}) {
   const read = opts.readClaudeConfig ?? ((path) => readFileSync(path, 'utf8'));
+  const file = claudeConfigFile(configDir, opts.homeDir ?? homedir());
+  // Outside the try: a refusal must stop the read, not read as "no account".
+  if (!opts.readClaudeConfig) assertLoginAccess({ what: 'Reading the Claude account file', path: file });
   try {
-    const uuid = JSON.parse(read(claudeConfigFile(configDir, opts.homeDir ?? homedir())))?.oauthAccount?.accountUuid;
+    const uuid = JSON.parse(read(file))?.oauthAccount?.accountUuid;
     return typeof uuid === 'string' && uuid.length > 0 ? `account:${uuid}` : null;
   } catch {
     // No .claude.json, unreadable, or a home that predates the field.

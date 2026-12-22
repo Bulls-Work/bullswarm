@@ -10,6 +10,7 @@
 // the spawned CLI runs in a temp home with packaged providers and Claude
 // profiles off, on unmetered copies of the echo connector.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

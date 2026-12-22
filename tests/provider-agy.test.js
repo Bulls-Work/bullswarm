@@ -9,6 +9,7 @@
 // temp home from those readings, and the one dispatch injects watchOnce and
 // refreshPools.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

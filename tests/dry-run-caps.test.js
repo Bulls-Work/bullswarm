@@ -4,6 +4,7 @@
 // names the pick it would make once a slot frees, saying it waits first.
 // Before, the preview read only cap 0 and picked a full pool as if open.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

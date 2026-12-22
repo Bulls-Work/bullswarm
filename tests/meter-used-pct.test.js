@@ -2,6 +2,7 @@
 // number or a decimal-number string is a reading; anything else, and anything
 // below 0, is no reading (never "unused"); above 100 is kept but paced as 100.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

@@ -2,6 +2,7 @@
 // quota that is not 5 h, 7 days or a calendar month (a 72 h credit grant).
 // The reading's resets_at stays the true end, and pacing derives the start
 // from resets_at - window_ms (bs-manus-eval-1208, 8 Dec 2026).
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { paceSnapshot } from '../src/meters/framework.js';

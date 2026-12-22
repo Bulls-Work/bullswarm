@@ -3,6 +3,7 @@
 // (src/lib/error-hold.js), and a stream error names its message. Fake worker
 // CLIs print real-shaped Claude Code stream-json over a temp home, with an
 // injected clock; each `go` is a separate dispatch over the same home.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

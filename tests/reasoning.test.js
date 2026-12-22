@@ -5,6 +5,7 @@
 // The connector fixtures are the REAL packaged templates, read from disk: a
 // precedence assertion that passed against a hand-written block would say
 // nothing about what the shipped connectors actually declare.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

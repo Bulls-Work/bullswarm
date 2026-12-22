@@ -22,6 +22,7 @@ import { retryAfterMsFromHeaders } from '../../../src/meters/framework.js';
 import { REASONING_LEVELS } from '../../../src/lib/reasoning.js';
 import { parseDiscoveredModels } from '../../../src/lib/strategy.js';
 import { withPoolEnv } from '../../../src/lib/worker-argv.js';
+import { assertCliAccess, assertLoginAccess } from '../../../src/lib/login-access.js';
 import {
   buildTranscriptIndex as buildCommandCodeTranscriptIndex,
   readTranscriptUsage as readCommandCodeTranscriptUsage,
@@ -102,6 +103,8 @@ function underTest(env = process.env) {
 }
 
 function runCommandCode({ command, args, env, timeoutMs }) {
+  // Starting the real CLI with the real home reads its login.
+  assertCliAccess('Starting cmd', env);
   return new Promise((resolve, reject) => {
     const child = execFile(command, args, {
       env, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024,
@@ -180,6 +183,7 @@ function authPath({ env = process.env, home = os.homedir() } = {}) {
 
 export function loadApiKey(ctx) {
   const p = authPath(ctx);
+  assertLoginAccess({ what: 'Reading the Command Code login file', path: p });
   if (!existsSync(p)) {
     throw new CommandCodeMeterError('Command Code not logged in. Run `cmd login`.', 'no_auth');
   }
