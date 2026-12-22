@@ -411,6 +411,15 @@ test('23 Dec 2026: folders in brackets or with a dollar sign belong to the path 
   for (const value of ['invented/日本(main)/dev-login/client.tsx:3', 'app/[a b](main)/dev-login/client.tsx:3']) {
     assert.equal(checkCitations({ value, dirs: [cwd], calls: read }).bad.length, 1, value);
   }
+  for (const lead of ['%', '{x}', 'a,', '!', 'e\u0301', 'हिन्दी']) {
+    assert.equal(checkCitations({ value: `invented/${lead}(main)/dev-login/client.tsx:3`, dirs: [cwd], calls: read }).bad.length, 1, lead);
+  }
+  // A bracket glued to a bare name: still checked, right or wrong.
+  assert.deepEqual(checkCitations({ value: '(see)notes.md:3', dirs: [cwd], calls }), { checked: true, total: 1, resolved: 1, bad: [] });
+  assert.deepEqual(checkCitations({ value: '$notes.md:99', dirs: [cwd], calls }).bad, [{ cite: '$notes.md:99', why: 'line 99 past the end (10 lines)' }]);
+  // The same cite quoted with a space in its path, and again after a bracket.
+  put('my dir/sub/a.js', 5);
+  assert.deepEqual(checkCitations({ value: '"my dir/sub/a.js:3" and (see)dir/sub/a.js:3', dirs: [cwd], calls }), { checked: true, total: 2, resolved: 2, bad: [] });
   put('src/app/($lang)/page.tsx', 4); put('src/app/[id=int]/page.tsx', 4);
   assert.equal(checkCitations({ value: ['src/app/($lang)/page.tsx:4', '见src/app/[id=int]/page.tsx:4'], dirs: [cwd], calls }).resolved, 2);
   const long = findCitations(`${'(a)/[b]'.repeat(20000)}/x.js:3`);

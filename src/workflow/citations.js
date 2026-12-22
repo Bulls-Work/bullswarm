@@ -31,8 +31,9 @@ const ROUTE_FOLDER_END = /[)\]$]$/;
 const ROUTE_FOLDERS = /(?:[\w.@+$~/-]|\([\w.@+$=-]+\)|\[[\w.@+$=-]+\]|\[\[[\w.@+$=-]+\]\])+$/;
 const ROUTE_FOLDERS_MAX = 400;
 // Text right before those folders that shows the path began earlier, in
-// characters not read here (`x/日本(main)/a.js`): only its tail is known.
-const PATH_GOES_ON = /[\p{L}\p{N})\]]$/u;
+// characters not read here (`x/日本(main)/a.js`, `x/%(main)/a.js`): only its
+// tail is known, so it is tried as written and never as a shortened path.
+const PATH_GOES_ON = /(?:[\p{L}\p{M}\p{N})\]]|\/[^\s"'`<>(]*)$/u;
 // host:port with a domain name: example.com:8080. A bare `name.tld` only.
 // A web address with no scheme: github.com/o/r/blob/main/a.js:3 (host's last label in TLDS).
 const SCHEMELESS = /(?<![\w./@~-])(?:[a-z0-9-]+\.)+([a-z]{2,})\/[^\s"'<>`]*/gi;
@@ -67,10 +68,11 @@ export function findCitations(value) {
       const quoted = spacedQuote(text, from);
       if (quoted) item.alt = `${quoted}${item.path}`;
       if (lead) {
-        // What CITE read by itself: judged after the whole path, on its own.
-        const own = spacedQuote(text, match.index);
-        item.short = { path, ...(own ? { alt: `${own}${path}` } : {}), start, end: item.end };
-        if (PATH_GOES_ON.test(text.slice(Math.max(0, from - 2), from))) item.tailOnly = true;
+        // What CITE read by itself, judged after the whole path. The same cite
+        // earlier in the text, quoted with a space in its path, lends that path.
+        const alt = seen.get(cite)?.alt;
+        item.short = { path, ...(alt ? { alt } : {}), start, end: item.end };
+        if (PATH_GOES_ON.test(text.slice(Math.max(0, from - 200), from))) item.tailOnly = true;
       }
       seen.set(whole, item);
     }
@@ -338,13 +340,14 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
     return { why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' };
   };
   // The whole path first. The shorter reading of a path with bracket folders is
-  // what was judged before 23 Dec 2026: it may still resolve or drop a cite,
-  // and never supplies the reason it is bad.
+  // what was judged before 23 Dec 2026. It may resolve or drop a cite whose
+  // whole path is bad, and never supplies the reason; it decides alone when the
+  // whole is no path at all (`(see)README.md:3`).
   const judge = (item) => {
     const whole = judgeOne(item);
-    if (!whole.why || !item.short) return whole;
+    if (whole.resolved || !item.short) return whole;
     const short = judgeOne(item.short);
-    return short.why ? whole : short;
+    return whole.dropped || !short.why ? short : whole;
   };
   // A command naming no path (`ls`, relative reads) is not a read we can follow.
   return { verdicts: cites.map((item) => ({ item, ...judge(item) })), readSomething: files.length > 0 };
