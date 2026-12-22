@@ -139,6 +139,10 @@ function runClaudeDiscovery({ command, args, env, input, timeoutMs }) {
       if (code === 0) finish();
       else finish(new Error(`Claude Code model discovery exited ${code}${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
     });
+    // A command that exits before it reads its input breaks this pipe (EPIPE).
+    // The write failing is not the story: the close handler reports the exit
+    // code and stderr, so this only keeps the error from going uncaught.
+    child.stdin.on('error', () => {});
     child.stdin.end(input);
   });
 }

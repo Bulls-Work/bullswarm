@@ -1660,11 +1660,17 @@ export function buildStrategy({ connectors, pools, state, discoveries, openRoute
   for (const tier of tiers) {
     const context = TIER_CONTEXTS[tier];
     const candidates = [];
+    const signedOut = [];
     for (const pool of pools) {
       // A pool whose sign-in is dead runs nothing now, so it is not the tier's
       // recommendation. Its own suggestion above stays: apply writes the pool's
       // rungs from it, and they must be there when it is signed in again.
-      if (pool.enabled === false || pool.meterSignInFailed === true || windowSpent(pool)) continue;
+      if (pool.enabled === false) continue;
+      if (pool.meterSignInFailed === true) {
+        if (supportsContext(pool, context)) signedOut.push(pool.name);
+        continue;
+      }
+      if (windowSpent(pool)) continue;
       if (!supportsContext(pool, context)) continue;
       const discovery = rankedDiscoveries[pool.name];
       // The same exclusions the pool's own suggestion honours, so a tier is
@@ -1692,6 +1698,8 @@ export function buildStrategy({ connectors, pools, state, discoveries, openRoute
       assignment: configured,
       recommended: recommendedView(candidates[0], true),
       requirements: context,
+      // Only when the tier has no model because its logins are signed out.
+      ...(!candidates.length && signedOut.length ? { signedOut } : {}),
       candidates: candidates.slice(0, 8).map((candidate) => ({
         pool: candidate.pool,
         ...candidateView(candidate),

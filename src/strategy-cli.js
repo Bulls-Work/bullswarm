@@ -247,7 +247,10 @@ function render(report, reasoning = null, copies = [], pins = {}, free = null, n
     // picks its pool by spare quota, and only a pin overrides that.
     const { level, why } = fallbackParts(recommended);
     const note = pin ? ' (best now)' : ' (best now; routing picks by spare quota)';
-    lines.push(`  ${tier}: ${recommended ? `${recommended.pool}/${recommended.model}${level}${note}` : 'no classified model'}`
+    const none = suggestion.signedOut?.length
+      ? `no model to recommend: signed out: ${suggestion.signedOut.join(', ')} (bullswarm doctor names the sign-in command)`
+      : 'no classified model';
+    lines.push(`  ${tier}: ${recommended ? `${recommended.pool}/${recommended.model}${level}${note}` : none}`
       + `${why ? ` — ${why}` : ''}`);
     if (pin) lines.push(`    ${pinLine(tier, pin)}`);
     // A pool left with only free models for the tier while free models are
