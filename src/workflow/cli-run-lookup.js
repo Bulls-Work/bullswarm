@@ -8,6 +8,9 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { resolveRunId, isLegacyRunDir, isLegacyRunState, legacyRunLine, runStartingFacts, startingRunLine } from './short-id.js';
 import { isProgramV3Run, readRunFeatures } from './run-features.js';
+import { readGoalCaller } from './goal.js';
+import { workerIdOf } from '../lib/caller.js';
+import { currentDepth } from '../lib/state.js';
 import { legacyRollupRecord, readLegacyRunFacts } from './rollup.js';
 
 // BULLSWARM_DIR is read on every call so that changes to the
@@ -71,6 +74,37 @@ export function startingRunRefusal(resolved, { json = false } = {}, verb = null)
   return 2;
 }
 
+// The verbs that steer a run. From inside a worker (BULLSWARM_DEPTH set) they
+// act only on a run that worker itself started: the run's recorded caller
+// (caller.json, src/workflow/goal.js) names the worker (`<runId>/<stepId>`)
+// its environment names (BULLSWARM_WORKER, src/lib/caller.js). A run with no
+// such record is refused. Reading verbs, cancel and the kernel Bullswarm
+// relaunches (`workflow goal --resume`) are not steering verbs here.
+export const WORKER_STEER_VERBS = Object.freeze(['continue', 'step accept', 'step rerun', 'add', 'plan revise', 'resume']);
+
+export function workerSteerLine(id, depth) {
+  return `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=${depth}), and run ${id} was not started by this worker; only the one who started a run steers it`;
+}
+
+// Exit 2 and one line when a worker tries to steer a run it did not start,
+// before anything is written; null otherwise (outside a worker, always null).
+export function workerSteerRefusal(resolved, { json = false } = {}, verb, env = process.env) {
+  if (!WORKER_STEER_VERBS.includes(verb)) return null;
+  const depth = currentDepth(env);
+  if (depth === 0) return null;
+  const mine = workerIdOf(env);
+  let caller = null;
+  try { caller = readGoalCaller(resolved.runDir); } catch { caller = null; }
+  if (mine && caller?.worker === mine) return null;
+  const message = workerSteerLine(resolved.shortId ?? resolved.runId, depth);
+  if (json) {
+    console.log(JSON.stringify({
+      refused: 'inside-worker', verb, runId: resolved.runId, shortId: resolved.shortId ?? null, dir: resolved.runDir, message,
+    }, null, 2));
+  } else console.error(message);
+  return 2;
+}
+
 // 0.38.0: only a run marked `programFormat: 3` is driven. Every other run (v2,
 // stage 1/2/3, legacy) was started by an earlier Bullswarm and is view-only:
 // resume, pause, steer and step rerun/accept/restart answer with one sentence
@@ -83,6 +117,8 @@ export function viewOnlyRunLine(id) {
 export function drivableRunRefusal(token, { json = false } = {}, verb) {
   const resolved = resolveRunId(BULLSWARM_DIR(), token);
   if (!resolved) return null;
+  const notOwn = workerSteerRefusal(resolved, { json }, verb);
+  if (notOwn != null) return notOwn;
   // A run still starting has no state to drive yet: say so, never view-only.
   const starting = startingRunRefusal(resolved, { json }, verb);
   if (starting != null) return starting;

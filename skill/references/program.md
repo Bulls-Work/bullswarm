@@ -47,7 +47,7 @@ Steps, gates and loops share one id space: an id is kebab-case and used once.
 | `blindTo` | no | step ids this step depends on (directly or through others) whose output file and checked answer it is not handed; see "Reviews" |
 | `answer` | no | a JSON schema; see "Answers" |
 | `citations` | no | `false` turns off the check of the answer's `path:LINE` citations; see "Answers" |
-| `connectedTools` | no | `true` lets the worker start its login's connected tools (MCP servers). Workers start none by default. Only a named Claude login (`claude-code:<name>`) can turn them on, so the step goes to no other pool (the automatic retry too); with none free it comes back to you. The default login cannot: its config file `~/.claude.json` is your own |
+| `connectedTools` | no | `true` lets the worker start its login's connected tools (MCP servers). Workers start none by default. Only a named Claude login (`claude-code:<name>`) can turn them on, so the step goes to no other pool (the automatic retry too); with none free it comes back to you. The default login cannot: its config file `~/.claude.json` is your own. `workflow plan validate` gives the advisory `connected-tools-no-pool` when no enabled pool can |
 | `evidence` | no | up to 5 checks Bullswarm runs after the worker; see "Evidence" |
 | `deliverable` | no | `files`, `report`, `data`, `media`, `outward`, or `{type, paths}`; see "Deliverables" |
 | `files` | no | exact relative paths the step may change (no directory, no glob); steps whose files overlap run one after the other |

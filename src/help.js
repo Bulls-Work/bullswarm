@@ -371,7 +371,7 @@ const runText = rich({
     { flag: '--avoid-provider <provider,...>', desc: 'never route to pools of these providers; a name that matches no provider prints a warning on stderr and the run goes on' },
     { flag: '--timeout <seconds>', desc: 'hard wall-clock limit per attempt, a plain number of seconds from 1 to 604800 (7 days; anything else exits 2): the worker is killed after that many seconds, the verdict reads `timeout after <N>s` with failure kind interrupted (a process failure, so the one retry runs unless --no-retry)', default: 'none — the delegate is allowed to run to completion' },
     { flag: '--heartbeat <seconds>', desc: 'print one compact progress heartbeat to stderr per interval without streaming delegate output; a plain number of seconds from 1 to 604800 (anything else exits 2)', default: 'off' },
-    { flag: '--dry-run', desc: 'print the kernel\'s routing pick, the forecast it was made on, and the exact command that would be spawned (including the resolved reasoning flag) without spawning it, recording a run, registering an in-flight assignment, or writing the decision log', default: 'off (dispatches for real)' },
+    { flag: '--dry-run', desc: 'print the kernel\'s routing pick, the forecast it was made on, and the exact command that would be spawned (including the resolved reasoning flag, and with --connected-tools without the argument that keeps them off) without spawning it, recording a run, registering an in-flight assignment, or writing the decision log', default: 'off (dispatches for real)' },
     { flag: '--no-caller', desc: 'accepted and ignored for one release: the calling agent is never a pool of its own run', default: 'removed in 0.37.0; a notice is printed' },
     { flag: '--json', desc: 'print the compact machine-readable verdict; top-level `pool` and `model` name the last attempt\'s pool and model (null when nothing was dispatched; `pick` carries them too); its last field, details, is the command for the full record and per-attempt cost (bullswarm workflow runs result <shortId> --json)', default: 'human-readable summary ending with the run id and that command' },
   ],
@@ -1244,6 +1244,7 @@ const workflowText = rich({
     'legacy authored-graph runs are read-only; driving commands fail closed before dispatch',
     'plan contract and plan validate are read-only; a run an earlier Bullswarm started is view-only, and every driving command refuses it with exit 2',
     'pause writes a pause request the kernel honors within about a second; resume lifts it',
+    'inside a worker (BULLSWARM_DEPTH set), continue, step accept, step rerun, add and resume act only on a run that worker started itself; any other run exits 2 with one line before anything is written (--json: {"refused":"inside-worker",…}); reading commands and cancel are unchanged',
   ],
   examples: [
     { cmd: 'bullswarm workflow', note: 'open the human workflow home: runs, live preview, timeline, agents, and activity' },
@@ -1363,7 +1364,7 @@ const workflowPlanValidateText = rich({
     + 'creating a run: the same validator and the same preview state as '
     + 'workflow goal --program. Exit 0 prints the accepted actions and the launch line; exit 2 prints '
     + 'every validator issue so you can fix the file and re-run. A bullswarm.workflow.program.v2 is refused '
-    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks, but a check whose program is missing now is named as an advisory.',
+    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks, but a check whose program is missing now is named as an advisory, and so is a step with connectedTools: true that no enabled pool can start them for (connected-tools-no-pool).',
   args: [{ name: '"<goal>"', desc: 'the goal text exactly as it will be passed to workflow goal' }],
   options: [
     { flag: '--program <file.json>', desc: 'a bare bullswarm.workflow.program.v3 document, or one inside a planner response envelope', default: 'required' },

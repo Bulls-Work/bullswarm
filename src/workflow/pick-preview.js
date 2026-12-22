@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { poolsAtCap, readCaps } from '../lib/caps.js';
 
-import { argvWithModel } from '../lib/worker-argv.js';
+import { argvWithModel, connectorForStep } from '../lib/worker-argv.js';
 import { expiringSoonView, pickPool } from '../lib/route.js';
 import { attachForecast, forecastRecord, inflightPenaltyFrom, poolMetersDir } from '../lib/forecast.js';
 import { poolsWithSlotFreed } from '../lib/spend.js';
@@ -178,7 +178,9 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
       // As the attempt record names it (dispatchV2Action).
       model: model ?? connector.model ?? null,
       // The run's id is chosen when it starts; the file name is the first attempt's.
-      command: argvWithModel(connector, {
+      // As the worker would start: a step that asks for connected tools runs
+      // without the arguments that keep them off (connectorForStep).
+      command: argvWithModel(connectorForStep(connector, action), {
         taskFile: join(bullswarmDir, 'workflows', '<run>', `task-${action.id}-attempt-1.md`), cwd: targetDir,
       }, model, null, reasoning),
     },
