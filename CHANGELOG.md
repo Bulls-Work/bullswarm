@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A command check that can never run now fails its step before the worker starts, instead of after the work is done: a program missing from the PATH (`pnpm: command not found`) or a known tool that `python -m` cannot find (`No module named pytest`). Bullswarm only looks and never runs the check; it refuses only what is certain, and `run --dry-run` and `workflow plan validate` show the same line as an advisory.
+
 ## 0.43.7 — Workers run one test command at a time; your own worker rules
 
 - Every worker is now told to run one test command at a time. On 22 Dec 2026 a worker hunting a flaky test started 64 test suites 16 at a time plus 4 `yes` loops; the machine ran out of memory and crashed. The rule is added to every attempt's task on every pool: no parallel test runs, a plain loop to repeat a flaky test, and no CPU or memory load on purpose.

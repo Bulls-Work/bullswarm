@@ -21,7 +21,7 @@ import { formatV2ProofLabel, stepProof } from './v2-outcome.js';
 // The worker verdict's facts a caller may need, each only when present.
 const EXTRAS = [
   'cancelled', 'usageLimit', 'meterRefresh', 'notes', 'outputTruncated', 'outputSource', 'stderrTail',
-  'dryRun', 'forecast', 'candidates',
+  'dryRun', 'forecast', 'candidates', 'checkAdvice',
 ];
 const META = ['exitCode', 'signal', 'timedOut', 'stalled', 'cancelled', 'wallSec', 'outBytes', 'reasoning'];
 const TOKEN_CLASSES = ['standardRead', 'cacheRead', 'cacheWrite', 'output', 'reasoning'];
@@ -147,6 +147,7 @@ export function runVerdictLines(verdict, bullswarmDir) {
       + `basis=${f.estimateSource ?? 'none'}`);
   }
   if (verdict.dryRun) for (const item of verdict.checks ?? []) lines.push(`check: ${item.cmd}`);
+  if (verdict.dryRun) for (const line of verdict.checkAdvice ?? []) lines.push(`advisory: ${line}`);
   if (verdict.proof) lines.push(`proof: ${verdict.proof}`);
   const notDone = verdict.notDone;
   if (notDone?.count > 0) {
