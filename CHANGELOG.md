@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The citation check reads folders such as `(main)`, `[id]`, `[id=int]`, `[[...slug]]` and `$org` as part of a path. It used to stop at the bracket, so an answer that correctly cited `src/app/(main)/page.tsx:3` was refused with `bad citation: /page.tsx:3 (no such file)`. A folder that does not exist or a line past the end of the file is still refused, and for such folders the message now names the whole path.
+
 ## 0.43.12 — Waiting runs use far less memory
 
 - A waiting `bullswarm run` or workflow holds much less memory. To choose a pool, Bullswarm reads its log of past decisions (`decision-log-archive.jsonl`) and used to keep every row whole for as long as the process lived. It now reads the file in 1 MB pieces and keeps only what the choice needs, without each row's token usage, forecast and list of compared pools. On a 96 MB log the highest memory went from about 650 MB to about 155 MB. The pool it picks, the expected minutes and the spend rates are the same.

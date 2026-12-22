@@ -372,3 +372,56 @@ test('1222: earlier attempts never make a cite worse: another repository, a shor
   // It still helps: only the earlier attempt knows the repository.
   assert.deepEqual(checkCitations({ value: 'pkg/lib/y.js:5', dirs: [notes], baseDir: notes, calls: someRead(repo), earlierCalls }).bad, []);
 });
+
+test('23 Dec 2026: folders in brackets or with a dollar sign belong to the path (Next.js and other file routers)', () => {
+  const { cwd, repo } = tree();
+  const put = (path, n) => { mkdirSync(join(cwd, path, '..'), { recursive: true }); writeFileSync(join(cwd, path), lines(n)); };
+  put('src/app/(main)/dev-login/client.tsx', 335);
+  put('src/app/[id]/page.tsx', 20);
+  put('src/app/[[...slug]]/page.tsx', 7);
+  put('src/app/(main)/[id]/view.tsx', 9);
+  put('src/routes/$org/settings.tsx', 9);
+  const calls = [readCall(join(cwd, 'notes.md'))];
+  const good = ['src/app/(main)/dev-login/client.tsx:232-249', 'src/app/[id]/page.tsx:20', 'src/app/[[...slug]]/page.tsx:7', 'src/app/(main)/[id]/view.tsx:9', 'src/routes/$org/settings.tsx:9'];
+  assert.deepEqual(findCitations(good).map((c) => c.cite), good);
+  assert.deepEqual(checkCitations({ value: good, dirs: [cwd], calls }), { checked: true, total: 5, resolved: 5, bad: [] });
+  // In prose and in brackets of its own; absolute.
+  const prose = `Each button (src/app/(main)/dev-login/client.tsx:232-249, from GET /x) and ${cwd}/src/app/[id]/page.tsx:3.`;
+  assert.deepEqual(checkCitations({ value: prose, dirs: [cwd], calls }), { checked: true, total: 2, resolved: 2, bad: [] });
+  // Still strict: a line past the end, another folder, and the whole path is named.
+  const bad = checkCitations({ value: ['src/app/[id]/page.tsx:21', 'src/app/(other)/dev-login/client.tsx:3'], dirs: [cwd], calls });
+  assert.deepEqual(bad.bad, [
+    { cite: 'src/app/[id]/page.tsx:21', why: 'line 21 past the end (20 lines)' },
+    { cite: 'src/app/(other)/dev-login/client.tsx:3', why: 'no such file' },
+  ]);
+  // A bracket that is not part of the path changes nothing.
+  assert.deepEqual(checkCitations({ value: `(see)${repo}/README.md:3`, dirs: [cwd], calls }), { checked: true, total: 1, resolved: 1, bad: [] });
+  // The shorter reading (`org/s.tsx` of `$org/s.tsx`) never blocks the real file or names the reason.
+  put('org/s.tsx', 3); put('x/one/org/two.tsx', 9); put('y/one/org/two.tsx', 9);
+  mkdirSync(join(repo, '$org'), { recursive: true }); writeFileSync(join(repo, '$org', 's.tsx'), lines(9));
+  const both = [...calls, readCall(join(repo, '$org', 's.tsx'))];
+  assert.deepEqual(checkCitations({ value: '$org/s.tsx:9', dirs: [cwd], calls: both }), { checked: true, total: 1, resolved: 1, bad: [] });
+  assert.deepEqual(checkCitations({ value: 'src/$org/two.tsx:2', dirs: [cwd], calls }).bad, [{ cite: 'src/$org/two.tsx:2', why: 'no such file' }]);
+  // Dropped before (a host and port, a bare name), dropped now; a Windows path is never the posix one.
+  for (const value of ['tcp/$redis.svc:6379', 'redis/(internal)redis.svc:6379', `C:${cwd}/src/app/(main)/dev-login/client.tsx:3`]) {
+    assert.deepEqual(checkCitations({ value, dirs: [cwd], calls }), { checked: true, total: 0, resolved: 0, bad: [] }, value);
+  }
+  // Only the tail of the path is readable: it must not pass as a shortened path.
+  const read = [readCall(join(cwd, 'src/app/(main)/dev-login/client.tsx'))];
+  for (const value of ['invented/日本(main)/dev-login/client.tsx:3', 'app/[a b](main)/dev-login/client.tsx:3']) {
+    assert.equal(checkCitations({ value, dirs: [cwd], calls: read }).bad.length, 1, value);
+  }
+  for (const lead of ['%', '{x}', 'a,', '!', 'e\u0301', 'हिन्दी']) {
+    assert.equal(checkCitations({ value: `invented/${lead}(main)/dev-login/client.tsx:3`, dirs: [cwd], calls: read }).bad.length, 1, lead);
+  }
+  // A bracket glued to a bare name: still checked, right or wrong.
+  assert.deepEqual(checkCitations({ value: '(see)notes.md:3', dirs: [cwd], calls }), { checked: true, total: 1, resolved: 1, bad: [] });
+  assert.deepEqual(checkCitations({ value: '$notes.md:99', dirs: [cwd], calls }).bad, [{ cite: '$notes.md:99', why: 'line 99 past the end (10 lines)' }]);
+  // The same cite quoted with a space in its path, and again after a bracket.
+  put('my dir/sub/a.js', 5);
+  assert.deepEqual(checkCitations({ value: '"my dir/sub/a.js:3" and (see)dir/sub/a.js:3', dirs: [cwd], calls }), { checked: true, total: 2, resolved: 2, bad: [] });
+  put('src/app/($lang)/page.tsx', 4); put('src/app/[id=int]/page.tsx', 4);
+  assert.equal(checkCitations({ value: ['src/app/($lang)/page.tsx:4', '见src/app/[id=int]/page.tsx:4'], dirs: [cwd], calls }).resolved, 2);
+  const long = findCitations(`${'(a)/[b]'.repeat(20000)}/x.js:3`);
+  assert.equal(long.length, 1);
+});
