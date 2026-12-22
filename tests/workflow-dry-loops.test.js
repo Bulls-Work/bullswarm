@@ -3,6 +3,7 @@
 // first, then validation, the kernel with a fake worker, and two end-to-end
 // runs with the echo provider in an isolated home. Made-up names only.
 
+import { WORKER_TEXT_NOTE } from '../src/workflow/worker-text.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -207,6 +208,7 @@ test('reviewRoundBlock: the focus line only with areas, the known list only from
   const block = reviewRoundBlock(state, state.program.actions.find((action) => action.id === 'review-area-1'));
   assert.match(block, /Focus on this area: aggregates and ordering\. Other reviewers cover grammar and parsing and expressions and types this round;/);
   assert.match(block, /### Already known \(report one again only if it is still present\)/);
+  assert.ok(block.includes(`${WORKER_TEXT_NOTE}\n### Already known`), 'the note stands above the known findings');
   assert.match(block, /- stillOpen: true only when you report a finding from the list below again/);
   assert.match(block, /Report one on the list again only when it is in scope and still present \(its fix did not hold\): use its exact title and stillOpen: true\./);
   assert.doesNotMatch(block, /do not report again|Report only findings/, 'a loop with a fixer never tells reviewers not to report a fix that did not hold');
@@ -242,6 +244,7 @@ test('findingsToFixBlock lists the new and still-open findings in full, counts o
   const block = findingsToFixBlock(state, { id: 'fix' });
   assert.match(block, /## Findings to fix \(loop harden, round 1 of 4\)/);
   assert.match(block, /The review found these in round 1 \(1 new\)\. Fix each one\./);
+  assert.ok(block.includes(`\n${WORKER_TEXT_NOTE}\n1. `), 'the note stands above the findings to fix');
   assert.match(block, /1 out-of-scope finding was recorded and is not listed\./);
   assert.match(block, /1\. Parser drops minus\n {3}\{"title":"Parser drops minus","inScope":true,"where":"src\/expr\.js:88"\}/);
   assert.match(block, /Full answers: \/runs\/acme\/review\.answer\.json/);

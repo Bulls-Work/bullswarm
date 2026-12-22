@@ -38,6 +38,10 @@ const VERBS = [
   ['workflow', 'add', RUN_ID, '--steps', 'STEPS'],
   ['workflow', 'plan', 'revise', RUN_ID],
   ['workflow', 'resume', RUN_ID],
+  ['workflow', 'step', 'restart', RUN_ID, 's1'],
+  ['workflow', 'steer', RUN_ID, 'do something else'],
+  ['workflow', 'pause', RUN_ID],
+  ['workflow', 'goal', '--resume', RUN_ID],
 ];
 const argsFor = (dir, args) => args.map((arg) => (arg === 'STEPS' ? join(dir, 'steps.json') : arg));
 const files = (dir) => readdirSync(join(dir, 'workflows', RUN_ID)).sort();

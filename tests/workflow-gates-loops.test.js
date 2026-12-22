@@ -3,6 +3,7 @@
 // rerun their steps until their `until` holds, the waiting lifecycle, and
 // `workflow continue`. Made-up names only.
 
+import { WORKER_TEXT_NOTE } from '../src/workflow/worker-text.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -311,6 +312,7 @@ test('a loop reruns its steps under the same ids until `until` holds, then its d
   // Round 2's prompts carry the previous round.
   const round2Fix = seen[2].task;
   assert.match(round2Fix, /## Previous round \(loop polish, now round 2 of 3\)/);
+  assert.ok(round2Fix.includes(`${WORKER_TEXT_NOTE}\n- `), 'the note stands above the previous round');
   assert.match(round2Fix, /check\.passed is true did not hold after round 1/);
   assert.match(round2Fix, /answer: \{"passed":false\}/);
   assert.doesNotMatch(seen[0].task, /Previous round/);

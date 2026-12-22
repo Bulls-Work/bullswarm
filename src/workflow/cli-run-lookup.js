@@ -78,9 +78,12 @@ export function startingRunRefusal(resolved, { json = false } = {}, verb = null)
 // act only on a run that worker itself started: the run's recorded caller
 // (caller.json, src/workflow/goal.js) names the worker (`<runId>/<stepId>`)
 // its environment names (BULLSWARM_WORKER, src/lib/caller.js). A run with no
-// such record is refused. Reading verbs, cancel and the kernel Bullswarm
-// relaunches (`workflow goal --resume`) are not steering verbs here.
-export const WORKER_STEER_VERBS = Object.freeze(['continue', 'step accept', 'step rerun', 'add', 'plan revise', 'resume']);
+// such record is refused. Reading verbs and cancel are not steering verbs. The
+// kernel Bullswarm relaunches (`workflow goal --resume`) follows a verb that
+// passed this guard and inherits its environment, so it passes too.
+export const WORKER_STEER_VERBS = Object.freeze([
+  'continue', 'step accept', 'step rerun', 'step restart', 'add', 'plan revise', 'steer', 'pause', 'resume', 'goal --resume',
+]);
 
 export function workerSteerLine(id, depth) {
   return `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=${depth}), and run ${id} was not started by this worker; only the one who started a run steers it`;

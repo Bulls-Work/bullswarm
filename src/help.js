@@ -1244,7 +1244,7 @@ const workflowText = rich({
     'legacy authored-graph runs are read-only; driving commands fail closed before dispatch',
     'plan contract and plan validate are read-only; a run an earlier Bullswarm started is view-only, and every driving command refuses it with exit 2',
     'pause writes a pause request the kernel honors within about a second; resume lifts it',
-    'inside a worker (BULLSWARM_DEPTH set), continue, step accept, step rerun, add and resume act only on a run that worker started itself; any other run exits 2 with one line before anything is written (--json: {"refused":"inside-worker",…}); reading commands and cancel are unchanged',
+    'inside a worker (BULLSWARM_DEPTH set), continue, add, steer, pause, resume, goal --resume and every step command act only on a run that worker started itself; any other run exits 2 with one line before anything is written (--json: {"refused":"inside-worker",…}); reading commands and cancel are unchanged',
   ],
   examples: [
     { cmd: 'bullswarm workflow', note: 'open the human workflow home: runs, live preview, timeline, agents, and activity' },
