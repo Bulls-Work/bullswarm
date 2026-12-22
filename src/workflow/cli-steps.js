@@ -302,6 +302,8 @@ export async function addV3Steps({
     if (issues.length) Object.assign(precheck, { ok: false, issues });
   }
   if (!precheck.ok) return { code: 2, status: 'rejected', issues: precheck.issues, ...base, ...(fromAnswer ? { fromAnswer } : {}) };
+  // Named in the result: such a step runs with its login's connected tools.
+  const withTools = precheck.desired.filter((action) => action.connectedTools === true && precheck.changes.added.includes(action.id)).map((action) => action.id);
   const request = createRevisionRequest(body, { source: 'workflow-add', now });
   let outcome;
   try { outcome = await reviseV2Program({ bullswarmDir, runId: state.runId, request, waitMs, pollMs, now }); }
@@ -309,6 +311,7 @@ export async function addV3Steps({
   const result = {
     ...base, requestId: request.id, ...(fromAnswer ? { fromAnswer } : {}),
     steps: [...precheck.changes.added], control: [...(precheck.changes.addedControl ?? [])],
+    ...(withTools.length ? { connectedTools: withTools } : {}),
     ...(waits.length ? { waits } : {}),
   };
   if (outcome.status === 'rejected') return { code: 2, status: 'rejected', issues: outcome.record?.issues ?? [], ...result };
@@ -334,7 +337,7 @@ export async function addV3Steps({
 function addedLines(result, state) {
   const gates = new Set((state?.program?.control?.gates ?? []).map((gate) => gate.id));
   return [
-    ...result.steps.map((stepId) => `step ${stepId}`),
+    ...result.steps.map((stepId) => `step ${stepId}${result.connectedTools?.includes(stepId) ? " (starts its login's connected tools)" : ''}`),
     ...result.control.map((nodeId) => `${gates.has(nodeId) ? 'gate' : 'loop'} ${nodeId}`),
   ];
 }

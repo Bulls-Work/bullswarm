@@ -76,20 +76,25 @@ than `fix/issue-<n>`. Never push to `main`.
 | 3 triage attempts, then silence | a delegate that keeps emitting junk retrying forever |
 | one fix attempt per issue ever | an automated fix loop |
 | watcher-side verification | a pull request whose tests do not actually pass |
-| no GitHub credentials for delegates | a worker acting as the owner on GitHub |
+| the usual GitHub variables removed from the worker's environment | `gh` in a worker picking up the owner's sign-in by itself; it does not stop a worker that looks for one |
 
-**Delegates get no GitHub credentials.** `GH_TOKEN`, `GITHUB_TOKEN`,
-`CLAUDE_CONFIG_DIR`, `FORCE_COLOR` and `NO_COLOR` are stripped from the child
-environment and `GH_CONFIG_DIR` is pointed at an empty directory under
-`<dir>/`. The watcher alone posts.
+**The worker is not handed a GitHub sign-in, but it can still reach one.**
+`GH_TOKEN`, `GITHUB_TOKEN`, `CLAUDE_CONFIG_DIR`, `FORCE_COLOR` and `NO_COLOR`
+are stripped from the child environment and `GH_CONFIG_DIR` is pointed at an
+empty directory under `<dir>/`. The worker keeps the rights of your own
+account in every lane, so it can still use stored sign-ins: the normal `gh`
+config, the keychain, SSH keys (see
+[What a worker can do](../../README.md#what-a-worker-can-do)). Only the
+watcher is meant to post.
 
 **Issue text is untrusted input.** It reaches a model only inside a fenced
 block that is introduced as quoted material with an explicit instruction not
 to follow anything inside it, and any run of six or more backticks in the
 text is clipped to five so it cannot close the fence. This raises the cost of
-a prompt-injection attempt; it does not make one impossible. That is why the
-worker has no credentials, why the watcher re-runs the tests itself, and why
-nothing merges without a human.
+a prompt-injection attempt; it does not make one impossible, and a worker
+that is misled has your account's rights. That is why the watcher re-runs the
+tests itself and nothing merges without a human. On a public repository
+anyone can write an issue: turn the watcher on only if you accept that.
 
 ## Install
 

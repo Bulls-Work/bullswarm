@@ -742,12 +742,12 @@ async function dispatchUncapped({
     ? new Map(leavePools.map((entry) => [entry.pool, entry.failureKind ?? null]))
     : null;
 
-  // A check that can never run (check-can-run.js) fails the step before its
+  // A check that cannot run as things are now (check-can-run.js) fails the step before its
   // first worker starts: no attempt, no retry. Kind `unavailable`: the caller's
   // to fix. Any fault in the look lets the step go on.
   if (evidenceItems.length && !attempts.length && !(Array.isArray(ledgerAttempts) ? ledgerAttempts : []).some((a) => a?.actionId === action.id)) {
     const realTarget = (() => { try { return realpathSync(targetDir); } catch { return targetDir; } })();
-    const { refusal } = checksCannotRun(evidenceItems, { cwd: realTarget, env: parentEnv });
+    const { refusal } = checksCannotRun(evidenceItems, { cwd: realTarget, env: parentEnv, task: action.prompt });
     if (refusal) return { ok: false, status: 'failed', failureKind: 'unavailable', why: refusal, attempts, verdict: { ok: false, failureKind: 'unavailable', why: refusal } };
   }
 
@@ -1318,7 +1318,7 @@ async function dispatchUncapped({
       const taskDir = dirname(files.taskFile);
       evidenceRun = await runEvidence(evidenceItems, {
         cwd: realTarget,
-        env: evidenceEnv(parentEnv, { cwd: realTarget, stepId: action.id, outFile: files.outFile, runDir: taskDir }),
+        env: evidenceEnv(parentEnv, { cwd: realTarget, runId: runId ?? runIdFromPaths(files), stepId: action.id, outFile: files.outFile, runDir: taskDir }),
         outFile: files.outFile,
         logFileFor: (k) => evidenceLogFile(files.taskFile, action.id, ordinal, k),
         scope: evidenceScope({

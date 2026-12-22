@@ -199,7 +199,7 @@ async function planValidate(opts, { ensureHome } = {}) {
     const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
     console.log(`✓ program v3 valid: ${count(payload.program.actions.length, 'step')}, ${count(control.gates.length, 'gate')}, ${count(control.loops.length, 'loop')} (nothing launched)`);
     for (const action of payload.program.actions) {
-      console.log(`  ${action.id.padEnd(24)} ${action.lane}/${action.effort}${action.deliverable ? ` deliverable=${action.deliverable.type}${action.deliverable.paths?.length ? `:${action.deliverable.paths.join(',')}` : ''}` : ''}${action.evidence ? ` evidence=${action.evidence.map((item) => item.type).join(',')}` : ''}${action.reasoning ? ` reasoning=${action.reasoning}` : ''}${action.answer ? ' answer' : ''}${action.dependsOn.length ? ` after ${action.dependsOn.join(', ')}` : ''}${action.route ? ` route: ${routeSummary(action.route)}` : ''}${action.blindTo?.length ? ` blind to ${action.blindTo.join(', ')}` : ''}`);
+      console.log(`  ${action.id.padEnd(24)} ${action.lane}/${action.effort}${action.deliverable ? ` deliverable=${action.deliverable.type}${action.deliverable.paths?.length ? `:${action.deliverable.paths.join(',')}` : ''}` : ''}${action.evidence ? ` evidence=${action.evidence.map((item) => item.type).join(',')}` : ''}${action.reasoning ? ` reasoning=${action.reasoning}` : ''}${action.answer ? ' answer' : ''}${action.dependsOn.length ? ` after ${action.dependsOn.join(', ')}` : ''}${action.route ? ` route: ${routeSummary(action.route)}` : ''}${action.blindTo?.length ? ` blind to ${action.blindTo.join(', ')}` : ''}${action.connectedTools ? ' connected tools' : ''}`);
       for (const result of tried ?? []) if (result.step === action.id) console.log(tryLine(result));
     }
     if (commands && !tried) console.log(CHECKS_NOT_RUN_LINE);
@@ -210,10 +210,10 @@ async function planValidate(opts, { ensureHome } = {}) {
   return 0;
 }
 
-// A check that can never run, one advisory per step (check-can-run.js).
+// A check that cannot run as things are now, one advisory per step (check-can-run.js).
 function checkCannotRunAdvisories(actions, cwd) {
   return (actions ?? []).flatMap((action) => {
-    const look = checksCannotRun(action.evidence, { cwd });
+    const look = checksCannotRun(action.evidence, { cwd, task: action.prompt });
     return [...(look.refusal ? [look.refusal] : []), ...look.advisories]
       .map((message) => ({ code: 'check-cannot-run', actionId: action.id, message }));
   });

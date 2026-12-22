@@ -20,6 +20,10 @@ import { isLegacyRunState, isLegacyRunDir, legacyRunLine, listRuns, isOngoing } 
 import { dashboardRows, dashboardJson, renderDetails, requestCancel } from '../src/workflow/dashboard.js';
 import { viewOnlyRunLine } from '../src/workflow/cli-run-lookup.js';
 
+// Inside a worker, cancel refuses a run that worker did not start: these tests
+// act as the person outside one, also when the suite itself runs in a worker.
+delete process.env.BULLSWARM_DEPTH;
+
 const REPO = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
 const BIN = join(REPO, 'bin', 'bullswarm.js');
 

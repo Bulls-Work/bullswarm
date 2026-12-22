@@ -585,7 +585,7 @@ test('the resolved lane must fit the deliverable', () => {
   );
   expectIssue(
     [kindWork('io-read', { deliverable: 'files', ownedFiles: [] })],
-    'actions[0] a files deliverable needs lane build or chore; analyze steps are read-only',
+    'actions[0] a files deliverable needs lane build or chore; analyze steps are asked not to change files',
   );
 });
 
@@ -668,7 +668,7 @@ test('every role and deliverable message has a case', () => {
     [roleStep('combine', { lane: 'build', effort: 'high' })],
     'actions[0] combine steps must declare a deliverable: files (merging written work, build/high), data or media (build/medium), or report (condensing or comparing results, analyze/medium)',
   );
-  has([kindWork('io-read', { deliverable: 'data', ownedFiles: [] })], 'actions[0] a data deliverable needs lane build or chore; analyze steps are read-only');
+  has([kindWork('io-read', { deliverable: 'data', ownedFiles: [] })], 'actions[0] a data deliverable needs lane build or chore; analyze steps are asked not to change files');
   has([kindWork('implement', { deliverable: 'outward' })], 'actions[0] a outward deliverable is for analyze steps; build and chore steps deliver files, data or media');
   has([roleStep('act', { lane: 'build', effort: 'medium' })], 'actions[0] act steps use lane analyze; they do not write workspace files');
   has([roleStep('act', { evidenceFor: ['result'], affects: [] })], 'actions[0] act steps must have empty ownedFiles and evidenceFor');

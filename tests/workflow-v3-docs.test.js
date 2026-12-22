@@ -342,8 +342,8 @@ test('observing.md says no file change alone is stale after 40 minutes and names
   assert.ok(recovery.includes('or at its fifth command since then if that comes later'));
 });
 
-test('the skill says the default claude-code pool has no MCP server or connector, and where an outward step that needs one goes', () => {
+test('the skill says a Claude login starts no MCP server or connector unless the step asks, and names the login', () => {
   const text = skillWide();
-  assert.match(text, /default `claude-code` pool has no MCP server or connector/);
-  assert.match(text, /names a named Claude home or another provider in `route\.pools\.use`/);
+  assert.match(text, /worker on a Claude login has no MCP server or connector \(Gmail, Slack, a wiki\) unless its step asks/);
+  assert.match(text, /sets `"connectedTools": true` and names the login in `route\.pools\.use`/);
 });

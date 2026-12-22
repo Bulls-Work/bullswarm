@@ -24,6 +24,7 @@ import { basename, dirname, join } from 'node:path';
 import { checkSchemaFiles, unwrapOneFence } from './schema-check.js';
 import { checkCitations, citationFailureWhy } from './citations.js';
 import { toolCalls } from './outside-writes.js';
+import { ANSWER_ERRORS_NOTE, oneLine } from './worker-text.js';
 
 const NOT_REWRITTEN = 'answer file not rewritten by this run';
 const ERRORS_KEPT = 100;
@@ -118,9 +119,9 @@ export function checkAnswer({ answerFile, schemaFile, mtimeBefore = null }) {
 function answerCorrectionTask(verdict, { originalTask }) {
   const errors = verdict?.structured?.errors?.length ? verdict.structured.errors : [verdict?.why ?? 'the answer did not match its schema'];
   if (verdict?.failureKind === 'bad-citation') {
-    return `${originalTask}\n\nYour answer cites files or lines that are not there:\n${errors.slice(1).map((error) => `- ${error}`).join('\n')}\nCheck each file:line you cite against the file, write its whole path (from the top folder of its repository, or absolute), fix or drop the bad ones, and write the corrected answer to the new answer file named below; keep the rest of your work.`;
+    return `${originalTask}\n\n${ANSWER_ERRORS_NOTE}\nYour answer cites files or lines that are not there:\n${errors.slice(1).map((error) => `- ${oneLine(error)}`).join('\n')}\nCheck each file:line you cite against the file, write its whole path (from the top folder of its repository, or absolute), fix or drop the bad ones, and write the corrected answer to the new answer file named below; keep the rest of your work.`;
   }
-  return `${originalTask}\n\nYour answer file failed its schema check:\n${errors.map((error) => `- ${error}`).join('\n')}\nWrite a corrected answer to the new answer file named below; keep the rest of your work.`;
+  return `${originalTask}\n\n${ANSWER_ERRORS_NOTE}\nYour answer file failed its schema check:\n${errors.map((error) => `- ${oneLine(error)}`).join('\n')}\nWrite a corrected answer to the new answer file named below; keep the rest of your work.`;
 }
 
 // The stream files of this step's earlier attempts, newest first, at most 5

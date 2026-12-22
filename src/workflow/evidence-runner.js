@@ -10,7 +10,7 @@
 // running. A command passes on the shell's last exit code, so in
 // `npm test | tee log` only `tee` counts unless the command sets pipefail.
 //
-// Imports only Node built-ins, BoundedCapture and clipUtf8.
+// Imports only Node built-ins, BoundedCapture, clipUtf8 and the worker id.
 
 import { spawn as nodeSpawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -22,6 +22,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BoundedCapture } from '../lib/bounded-capture.js';
 import { clipUtf8 } from '../lib/attempt-stream.js';
+import { WORKER_ENV, workerId } from '../lib/caller.js';
 
 export const EVIDENCE_MAX_ITEMS = 5;
 export const EVIDENCE_DEFAULT_TIMEOUT_SEC = 120;
@@ -170,11 +171,19 @@ function realPath(path) {
   try { return realpathSync(path); } catch { return resolve(path); }
 }
 
-/** The E6 env: the kernel's own env with the depth raised by one, and the four BULLSWARM_* variables. */
-export function evidenceEnv(parentEnv = process.env, { cwd, stepId, outFile, runDir } = {}) {
+/** The E6 env: the kernel's own env with the depth raised by one, and the four BULLSWARM_* variables.
+ * BULLSWARM_WORKER names this run and step, as for the step's own worker
+ * (workerEnv in v2-dispatch.js): a check steers only runs this step started.
+ * The id of an outer worker, which a nested run's kernel inherits, never
+ * passes through; with no run (`plan validate --try-checks`) there is none.
+ */
+export function evidenceEnv(parentEnv = process.env, { cwd, runId = null, stepId, outFile, runDir } = {}) {
   const depth = Number.parseInt(parentEnv?.[DEPTH_ENV] ?? '0', 10);
+  const { [WORKER_ENV]: _outer, ...inherited } = parentEnv ?? {};
+  const worker = workerId(`${runId}/${stepId}`);
   return {
-    ...parentEnv,
+    ...inherited,
+    ...(worker ? { [WORKER_ENV]: worker } : {}),
     [DEPTH_ENV]: String((Number.isFinite(depth) && depth >= 0 ? depth : 0) + 1),
     PWD: realPath(cwd),
     BULLSWARM_EVIDENCE: '1',

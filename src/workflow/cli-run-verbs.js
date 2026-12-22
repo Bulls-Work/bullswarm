@@ -14,7 +14,7 @@ import { queueSteering } from './steering.js';
 import { helpText, usageLine } from '../help.js';
 import { reportUsageError } from '../lib/json-usage-error.js';
 import { flagErrors } from './workflow-flags.js';
-import { BULLSWARM_DIR, drivableRunRefusal, legacyRunRefusal, loadV2RunState } from './cli-run-lookup.js';
+import { BULLSWARM_DIR, drivableRunRefusal, legacyRunRefusal, loadV2RunState, workerSteerRefusal } from './cli-run-lookup.js';
 import { invalidStateRefusal } from './invalid-state.js';
 import { livePoolNames } from './cli-pool-checks.js';
 import { executeGoalDocument, launchDetachedResume, printGoalLaunchInstructions } from './cli-launch.js';
@@ -61,6 +61,9 @@ export async function wfCancel(opts, { ensureHome } = {}) {
   const token = opts.rest[0];
   if (!token) { console.error(`usage: ${usageLine(['workflow', 'cancel'])}`); reportUsageError({ message: 'missing or invalid arguments', usage: usageLine(['workflow', 'cancel']) }); return 2; }
   ensureHome?.();
+  const named = resolveRunId(BULLSWARM_DIR(), token);
+  const notOwn = named ? workerSteerRefusal(named, opts, 'cancel') : null;
+  if (notOwn !== null) return notOwn;
   const legacy = legacyRunRefusal(token, opts, 'cancel');
   if (legacy !== null) return legacy;
   const invalid = invalidStateRefusal(BULLSWARM_DIR(), token, 'cancel');

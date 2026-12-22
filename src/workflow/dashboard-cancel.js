@@ -6,10 +6,17 @@ import { readJsonForUpdate, writeJsonAtomic } from '../lib/fsjson.js';
 import { join } from 'node:path';
 import { resolveRunId, isLegacyRunState } from './short-id.js';
 import { appendEvent } from './events.js';
+import { workerSteerIssue } from './cli-run-lookup.js';
+
+// Every way to ask for a stop (workflow cancel, tui --cancel, the dashboard's
+// stop key) comes through here, so a worker's ask for a run it did not start
+// is refused here too. No kernel calls it: a kernel stops its own run itself.
 
 export function requestCancel(bullswarmDir, token, { source = 'api', requesterPid = process.pid } = {}) {
   const resolved = resolveRunId(bullswarmDir, token);
   if (!resolved) throw new Error(`no run found for "${token}"`);
+  const notOwn = workerSteerIssue(resolved, 'cancel');
+  if (notOwn) throw new Error(notOwn.replace(/^✗ /, ''));
   const statePath = join(resolved.runDir, 'state.json');
   if (!existsSync(statePath)) throw new Error(`run "${token}" has no state.json`);
   const state = readJsonForUpdate(statePath, 'workflow state');

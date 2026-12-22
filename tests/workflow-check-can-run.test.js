@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checksCannotRun, lookAtCheck } from '../src/workflow/check-can-run.js';
@@ -21,7 +21,7 @@ test('a program missing from the PATH is refused with the plain line', (t) => {
   const cwd = tempDir(t);
   assert.equal(
     refused('pnpm --filter x test', cwd, { env: { PATH: '/nonexistent-bin' } }),
-    'check cannot run: "pnpm" is not on the PATH (pnpm --filter x test); fix the check or install it, then run the step again',
+    'check cannot run: "pnpm" is not on the PATH (pnpm --filter x test); fix the check or install it, then run the step again; if the worker is to install it, say so in the task',
   );
   assert.match(refused('cd . && acme-no-such-tool --x', cwd), /"acme-no-such-tool" is not on the PATH/);
   assert.ok(refused(`acme-no-such-tool ${'x'.repeat(5000)}`, cwd).length < 400, 'a long check is cut short');
@@ -169,4 +169,53 @@ test('a program an install in the step\'s folder would add is never refused', (t
   writeFileSync(join(home, 'tbin/acmetool'), '#!/bin/sh\nexit 0\n');
   chmodSync(join(home, 'tbin/acmetool'), 0o755);
   assert.equal(refused('acmetool --x', cwd, { env: { HOME: home, PATH: `~/tbin:${process.env.PATH}` } }), null);
+});
+
+test('a missing program is only an advisory when the task has the worker install it', (t) => {
+  const cwd = tempDir(t);
+  const cmd = 'acme-no-such-tool --version';
+  for (const task of ['Build the CLI, then run npm link.', 'Install just with brew, then add the recipes.', 'Set up the toolchain', 'cargo install --path .', 'Put the launcher in ~/.local/bin/ and make it executable', 'npm i -g acme',
+    'Build the CLI and copy the binary to /usr/local/bin', 'Link the wrapper into ~/.local/bin.', 'Copy it to /usr/local/bin/acme-no-such-tool', 'Run yarn global add acme', 'npm -g i acme',
+    'apk add shellcheck', 'sudo pacman -S jq', 'Download acme-no-such-tool and put it on this machine', 'Use rustup to add clippy', 'Add its folder to the PATH in ~/.zshrc',
+    'Copy the binary to /usr/local/bin/.', 'Setup shellcheck on this machine', 'Reinstall shellcheck', 'mise use -g shellcheck']) {
+    const look = lookAtCheck(cmd, { cwd, env, task });
+    assert.equal(look.refusal, null, task);
+    assert.match(look.advisory, /check needs "acme-no-such-tool", which is not on the PATH now .*has to install it/, task);
+  }
+  // Any other task: refused, also when it names the program.
+  for (const task of ['Fix the parser until acme-no-such-tool passes', 'Combine the two parsers', '', undefined,
+    'Fix the file path handling in src/a.js', 'Write the report to the absolute path given', 'Run node bin/cli.js and fix the crash', 'Fix the provisional invoice total',
+    'Fix the beforeEach setup in the tests', 'Keep the first line #!/usr/bin/env node', 'It runs under /usr/bin/python3', 'Download the CSV and sum it', 'Read /work/acme/bin/cli.js']) assert.match(refused(cmd, cwd, { task }) ?? '', /cannot run/, String(task));
+  assert.match(checksCannotRun([{ type: 'command', cmd }], { cwd, env, task: 'npm link it' }).advisories[0], /has to install it/);
+});
+
+test('looking for a python module runs no file of the folder it looks at', (t) => {
+  let python3 = '';
+  try { python3 = realpathSync(execFileSync('python3', ['-I', '-c', 'import sys;print(sys.executable)'], { encoding: 'utf8' }).trim()); } catch { /* no python here */ }
+  if (!python3) { t.skip('no python3 on this machine'); return; }
+  const cwd = tempDir(t);
+  const bin = tempDir(t);
+  symlinkSync(python3, join(bin, 'python3'));
+  const mark = join(tempDir(t), 'ran');
+  const trap = `open(${JSON.stringify(mark)}, 'a').write('x')\n`;
+  mkdirSync(join(cwd, 'importlib'));
+  writeFileSync(join(cwd, 'importlib/__init__.py'), trap);
+  for (const name of ['importlib/util', 'contextlib', 'warnings', 'types', 'sitecustomize', 'usercustomize', 'encodings', 'pytest']) writeFileSync(join(cwd, `${name}.py`), trap);
+  const at = { PATH: `${bin}:/usr/bin:/bin`, HOME: process.env.HOME };
+  for (const flags of ['', '-I ', '-u ']) {
+    // pytest.py lies in the folder, so the module is found: no advisory, and nothing ran.
+    assert.deepEqual(lookAtCheck(`python3 ${flags}-m pytest`, { cwd, env: at }), { refusal: null, advisory: null });
+  }
+  mkdirSync(join(cwd, 'sub'));
+  mkdirSync(join(cwd, 'src'));
+  writeFileSync(join(cwd, 'src/sitecustomize.py'), trap);
+  for (const extra of [{ PYTHONPATH: cwd }, { PYTHONPATH: '.' }, { PYTHONPATH: join(cwd, 'src') }, { PYTHONUSERBASE: join(cwd, 'src') }, { PYTHONHOME: cwd }]) {
+    for (const cmd of ['python3 -m nox', 'cd sub && python3 -m nox']) assert.deepEqual(lookAtCheck(cmd, { cwd, env: { ...at, ...extra } }), { refusal: null, advisory: null }, `${cmd} ${JSON.stringify(extra)}`);
+  }
+  assert.equal(existsSync(mark), false, 'a file of the folder ran');
+  // The look still works: a tool that is nowhere is named.
+  const empty = tempDir(t);
+  const calls = [];
+  lookAtCheck('python3 -m nox', { cwd: empty, env: at, exec: (file, args, options) => { calls.push([file, options.cwd]); return execFileSync(file, args, options); } });
+  assert.deepEqual(calls.map((c) => c[1]), [empty, '/']);
 });

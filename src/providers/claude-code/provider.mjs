@@ -535,6 +535,8 @@ export function connectors(ctx = {}) {
   // (worker-argv.js connectorForStep). The default home cannot take such a
   // step: its config file ~/.claude.json is the user's own, shared with their
   // interactive sessions, so it declares no `connectedTools`.
+  // The packaged connector.json carries the flag itself, so a custom provider
+  // built on it starts none either; it is added here only when missing.
   const baseSpawn = structuredClone(base.spawn ?? null);
   const useDefault = (defaultDir) => {
     const launch = claudeHomeLaunch(defaultDir, homeDir);

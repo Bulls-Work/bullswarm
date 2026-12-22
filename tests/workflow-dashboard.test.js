@@ -35,6 +35,9 @@ process.env.BULLSWARM_UNICODE = '1';
 // BULLSWARM_ASCII outranks it, and it is the workaround the README hands
 // an affected user, so a contributor may well have it in their shell.
 delete process.env.BULLSWARM_ASCII;
+// Inside a worker, cancel refuses a run that worker did not start: these tests
+// act as the person outside one, also when the suite itself runs in a worker.
+delete process.env.BULLSWARM_DEPTH;
 
 function v2Actions() {
   return [

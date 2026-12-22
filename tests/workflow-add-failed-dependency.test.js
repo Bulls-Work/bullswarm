@@ -244,3 +244,15 @@ test('waitsOnFinishedSteps: a blocked step whose root was interrupted (it resume
   };
   assert.deepEqual(waitsOnFinishedSteps(state, [{ id: 'x', dependsOn: ['b3'] }]), []);
 });
+
+test('add names a step that asks for its login\'s connected tools, in text and in --json', async (t) => {
+  const { f, run } = await partialRun(t);
+  const printed = await add(f, run, [{ id: 'send', prompt: 'Post it.', connectedTools: true }, { id: 'plain', prompt: 'Read it.' }]);
+  assert.equal(printed.code, 0, printed.text);
+  const lines = printed.text.split('\n');
+  assert.ok(lines.includes("  added    step send (starts its login's connected tools)"), printed.text);
+  assert.ok(lines.includes('  added    step plain'), printed.text);
+  const { f: g, run: other } = await partialRun(t);
+  const doc = JSON.parse((await add(g, other, [{ id: 'send', prompt: 'Post it.', connectedTools: true }], true)).text);
+  assert.deepEqual([doc.steps, doc.connectedTools], [['send'], ['send']]);
+});

@@ -7,13 +7,21 @@
 // no-pool-why.js and step-route.js can use it without an import cycle.
 
 export const CHECK_REFUSAL = /takes build steps only with a check/;
+// connectedToolsRefusal in dispatch-pools.js: the pool has the tier, so the
+// why leads with the tools in the same way.
+const TOOLS_REFUSAL = /cannot start its login's connected tools/;
 
 /**
- * The reason text when any of `offTier` is a check refusal: the check
- * refusals first, then the other off-tier reasons, then the fix. Null when
- * none is a check refusal.
+ * The reason text when any of `offTier` is a check refusal, or a refusal of
+ * the connected tools the step asks for: those first, then the other off-tier
+ * reasons, then the fix. Null when none is.
  */
 export function checkRefusalWhy(offTier = []) {
+  const tools = offTier.filter((text) => TOOLS_REFUSAL.test(text));
+  if (tools.length) {
+    const others = offTier.filter((text) => !TOOLS_REFUSAL.test(text));
+    return `${[...tools, ...others].join('; ')}; route to a named Claude login (claude-code:<name>) with a model on the tier, or take connectedTools off the step`;
+  }
   const checks = offTier.filter((text) => CHECK_REFUSAL.test(text));
   if (!checks.length) return null;
   const rest = offTier.filter((text) => !CHECK_REFUSAL.test(text));

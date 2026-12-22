@@ -78,20 +78,22 @@ export function startingRunRefusal(resolved, { json = false } = {}, verb = null)
 // act only on a run that worker itself started: the run's recorded caller
 // (caller.json, src/workflow/goal.js) names the worker (`<runId>/<stepId>`)
 // its environment names (BULLSWARM_WORKER, src/lib/caller.js). A run with no
-// such record is refused. Reading verbs and cancel are not steering verbs. The
-// kernel Bullswarm relaunches (`workflow goal --resume`) follows a verb that
-// passed this guard and inherits its environment, so it passes too.
+// such record is refused. Cancelling a run and deleting its record count too;
+// reading verbs do not. The kernel Bullswarm relaunches (`workflow goal
+// --resume`) follows a verb that passed this guard and inherits its
+// environment, so it passes too.
 export const WORKER_STEER_VERBS = Object.freeze([
   'continue', 'step accept', 'step rerun', 'step restart', 'add', 'plan revise', 'steer', 'pause', 'resume', 'goal --resume',
+  'cancel', 'runs delete',
 ]);
 
 export function workerSteerLine(id, depth) {
   return `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=${depth}), and run ${id} was not started by this worker; only the one who started a run steers it`;
 }
 
-// Exit 2 and one line when a worker tries to steer a run it did not start,
-// before anything is written; null otherwise (outside a worker, always null).
-export function workerSteerRefusal(resolved, { json = false } = {}, verb, env = process.env) {
+// The refusal line when a worker tries to steer a run it did not start; null
+// otherwise (outside a worker, always null).
+export function workerSteerIssue(resolved, verb, env = process.env) {
   if (!WORKER_STEER_VERBS.includes(verb)) return null;
   const depth = currentDepth(env);
   if (depth === 0) return null;
@@ -99,7 +101,13 @@ export function workerSteerRefusal(resolved, { json = false } = {}, verb, env = 
   let caller = null;
   try { caller = readGoalCaller(resolved.runDir); } catch { caller = null; }
   if (mine && caller?.worker === mine) return null;
-  const message = workerSteerLine(resolved.shortId ?? resolved.runId, depth);
+  return workerSteerLine(resolved.shortId ?? resolved.runId, depth);
+}
+
+// That refusal printed, exit 2, before anything is written; null when allowed.
+export function workerSteerRefusal(resolved, { json = false } = {}, verb, env = process.env) {
+  const message = workerSteerIssue(resolved, verb, env);
+  if (message === null) return null;
   if (json) {
     console.log(JSON.stringify({
       refused: 'inside-worker', verb, runId: resolved.runId, shortId: resolved.shortId ?? null, dir: resolved.runDir, message,

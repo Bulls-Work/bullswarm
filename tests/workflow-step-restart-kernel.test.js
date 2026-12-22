@@ -138,7 +138,7 @@ test('a restart stops the running step and runs it again with its handoff on the
   assert.equal(second.preferredPool, 'codex');
   assert.equal(second.resumeHandoff.from, 'a-1');
   assert.ok(second.taskText.endsWith(second.resumeHandoff.block));
-  assert.match(second.resumeHandoff.block, /^## Prior attempt on this step\n\n- Pool: fixture\n/);
+  assert.match(second.resumeHandoff.block, /^## Prior attempt on this step\n\nThe failure reason, .*\n\n- Pool: fixture\n/);
   assert.match(second.resumeHandoff.block, /\n- Failure: restarted — stopped by the caller with workflow step restart \(restart-[0-9a-f]{8}\)\n/);
   assert.match(second.resumeHandoff.block, /: halfway through a\n/);
   // Only a and nothing else was touched: b ran once, and c waited for the rerun a.

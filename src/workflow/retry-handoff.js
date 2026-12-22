@@ -2,7 +2,7 @@
 // did, how it ended, and (when it ran them) what its evidence checks showed.
 // Facts only, no I/O: dispatch-handoff.js gathers the facts, handoffBlock writes them.
 
-import { WORKER_TEXT_NOTE } from './worker-text.js';
+import { HANDOFF_TEXT_NOTE, oneLine, printedFileName } from './worker-text.js';
 
 /**
  * Fixed prior-attempt preamble appended to the task attempt N+1 receives after
@@ -22,35 +22,38 @@ export function handoffBlock(facts = {}) {
   const streamLine = facts.streamFile || 'no stream recorded';
   const changed = Array.isArray(facts.changedFiles) ? facts.changedFiles : [];
   const events = Array.isArray(facts.lastEvents) ? facts.lastEvents.slice(-3) : [];
+  const checks = Array.isArray(facts.evidenceResults) ? facts.evidenceResults : [];
+  // The note stands once, above everything that can hold the earlier worker's
+  // text: a failure reason can quote it, a check prints what its code prints.
+  const holdsWorkerText = Boolean(facts.why || facts.diffStatText || changed.length || events.length || checks.length);
   const lines = [
     '## Prior attempt on this step',
     '',
+    ...(holdsWorkerText ? [HANDOFF_TEXT_NOTE, ''] : []),
     `- Pool: ${facts.pool ?? 'unknown'}`,
     `- Model: ${facts.model ?? (facts.pool != null ? `${facts.pool} connector default` : 'unknown')}`,
     `- Started: ${facts.startedAt ?? 'unknown'}`,
     `- Finished: ${facts.finishedAt ?? 'unknown'}`,
     `- Duration: ${durationText}`,
-    `- Failure: ${facts.failureKind ?? 'unknown'} — ${facts.why ?? 'no reason recorded'}`,
-    `- Files changed inside this step's territory: ${changed.join(', ') || 'none'}`,
+    `- Failure: ${facts.failureKind ?? 'unknown'} — ${oneLine(facts.why ?? 'no reason recorded')}`,
+    `- Files changed inside this step's territory: ${changed.map(printedFileName).join(', ') || 'none'}`,
     '- Diff stat at the moment it ended:',
     '```',
-    facts.diffStatText || '(no diff)',
+    // A file name in the stat cannot close the fence.
+    String(facts.diffStatText || '(no diff)').replace(/`{3,}/g, "'''"),
     '```',
     `- Diff snapshot: ${facts.diffFile ?? 'none taken'}`,
     `- Final answer / partial output: ${outputLine}`,
     `- Stream file: ${streamLine}`,
   ];
   if (events.length) {
-    // What the earlier worker said is worker text: the shared sentence stands
-    // above it. The rest of this block (and the evidence lines below, the
-    // result of checks Bullswarm ran itself) is Bullswarm's own and needs none.
-    lines.push(WORKER_TEXT_NOTE, '- Last response events:');
+    lines.push('- Last response events:');
     for (const event of events) {
       // One line per event. A response carrying its own newlines (or a `##`
       // heading) would otherwise break out of the list and read as part of the
       // task the new worker is being handed.
       const said = typeof event.summary === 'string'
-        ? event.summary.replace(/\s+/g, ' ').trim()
+        ? oneLine(event.summary)
         : '';
       lines.push(`  - ${event.at ?? 'time unknown'}: ${said || '(no summary)'}`);
     }
@@ -59,7 +62,7 @@ export function handoffBlock(facts = {}) {
   }
   // Only when the attempt ran its checks, so every other handoff stays
   // byte-identical (§2.11).
-  if (Array.isArray(facts.evidenceResults) && facts.evidenceResults.length) lines.push(...evidenceHandoffLines(facts.evidenceResults));
+  if (checks.length) lines.push(...evidenceHandoffLines(checks));
   // Stage 3 (§2.3): only the gate retry of a marked run carries this line.
   if (facts.gate === true) lines.push(GATE_RETRY_HANDOFF_LINE);
   lines.push('- Those edits are unverified. You decide whether to keep, fix or revert them, and you must report which.');
@@ -90,7 +93,7 @@ function evidenceHandoffLines(results) {
     if (item.status === 'passed') lines.push(`  - ${what}: passed · ${seconds}`);
     else if (item.status === 'not-run') lines.push(`  - ${what}: not run · ${String(item.why ?? 'not run').replace(/^not run: /, '')}`);
     else {
-      lines.push(`  - ${what}: failed · ${item.why ?? 'failed'} · ${seconds}`);
+      lines.push(`  - ${what}: failed · ${oneLine(item.why ?? 'failed')} · ${seconds}`);
       if (item.log) lines.push(`    output: ${item.log}`);
       const shown = item.type === 'schema' && Array.isArray(item.errors) && item.errors.length
         ? { heading: 'errors:', rows: item.errors }
@@ -101,7 +104,7 @@ function evidenceHandoffLines(results) {
         for (const row of rows) lines.push(`      ${cutHandoffLine(row)}`);
       }
     }
-    if (Array.isArray(item.touched) && item.touched.length) lines.push(`    also: touched ${item.touched.join(', ')}`);
+    if (Array.isArray(item.touched) && item.touched.length) lines.push(`    also: touched ${item.touched.map(printedFileName).join(', ')}`);
     if (item.headMoved === true) lines.push('    also: HEAD moved while it ran (another step may have committed)');
   }
   // Every item stopped before it finished: no check judged the work (F9).

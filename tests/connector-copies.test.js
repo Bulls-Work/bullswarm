@@ -86,6 +86,18 @@ test('an unmodified older copy of a contrib connector hands its pool to the cont
   } finally { h.cleanup(); }
 });
 
+test('an untouched 0.43.10 claude-code copy, without the connected-tools flag, still counts as an older copy and is retired', () => {
+  const copyOf = JSON.parse(readFileSync(join(REPO, 'src', 'providers', 'claude-code', 'connector.json'), 'utf8'));
+  copyOf.spawn.cmd = copyOf.spawn.cmd.filter((arg) => arg !== '--strict-mcp-config');
+  const h = home({ 'claude-code.json': JSON.stringify(copyOf) });
+  try {
+    const [copy] = inspectConnectorCopies(h.dir, { loader: LOADER });
+    assert.deepEqual([copy.status, copy.staleFields, copy.editedFields], ['older-copy', ['spawn'], []]);
+    assert.deepEqual(syncConnectorCopies(h.dir, { loader: LOADER }).map(({ to, ...rest }) => rest),
+      [{ file: 'claude-code.json', action: 'retired', servedBy: 'claude-code' }]);
+  } finally { h.cleanup(); }
+});
+
 test('an edited copy is kept and named with its stale fields', () => {
   const edited = JSON.parse(OLD('claude-code'));
   edited.spawn.cmd = [...edited.spawn.cmd, '--my-flag'];

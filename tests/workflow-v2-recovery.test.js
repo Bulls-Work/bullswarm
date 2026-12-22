@@ -10,6 +10,10 @@ import { runV2AutonomousWorkflow } from '../src/workflow/v2-runtime.js';
 import { requestCancel } from '../src/workflow/dashboard.js';
 import { processIdentity } from '../src/workflow/v2-process.js';
 
+// Inside a worker, cancel refuses a run that worker did not start: these tests
+// act as the person outside one, also when the suite itself runs in a worker.
+delete process.env.BULLSWARM_DEPTH;
+
 const runtimeUrl = new URL('../src/workflow/v2-runtime.js', import.meta.url).href;
 const cli = resolve('bin/bullswarm.js');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

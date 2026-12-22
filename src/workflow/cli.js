@@ -11,7 +11,7 @@ import { flagName, unknownFlagExit } from '../lib/cli-flags.js';
 import { cmdReprice } from './reprice-cli.js';
 import { resolvePoolId } from '../lib/pool-labels.js';
 import { workflowHelpPath, parseFlags, flagErrors } from './workflow-flags.js';
-import { BULLSWARM_DIR, legacyRunRefusal, legacyRunSummary, legacySummaryLines } from './cli-run-lookup.js';
+import { BULLSWARM_DIR, legacyRunRefusal, legacyRunSummary, legacySummaryLines, workerSteerRefusal } from './cli-run-lookup.js';
 import { isLegacyRunDir, resolveRunId, runStartingFacts, startingRunLine, readKernelStderrTail } from './short-id.js';
 import { modelPoolIssues, programNamesModel, programRoutes, routePoolIssues, configuredPools } from './cli-pool-checks.js';
 import { launchDetachedResume } from './cli-launch.js';
@@ -101,6 +101,8 @@ export async function cmdWorkflow(args, {
           // A legacy run shows its summary; cancelling one is refused.
           const token = opts.rest[0] ?? opts.show;
           const resolved = token ? resolveRunId(bullswarmDir, token) : null;
+          const notOwn = resolved && opts.cancel ? workerSteerRefusal(resolved, { json: Boolean(opts.json) }, 'cancel') : null;
+          if (notOwn !== null) return notOwn;
           // A run still starting has nothing to show yet; say so, never
           // legacy. Cancelling one is refused with the same line (exit 2).
           const starting = resolved ? runStartingFacts(resolved.runDir) : null;

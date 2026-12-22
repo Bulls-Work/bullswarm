@@ -11,7 +11,8 @@
       "Read the file {taskFile} and follow its instructions exactly.",
       "--add-dir",
       "{cwd}",
-      "--dangerously-skip-permissions"
+      "--dangerously-skip-permissions",
+      "--strict-mcp-config"
     ],
     "cwdMode": "add-dir"
   },

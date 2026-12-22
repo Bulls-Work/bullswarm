@@ -22,6 +22,10 @@ import * as launchModule from '../src/workflow/cli-launch.js';
 import { createV2GoalDocument, createV2State } from '../src/workflow/v2-state.js';
 import { processIdentity } from '../src/workflow/v2-process.js';
 
+// Inside a worker, cancel refuses a run that worker did not start: these tests
+// act as the person outside one, also when the suite itself runs in a worker.
+delete process.env.BULLSWARM_DEPTH;
+
 // Namespace imports, so a missing export fails its own test only.
 const { isLegacyRunDir, listRuns } = shortIdModule;
 const runStartingFacts = (...args) => shortIdModule.runStartingFacts(...args);

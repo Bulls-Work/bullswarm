@@ -32,7 +32,7 @@ The skill's instructions send the agent straight to `bullswarm run` for one boun
 
 | Tool | What it does |
 |---|---|
-| `bullswarm_run` | takes `lane`, `task`, optional `addDir` and `timeout`; dispatches one bounded task and returns `{ exitCode, verdict }` |
+| `bullswarm_run` | takes `lane`, `task`, optional `addDir` and `timeout`; dispatches one bounded task and returns `{ exitCode, verdict }`. The worker runs with your account's rights in every lane; `analyze` only asks it not to change files |
 | `bullswarm_health` | re-judges saved outputs against their verdicts and reports verify-gate failures |
 | `bullswarm_pools` | returns each pool's meter state, pace position, and in-flight load (`bullswarm pools --json`) |
 
