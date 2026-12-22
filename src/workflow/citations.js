@@ -148,7 +148,7 @@ function commonGitDir(top) {
     if (named) {
       const folder = realpathSync(resolve(top, named));
       const common = smallFile(join(folder, 'commondir'))?.trim();
-      return common ? realpathSync(resolve(folder, common)) : folder.replace(/\/worktrees\/[^/]+(?=\/modules\/)/, '');
+      return common ? realpathSync(resolve(folder, common)) : folder.replace(/(\/\.git)\/worktrees\/[^/]+(?=\/modules\/)/, '$1');
     }
   } catch { /* no readable .git: the tree stands for itself */ }
   return git;
@@ -237,20 +237,31 @@ const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(p
  */
 export function checkCitations({ value, dirs = [], calls = [], earlierCalls = [], baseDir = null } = {}) {
   const cites = findCitations(value);
-  const base = baseDir ?? dirs[0] ?? null;
+  const context = { dirs, base: baseDir ?? dirs[0] ?? null, linesOf: counter(), repoOf: repoFinder() };
+  const own = judgeCites(cites.slice(0, CITATIONS_MAX_CHECKED), calls ?? [], context);
+  // This attempt's own calls judge first. What earlier attempts opened is only
+  // asked about the cites that failed, and only to resolve them: it can never
+  // make a cite worse.
+  const failed = own.verdicts.filter((verdict) => verdict.why);
+  if (failed.length && earlierCalls?.length) {
+    const again = judgeCites(failed.map((verdict) => verdict.item), [...(calls ?? []), ...earlierCalls], context);
+    again.verdicts.forEach((verdict, index) => { if (verdict.resolved) delete failed[index].why; });
+  }
+  const bad = own.verdicts.filter((verdict) => verdict.why).map(({ item, why }) => ({ cite: item.cite, why }));
+  const dropped = own.verdicts.filter((verdict) => verdict.dropped).length;
+  const total = cites.length - dropped;
+  const resolved = own.verdicts.length - dropped - bad.length;
+  if (bad.length && !own.readSomething) return { checked: false, total, resolved, bad: [], why: NO_READS };
+  return { checked: true, total, resolved, bad: bad.slice(0, CITATIONS_BAD_KEPT) };
+}
+
+// Each cite against the dirs and the files `calls` opened:
+// `{ item, resolved }`, `{ item, dropped }` or `{ item, why }`, in order.
+function judgeCites(cites, calls, { dirs, base, linesOf, repoOf }) {
   // Files read through a tool, then paths named in commands (a path may be a file).
-  const pathsIn = (list) => [...readPaths(list ?? [], base), ...namedPaths(list ?? [], base).dirs.slice(0, SHELL_ROOTS_MAX)];
-  const own = new Set(pathsIn(calls));
-  const files = [...new Set([...own, ...pathsIn(earlierCalls)])];
-  // A command naming no path (`ls`, relative reads) is not a read we can follow.
-  const readSomething = files.length > 0;
+  const files = [...new Set([...readPaths(calls, base), ...namedPaths(calls, base).dirs.slice(0, SHELL_ROOTS_MAX)])];
   // Folders the worker searched (Grep/Glob `path`, `cd` targets) are roots.
-  const foldersOf = (list) => list.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
-  const ownFiles = [...own];
-  const ownRoots = foldersOf(ownFiles);
-  const roots = [...new Set([...ownRoots, ...foldersOf(files.filter((file) => !own.has(file)))])];
-  const linesOf = counter();
-  const repoOf = repoFinder();
+  const roots = files.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
   const group = fileGrouper(repoOf);
   let searches = null;
   // Where a cite that names no file is looked for, in turn: a shortened path
@@ -262,24 +273,17 @@ export function checkCitations({ value, dirs = [], calls = [], earlierCalls = []
     const tops = [...new Set(files.map(repoOf).filter(Boolean))].slice(0, REPOS_MAX);
     return [trackedLister(dirs, group), (path) => group(tops.map((top) => join(top, path))), trackedLister(tops, group)];
   };
-  let resolved = 0;
-  let unresolvedByDirs = 0;
-  let dropped = 0;
-  const bad = [];
-  for (const item of cites.slice(0, CITATIONS_MAX_CHECKED)) {
+  const judge = (item) => {
     // `./src/a.js` matches a read `/repo/src/a.js`; a leading `../` stays.
     const paths = [item.path, item.alt].filter(Boolean).map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
     const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
-    const among = (read, folders) => paths.flatMap((path) => (isAbsolute(path) ? [] : [
-      ...read.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
-      ...folders.map((dir) => join(dir, path)),
+    const fromReads = paths.flatMap((path) => (isAbsolute(path) ? [] : [
+      ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
+      ...roots.map((dir) => join(dir, path)),
     ]));
-    const fromReads = among(files, roots);
     const fits = (candidate) => { const known = linesOf(candidate); return known && item.end <= known.lines && item.start >= 1; };
-    if (direct.some(fits) || fromReads.some(fits)) { resolved += 1; continue; }
-    // What an earlier attempt opened can resolve a cite, but a line past its
-    // end there does not stop the searches below.
-    let existing = [...direct, ...among(ownFiles, ownRoots)].map((candidate) => linesOf(candidate)).find(Boolean);
+    if (direct.some(fits) || fromReads.some(fits)) return { resolved: true };
+    let existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
     // Not resolved by the rules above (no file, or a line past its end): a
     // shortened path to exactly one tracked file is that file; two or more
     // are ambiguous, never guessed. None leaves the why as it was.
@@ -295,25 +299,19 @@ export function checkCitations({ value, dirs = [], calls = [], earlierCalls = []
         if (candidates.length) break;
       }
     }
+    if (candidates.length > 1) return { why: `ambiguous: ${candidates.length} files end with ${item.path}` };
     if (candidates.length === 1) {
-      if (candidates[0].some(fits)) { resolved += 1; continue; }
+      if (candidates[0].some(fits)) return { resolved: true };
       existing = candidates[0].map((candidate) => linesOf(candidate)).find(Boolean);
-    } else if (candidates.length > 1) {
-      unresolvedByDirs += 1;
-      bad.push({ cite: item.cite, why: `ambiguous: ${candidates.length} files end with ${item.path}` });
-      continue;
     }
-    existing ??= fromReads.map((candidate) => linesOf(candidate)).find(Boolean);
     // A bare dotted name that is no file anywhere (`redis.svc:6379`,
     // `api.myhost:8080`) is a host:port, not a cite.
-    if (!existing && !item.path.includes('/')) { dropped += 1; continue; }
-    unresolvedByDirs += 1;
+    if (!existing && !item.path.includes('/')) return { dropped: true };
     const past = item.start < 1 ? item.start : item.end;
-    bad.push({ cite: item.cite, why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' });
-  }
-  const total = cites.length - dropped;
-  if (unresolvedByDirs > 0 && !readSomething) return { checked: false, total, resolved, bad: [], why: NO_READS };
-  return { checked: true, total, resolved, bad: bad.slice(0, CITATIONS_BAD_KEPT) };
+    return { why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' };
+  };
+  // A command naming no path (`ls`, relative reads) is not a read we can follow.
+  return { verdicts: cites.map((item) => ({ item, ...judge(item) })), readSomething: files.length > 0 };
 }
 
 /** The failure `why` for a record with bad cites: up to 3 named, then `and N others`. */

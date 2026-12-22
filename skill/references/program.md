@@ -147,10 +147,11 @@ not URLs, times or `host:port`; a bare path with no line is not checked) must
 name a file and a line inside it. A cite resolves against the step's cwd and
 add-dirs first, then against the files the worker read or wrote in this
 attempt or the step's earlier ones (a read path that ends with the cited path,
-or the same file name), then as a shortened path among the cwd's tracked files,
-then in the git repositories the worker named a path in: a whole path from the
-top, then a shortened one. Exactly one file must fit; two or more fail
-`ambiguous`.
+or the same file name), then as a shortened path among the tracked files of
+the cwd and add-dirs, then in the git repositories the worker named a path in:
+a whole path from the top, then a shortened one. In these searches exactly one
+file must fit; two or more fail `ambiguous`. What earlier attempts opened is
+used only for a cite that fails without it.
 One that does not resolve fails the attempt as `bad-citation`, a gate failure
 like `schema`: the retry runs on the same pool with the bad cites named. If
 every cite resolves, the step reads `citations checked` instead of `answer
