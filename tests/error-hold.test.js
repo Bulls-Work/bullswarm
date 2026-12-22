@@ -42,7 +42,7 @@ test('rule 2: success and the answered kinds reset; every other kind neither cou
     const state = { pools: {} };
     for (let i = 0; i < 8; i += 1) end(state, 'provider', T0);
     end(state, reset, T0 + MIN);
-    assert.equal(state.pools.p.errorHold, undefined, reset);
+    assert.equal(state.pools.p?.errorHold, undefined, reset);
   }
   const state = { pools: {} };
   for (let i = 0; i < 7; i += 1) end(state, 'provider', T0);
@@ -91,7 +91,7 @@ test('rule 5: a trial that ends another way frees the claim; its success or an a
   assert.equal(state.pools.p.errorHold.level, 0);
   claimTrial(state, 'p', { id: 'b', now: at, alive });
   end(state, 'not-produced', at, 'b');
-  assert.equal(state.pools.p.errorHold, undefined);
+  assert.equal(state.pools.p?.errorHold, undefined);
 });
 
 test('rule 5: a trial claim lapses when its process is gone, and after 2 hours at the latest', () => {
@@ -114,7 +114,7 @@ test('rule 6: jobs already running do not lengthen the hold; their success remov
   assert.equal(state.pools.p.errorHold.until, before.until);
   assert.equal(state.pools.p.errorHold.level, 0);
   end(state, 'ok', T0 + 21 * MIN);
-  assert.equal(state.pools.p.errorHold, undefined);
+  assert.equal(state.pools.p?.errorHold, undefined);
 });
 
 test('rule 8: a malformed record is ignored', () => {

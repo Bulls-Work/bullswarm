@@ -52,9 +52,7 @@ export function recordAttemptEnd(state, pool, { ok = false, kind = null, at, tri
   const record = recordOf(state, pool);
   const hasRaw = state?.pools?.[pool]?.errorHold !== undefined;
   if (ok || ANSWERED_KINDS.has(kind)) {
-    if (!hasRaw) return false;
-    delete state.pools[pool].errorHold;
-    return true;
+    return hasRaw ? clearErrorHold(state, pool) : false;
   }
   const until = toMs(record?.until);
   const isTrial = trialId != null && record?.trial?.id === trialId;
@@ -143,6 +141,7 @@ export function claimTrial(state, pool, { id, pid = process.pid, now, alive = is
 export function clearErrorHold(state, pool) {
   if (state?.pools?.[pool]?.errorHold === undefined) return false;
   delete state.pools[pool].errorHold;
+  if (!Object.keys(state.pools[pool]).length) delete state.pools[pool];
   return true;
 }
 

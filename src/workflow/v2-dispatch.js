@@ -536,6 +536,7 @@ async function dispatchUncapped({
   const claimErrorTrial = (pool, id) => {
     if (!bullswarmDir) return 'none';
     try {
+      if (!loadCoreState(bullswarmDir)?.pools?.[pool.name]?.errorHold) return 'none';
       let claim = 'none';
       updateCoreState(bullswarmDir, (state) => {
         claim = claimTrial(state, pool.name, { id, now: now() });
@@ -553,14 +554,14 @@ async function dispatchUncapped({
     openTrial.free = null;
     if (!bullswarmDir) return null;
     try {
-      const at = now();
       const ok = Boolean(verdict?.ok);
       const loginRefused = !ok && verdict?.loginRefused === true;
       const names = groupNames(pool);
       const records = loadCoreState(bullswarmDir)?.pools;
       const answered = ok || ANSWERED_KINDS.has(kind);
       const mates = names.slice(1).filter((name) => loginRefused || (answered && records?.[name]?.errorHold?.loginRefused));
-      if (!ok && kind !== 'provider' && !loginRefused && trialId == null && !records?.[pool.name]?.errorHold && !mates.length) return null;
+      if (kind !== 'provider' && !loginRefused && trialId == null && !records?.[pool.name]?.errorHold && !mates.length) return null;
+      const at = now();
       const message = kind === 'provider' ? verdict?.providerMessage ?? null : null;
       let hold = null;
       updateCoreState(bullswarmDir, (state) => {
