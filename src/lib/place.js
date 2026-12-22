@@ -5,6 +5,8 @@
 // pool list it already has (the pools cache, or a live read of the claude pools). Ranking is the pacing-window
 // catch-up routing uses as pace surplus, highest first.
 
+import { LAPSED_KEY_ERROR } from '../meters/framework.js';
+
 const FIVE_HOUR_MS = 5 * 3600_000;
 const SPENT_PCT = 98;
 
@@ -68,7 +70,9 @@ function exclusionReason(pool, { fiveHourCap, avoid }) {
     return why ? `held (${why})` : 'held';
   }
   if (pool.reserve && typeof pool.reserve === 'object') return 'reserved';
-  if (typeof pool.meterError === 'string' && pool.meterError.trim()) return `meter error: ${pool.meterError.trim()}`;
+  // A lapsed access key is an unused login, not a broken one: judged on its
+  // last reading, and opening a session there renews the key.
+  if (typeof pool.meterError === 'string' && pool.meterError.trim() && pool.meterError !== LAPSED_KEY_ERROR) return `meter error: ${pool.meterError.trim()}`;
   const snap = pool.meterSnapshot;
   if (snap?.stale === true) return 'meter stale';
   if (!snap || typeof snap !== 'object') return 'meter not ok';

@@ -457,6 +457,15 @@ export function accountIdentity(configDir, opts = {}) {
   }
 }
 
+/**
+ * The Claude logins on this machine, one per account. By default only homes
+ * whose access key is live now. `everyLogin: true` lists every login that
+ * exists: a home whose key lapsed (nobody used it for some hours; Claude Code
+ * renews the key on its next use) and a home that records an account but has
+ * no readable key (`creds` null, `source` null). A pool list built from live
+ * keys alone lost an unused login without a word (23 Dec 2026). Of two homes
+ * on one account the one with a live key wins, then a lapsed one.
+ */
 export function discoverClaudeAccounts(opts = {}) {
   const homeDir = opts.homeDir ?? homedir();
   const dirs = discoverClaudeConfigDirs({
@@ -465,16 +474,23 @@ export function discoverClaudeAccounts(opts = {}) {
   });
   const accounts = [];
   const seen = new Set();
-  for (const configDir of dirs) {
-    const got = readAccountCredentials(configDir, opts);
+  const added = new Set();
+  const passes = opts.everyLogin === true ? ['live', 'lapsed', 'no key'] : ['as asked'];
+  for (const pass of passes) for (const configDir of dirs) {
+    if (added.has(configDir)) continue;
+    const identity = accountIdentity(configDir, { ...opts, homeDir });
+    const got = pass === 'no key'
+      ? (identity ? { creds: null, source: null } : null)
+      : readAccountCredentials(configDir, pass === 'as asked' ? opts : { ...opts, usableOnly: pass === 'live' });
     if (!got) continue;
     // Keyed on the account when the home records one, on the raw token when it
     // does not. `dirs` starts at the default home, so first-wins keeps the
     // caller's own login and drops the duplicate — routing never hands work to
     // the subscription already running the session.
-    const key = accountIdentity(configDir, { ...opts, homeDir }) ?? `token:${got.creds.accessToken}`;
+    const key = identity ?? `token:${got.creds.accessToken}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    added.add(configDir);
     const slug = accountSlugForConfigDir(configDir, homeDir);
     accounts.push({
       configDir,
@@ -502,10 +518,11 @@ const STRICT_MCP_FLAG = '--strict-mcp-config';
  * the historical pool name `claude-code` and runs its workers with
  * CLAUDE_CONFIG_DIR removed (`unsetEnv`); extra homes become
  * `claude-code:<slug>` with CLAUDE_CONFIG_DIR in env so spawn bills that seat.
- * Discovery is filesystem-driven — never a hardcoded profile list.
+ * Discovery is filesystem-driven — never a hardcoded profile list. A login
+ * whose key has lapsed or cannot be read is still a pool: its meter says why.
  *
  * ctx.opts carries test injection: `accounts`, `homeDir`, `envConfigDir`,
- * `disabled`.
+ * `disabled`, and `platform`, `readKeychain`, `nowMs` (readAccountCredentials).
  */
 export function connectors(ctx = {}) {
   const base = ctx.template;
@@ -561,6 +578,10 @@ export function connectors(ctx = {}) {
     homeDir,
     envConfigDir: opts.envConfigDir,
     bin,
+    platform: opts.platform,
+    readKeychain: opts.readKeychain,
+    nowMs: opts.nowMs,
+    everyLogin: true,
   });
   const defaultDir = accounts.find((a) => a.slug == null)?.configDir;
   if (defaultDir) useDefault(defaultDir);
@@ -699,13 +720,14 @@ export async function readUsage(pool, ctx = {}) {
   const poolName = typeof pool === 'string' ? pool : pool?.name;
   const opts = ctx.opts ?? {};
   // readKeychain, platform and nowMs are test seams (readAccountCredentials).
-  const discover = (usableOnly) => discoverClaudeAccounts({
+  const discover = (usableOnly, everyLogin = false) => discoverClaudeAccounts({
     homeDir: opts.homeDir ?? ctx.home,
     envConfigDir: opts.envConfigDir,
     readKeychain: opts.readKeychain,
     platform: opts.platform,
     nowMs: opts.nowMs,
     usableOnly,
+    everyLogin,
   });
   const slug = poolName?.startsWith('claude-code:') ? poolName.slice('claude-code:'.length) : null;
   const find = (accounts) => accounts.find((a) => poolNameForSlug(a.slug) === poolName)
@@ -715,7 +737,8 @@ export async function readUsage(pool, ctx = {}) {
   // `no_token` (a sign-in failure that would keep the pool out of picks).
   const account = find(discover(true)) ?? find(discover(false));
   const homeDir = opts.homeDir ?? ctx.home;
-  const loginCommand = account?.command ?? loginCommandFor(typeof pool === 'object' ? pool : null, poolName, homeDir);
+  // No key at all: a home that still records its account names where to sign in.
+  const loginCommand = account?.command ?? find(discover(true, true))?.command ?? loginCommandFor(typeof pool === 'object' ? pool : null, poolName, homeDir);
   if (!account) {
     throw new ClaudeMeterError(
       loginCommand

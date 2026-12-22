@@ -542,6 +542,13 @@ import { join } from 'node:path';
 
 /** How old a cached reading may be before we re-poll (project-n cadence). */
 export const FRESH_MS = 5 * 60_000;
+/**
+ * The code of a meter read that found a login's short-lived access key lapsed.
+ * The login itself is fine: its own CLI renews the key on the next use, so
+ * nothing on this machine has used it since the last reading.
+ */
+export const LAPSED_KEY_ERROR = 'expired';
+
 /** Beyond this age the reading is labeled stale in output. */
 export const STALE_MS = 60 * 60_000;
 

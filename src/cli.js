@@ -10,7 +10,7 @@ import { expiringSoonView, fiveHourElapsedPct, formatResetsIn } from './lib/rout
 import { loadState, readDecisionLog, readLeanDecisionLog, assertDepthAllowed } from './lib/state.js';
 import { buildPoolsLive, loadConnectors } from './lib/config.js';
 import { getAllMeterReadings } from './meters/registry.js';
-import { guessedRefusalWindow, refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
+import { LAPSED_KEY_ERROR, guessedRefusalWindow, refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
 import { judgeContent } from './lib/verify.js';
 import { readCache, writeCache, writePoolsCache } from './lib/pools-cache.js';
 import { getVersion } from './lib/version.js';
@@ -85,6 +85,11 @@ export function parseArgs(argv, { lists = [] } = {}) {
 
 // --- pools ----------------------------------------------------------------
 
+/** Why a meter could not be read, in words where its code says little. */
+function meterErrorWords(code) {
+  return code === LAPSED_KEY_ERROR ? 'access key lapsed while unused, renewed on next use' : code;
+}
+
 /** The bracketed meter source shown by `bullswarm pools`. */
 export function meterSourceLabel(pool, nowMs = Date.now()) {
   const source = pool?.meterSource ?? 'none';
@@ -119,7 +124,10 @@ export function meterSourceLabel(pool, nowMs = Date.now()) {
         ? `${Math.ceil(remainingMs / 1000)}s`
         : `${Math.ceil(remainingMs / 60_000)}m`}`
       : '';
-    return `stale · ${pool.meterError}${retry}`;
+    const readMs = nowMs - Date.parse(pool.meterCapturedAt ?? '');
+    const minutes = Number.isFinite(readMs) ? Math.max(0, Math.floor(readMs / 60_000)) : null;
+    const read = minutes == null ? '' : `read ${minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`} ago · `;
+    return `stale · ${read}${meterErrorWords(pool.meterError)}${retry}`;
   }
   const resetTag = pool?.resetSource === 'declared' ? ' declared-reset' : '';
   return `${source}${resetTag}`;
@@ -359,7 +367,7 @@ async function cmdPools(opts, { ensureHome } = {}) {
     // A window whose end the operator declared (the provider reported none)
     // is paced from that date and says so; the used% is still the provider's.
     const meter = src === 'none'
-      ? 'unmetered'
+      ? (p.meterError ? `no reading [${meterErrorWords(p.meterError)}]` : 'unmetered')
       : `${window}used ${p.usedPct ?? '?'}% elapsed ${p.elapsedPct ?? '?'}% [${meterSourceLabel(p, now)}]`;
     // 5h is a gate, never a pace (doctrine M3): show the reading and whether
     // routing now deprioritizes this pool for it. When in-flight work makes

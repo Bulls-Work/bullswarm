@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A Claude login that nobody used for some hours no longer disappears from `bullswarm pools`. Its short-lived access key lapses when no session uses it, and the pool list was built only from logins with a live key. Such a login now stays listed with its last reading, the reading's age and the reason, for example `[stale · read 1h 20m ago · access key lapsed while unused, renewed on next use, retry in 4m]`. It can get work again, and that work renews the key. If the 5-hour reset in the last reading has passed, the 5-hour window counts as open.
+- Routing charges such a login a flat 5 points for its old reading, not its past spending rate times the hours it was idle, and `bullswarm place` offers it on its last reading.
+- A login that is recorded in its home folder but has no readable key is listed as `not ready`, with the reason, instead of being left out.
+
 ## 0.43.13 — Citations in folders with brackets
 
 - The citation check reads folders such as `(main)`, `[id]`, `[id=int]`, `[[...slug]]` and `$org` as part of a path. It used to stop at the bracket, so an answer that correctly cited `src/app/(main)/page.tsx:3` was refused with `bad citation: /page.tsx:3 (no such file)`. A folder that does not exist or a line past the end of the file is still refused, and for such folders the message now names the whole path.
