@@ -186,9 +186,10 @@ export function stepAnswerHooks(action, { attempt = () => null, dirs = [], citat
       const cited = checkCitations({
         value: checked.answer,
         dirs: [...new Set([cwd, ...dirs].filter(Boolean))],
+        calls: where?.streamFile ? toolCalls(where.streamFile) : [],
         // A retry often answers from the first try's reading: the files the
-        // step's earlier attempts opened count for it too.
-        calls: [...(where?.streamFile ? toolCalls(where.streamFile) : []), ...earlierStreams(where?.streamFile).flatMap(toolCalls)],
+        // step's earlier attempts opened can resolve a cite too.
+        earlierCalls: earlierStreams(where?.streamFile).flatMap(toolCalls),
         baseDir: cwd,
       });
       if (target) target.citations = cited;
