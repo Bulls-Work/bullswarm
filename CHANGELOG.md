@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A login whose weekly window has just reset keeps its weekly pace when an external meter sampler blanks the number at the reset. It had no paced window for up to ten minutes, so routing could pick it in the wrong order.
+
 ## 0.43.15 — A 5-hour window counts as open right after its reset
 
 - A Claude login whose 5-hour window has just reset counts as open at once. With an external meter sampler (`BULLSWARM_METER_SNAPSHOT_DIR`), the sampler may blank the number when the window resets. Bullswarm read that as unknown: `bullswarm pools` said `5h=?->100%` for up to ten minutes and routing ranked the login last. It now reads 0% of a new window, as it already did for its own readings.

@@ -303,3 +303,28 @@ test('a 5h window the sampler blanked at its reset is open, not on the old forec
     assert.equal(pool.usedPct, 72, 'the week is as read');
   } finally { h.done(); }
 });
+
+test('a week the sampler blanked at its reset is judged like an own reading of a finished week', async () => {
+  const h = homes();
+  try {
+    const resets = iso(NOW - 60_000);
+    const five = { utilization: 4, resets_at: iso(NOW + 3_600_000) };
+    const blanked = { utilization: null, resets_at: resets, window_reset: true, last_utilization: 72 };
+    const read = async (week) => {
+      writeFileSync(join(h.snaps, 'p.json'), JSON.stringify({ captured_at: iso(NOW - 3 * 60_000), five_hour: five, seven_day: week, monthly: null }));
+      return withSnapshotDir(h.snaps, () => getMeterReading('p', { bullswarmDir: h.home, reader: () => assert.fail('no provider call'), nowMs: NOW }));
+    };
+    const own = await read({ utilization: 72, resets_at: resets });
+    const marked = await read(blanked);
+    assert.equal(marked.pacingWindow, 'weekly');
+    assert.deepEqual(marked.pacing, own.pacing);
+    assert.deepEqual(marked.windows, own.windows);
+    assert.equal(marked.burstGate, own.burstGate);
+    // Without the mark, the saved number or a passed reset, nothing is put back.
+    for (const week of [
+      { ...blanked, window_reset: undefined },
+      { ...blanked, last_utilization: null },
+      { ...blanked, resets_at: iso(NOW + DAY) },
+    ]) assert.equal((await read(week)).pacing, null);
+  } finally { h.done(); }
+});
