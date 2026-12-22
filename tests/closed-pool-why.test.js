@@ -3,6 +3,7 @@
 // pools the step could have used are named first, then the held ones, in a
 // real dispatch, in its candidates list and in `run --dry-run`.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

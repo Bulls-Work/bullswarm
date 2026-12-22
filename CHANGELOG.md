@@ -10,6 +10,7 @@
 - A login whose weekly window has just reset keeps its weekly pace when an external meter sampler blanks the number at the reset. It had no paced window for up to ten minutes, so routing could pick it in the wrong order.
 - `bullswarm strategy refresh` no longer stops with `write EPIPE` when a `claude` command exits before it reads its input. That login is reported as failed, with the exit code and the command's own words, and the refresh goes on. A tier with no model because its logins are signed out now names them instead of saying `no classified model`.
 - `bullswarm place` no longer offers a login that jobs already stay away from: one on hold after provider errors in a row, one whose provider refused it (no seat or plan), or one with any usage window at its limit. It used to check only the 5-hour window and the window it paces by.
+- Only Bullswarm's own commands may use your real logins. A script that imports Bullswarm's source is refused before it reads a login file, asks the macOS keychain or starts a worker CLI with your home folder. For contributors: `npm test` gives the tests an empty home folder, and every test file refuses to run with the real one.
 
 ## 0.43.15 — A 5-hour window counts as open right after its reset
 
