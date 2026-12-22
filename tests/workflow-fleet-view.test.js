@@ -90,3 +90,9 @@ test('Fleet shows no strike, bench or pause for an old record on a pool, in eith
     assert.doesNotMatch(text, /strike|bench|paused|quarantin|probe: 404/i, by);
   }
 });
+
+test('Fleet says "reset since" for a window that is over, never "resets now"', () => {
+  const text = fleetLines(pools, rungs, { width: 120, by: 'provider', ansi: false, nowMs: Date.parse('2026-09-19T12:00:00.000Z') }).lines.join('\n');
+  assert.match(text, /command-code · monthly window · 79% used \(reset since\)$/m);
+  assert.doesNotMatch(text, /resets now/);
+});

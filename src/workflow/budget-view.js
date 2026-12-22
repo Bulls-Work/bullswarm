@@ -1,5 +1,5 @@
 import { cut } from './dash-kit.js';
-import { METER_COLORS } from './usage-view.js';
+import { METER_COLORS, resetPassed } from './usage-view.js';
 import { formatMoney } from '../lib/usage-basis.js';
 import { isStaleSample } from './budget-model.js';
 import { refusalResetKnown } from '../meters/framework.js';
@@ -168,7 +168,9 @@ function refusalStatus(row, nowMs = Date.now()) {
     : `refused ${age} · reset unknown`;
 }
 
-function resetLine(window, ansi) {
+function resetLine(window, ansi, nowMs) {
+  // The number is the last one read, of the window before: no pace to judge.
+  if (resetPassed(window?.resetsAt, nowMs)) return paint('  reset since this reading', METER_COLORS.dim, ansi);
   const reset = resetDuration(window);
   const base = paint(reset ? `  resets ${reset}` : '  reset time unavailable', METER_COLORS.dim, ansi);
   const pace = windowPace(window);
@@ -245,7 +247,7 @@ function windowMetrics(rows, width) {
   return { labelWidth, rightWidth, barWidth: Math.max(1, width - labelWidth - 4 - rightWidth) };
 }
 
-function windowLines(row, metrics, ansi) {
+function windowLines(row, metrics, ansi, nowMs) {
   const windows = windowsOf(row);
   if (!windows.length) return [];
   const { labelWidth, rightWidth, barWidth } = metrics;
@@ -259,9 +261,9 @@ function windowLines(row, metrics, ansi) {
   const lines = [];
   for (const [index, window] of windows.entries()) {
     const right = percentText(window).padStart(rightWidth);
-    lines.push(`${windowLabel(window).padEnd(labelWidth)}  ${windowBar(window, barWidth, ansi)}  ${right}`);
+    lines.push(`${windowLabel(window).padEnd(labelWidth)}  ${windowBar(resetPassed(window?.resetsAt, nowMs) ? { ...window, usedPct: null, elapsedPct: null } : window, barWidth, ansi)}  ${right}`);
     const extra = index === creditIndex ? ` \u00b7 ${credits}` : '';
-    lines.push(`${resetLine(window, ansi)}${extra ? paint(extra, METER_COLORS.dim, ansi) : ''}`);
+    lines.push(`${resetLine(window, ansi, nowMs)}${extra ? paint(extra, METER_COLORS.dim, ansi) : ''}`);
   }
   return lines;
 }
@@ -288,7 +290,7 @@ function poolBlock(row, metrics, ansi, nowMs, width) {
   if (stale && allWindowsLapsed(row, nowMs)) {
     lines.push(cut(paint('  no live meter \u00b7 every window has reset since that reading', METER_COLORS.dim, ansi), width));
   } else {
-    lines.push(...windowLines(row, metrics, ansi).map((line) => cut(line, width)));
+    lines.push(...windowLines(row, metrics, ansi, nowMs).map((line) => cut(line, width)));
   }
   const plan = planLine(row, ansi);
   if (plan) lines.push(cut(plan, width));

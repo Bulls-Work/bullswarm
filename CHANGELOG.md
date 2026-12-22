@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Budget, Fleet and Home pages say `reset since` beside a used percentage whose window is already over, as `bullswarm pools` does. They drew a full bar and a pace for a week that had ended.
 - A login whose weekly window has just reset keeps its weekly pace when an external meter sampler blanks the number at the reset. It had no paced window for up to ten minutes, so routing could pick it in the wrong order.
 - `bullswarm strategy refresh` no longer stops with `write EPIPE` when a `claude` command exits before it reads its input. That login is reported as failed, with the exit code and the command's own words, and the refresh goes on. A tier with no model because its logins are signed out now names them instead of saying `no classified model`.
 - `bullswarm place` no longer offers a login that jobs already stay away from: one on hold after provider errors in a row, one whose provider refused it (no seat or plan), or one with any usage window at its limit. It used to check only the 5-hour window and the window it paces by.
