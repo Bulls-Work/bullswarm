@@ -346,3 +346,20 @@ test('1222: a file of a submodule seen in two work trees of one repository is on
   const fifo = ['p', 'r'].map((name) => ({ tool: 'Read', args: { file_path: join(root, name, 'x') } }));
   assert.equal(checkFrom(notes, 'lib/s.js:1', fifo).bad.length, 1);
 });
+
+test('1222: earlier attempts never make a cite worse: another repository, a shorter file of that name, no reads of its own', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3, 'src/x.js': 10, 'src/lib/y.js': 10 });
+  const other = gitTree({ 'other.md': 1, 'src/x.js': 10, 'pkg/lib/y.js': 10, 'config.yaml': 3 });
+  const earlierCalls = ['other.md', 'config.yaml'].map((name) => ({ tool: 'Read', args: { file_path: join(other, name) } }));
+  const check = (value, calls) => { const base = { value, dirs: [notes], baseDir: notes, calls }; return [checkCitations(base), checkCitations({ ...base, earlierCalls })]; };
+  for (const value of ['src/x.js:5', 'lib/y.js:5', 'config.yaml:40 and README.md:1']) {
+    const [alone, withEarlier] = check(value, someRead(repo));
+    assert.deepEqual(alone.bad, [], value);
+    assert.deepEqual(withEarlier, alone, value);
+  }
+  const [alone, withEarlier] = check('zz/none.js:2', []);
+  assert.equal(alone.checked, false);
+  assert.deepEqual(withEarlier, alone);
+  // It still helps: only the earlier attempt knows the repository.
+  assert.deepEqual(checkCitations({ value: 'pkg/lib/y.js:5', dirs: [notes], baseDir: notes, calls: someRead(repo), earlierCalls }).bad, []);
+});
