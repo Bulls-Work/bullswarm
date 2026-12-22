@@ -54,7 +54,16 @@ test('a rules file that cannot be read is named to the worker and never throws',
   assert.match(machineRulesBlock(home), BUILT_IN);
 });
 
-test('a real run hands both rules to its worker, after the task and before the time box', (t) => {
+test('the first line keeps its indent, and a cut that leaves only blanks is still named', (t) => {
+  const home = tempHome(t);
+  writeFileSync(join(home, WORKER_RULES_FILE), '\uFEFF\n  \n    indented first\nsecond\n\n');
+  assert.ok(machineRulesBlock(home).endsWith('machine:\n    indented first\nsecond'));
+  writeFileSync(join(home, WORKER_RULES_FILE), `${'\n'.repeat(WORKER_RULES_MAX_BYTES + 8)}A rule.\n`);
+  assert.match(machineRulesBlock(home), /\(cut at 8192 bytes; the rest is in /);
+});
+
+// One real `bullswarm run` on the echo worker; returns its task files in order.
+function runEcho(t, args, expectStatus) {
   const root = tempHome(t);
   const home = join(root, 'home');
   const work = join(root, 'work');
@@ -69,11 +78,26 @@ test('a real run hands both rules to its worker, after the task and before the t
   writeFileSync(join(home, WORKER_RULES_FILE), 'Queue every suite through /opt/acme/queue.\n');
   const env = { ...process.env, BULLSWARM_HOME: home, BULLSWARM_NO_PACKAGED_PROVIDERS: '1' };
   delete env.BULLSWARM_DEPTH;
-  const run = spawnSync(process.execPath, [BIN, 'run', '--lane', 'build', '--json', '--add-dir', work, '--prompt', 'Write the notes TOUCH:notes.md'], { cwd: work, env, encoding: 'utf8', timeout: 60_000 });
-  assert.equal(run.status, 0, run.stderr);
+  const run = spawnSync(process.execPath, [BIN, 'run', '--lane', 'build', '--json', '--add-dir', work, ...args], { cwd: work, env, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(run.status, expectStatus, run.stderr);
   const runs = join(home, 'workflows');
-  const text = readFileSync(join(runs, readdirSync(runs).find((name) => name.startsWith('wf-')), 'task-task-attempt-1.md'), 'utf8');
+  const dir = join(runs, readdirSync(runs).find((name) => name.startsWith('wf-')));
+  return readdirSync(dir).filter((name) => /^task-task-attempt-\d+\.md$/.test(name)).sort().map((name) => readFileSync(join(dir, name), 'utf8'));
+}
+
+test('a real run hands both rules to its worker, after the task and before the time box', (t) => {
+  const [text, ...rest] = runEcho(t, ['--prompt', 'Write the notes TOUCH:notes.md'], 0);
+  assert.equal(rest.length, 0);
   const order = ['Write the notes TOUCH:notes.md', 'Machine rules.', 'Run one test command at a time', 'Queue every suite through /opt/acme/queue.', 'Time box:'].map((part) => text.lastIndexOf(part));
   assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), JSON.stringify(order));
   assert.equal(text.split('Machine rules.').length, 2);
+});
+
+test('the automatic retry carries both rules, once each', (t) => {
+  const texts = runEcho(t, ['--check', 'exit 1', '--prompt', 'Write the notes TOUCH:notes.md'], 1);
+  assert.equal(texts.length, 2);
+  for (const text of texts) {
+    assert.equal(text.split('Run one test command at a time').length, 2);
+    assert.equal(text.split('Queue every suite through /opt/acme/queue.').length, 2);
+  }
 });

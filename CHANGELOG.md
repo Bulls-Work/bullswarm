@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Every worker is now told to run one test command at a time. On 22 Dec 2026 a worker hunting a flaky test started 64 test suites 16 at a time plus 4 `yes` loops; the machine ran out of memory and crashed. The rule is added to every attempt's task on every pool: no parallel test runs, a plain loop to repeat a flaky test, and no CPU or memory load on purpose.
-- Your own rules for workers: put them in `worker-rules.md` under `$BULLSWARM_HOME` (default `~/.bullswarm/worker-rules.md`), for example the command that queues test runs on your machine. Bullswarm reads the file at each attempt and adds up to 8 KB of it to the task. No file, no change.
+- Your own rules for workers: put them in `worker-rules.md` under `$BULLSWARM_HOME` (default `~/.bullswarm/worker-rules.md`), for example the command that queues test runs on your machine. Bullswarm reads the file when a step starts and adds up to 8 KB of it to the task; the step's automatic retry gets the same text. No file, no change.
 
 ## 0.43.6 — Shortened citation paths to real files; pinned closed pools say so
 
