@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.9 — A pool that keeps failing, or whose login is refused, is held
+
 - A pool that keeps failing with provider errors is held. On 18 Dec 2026 one pool failed 208 jobs in a row with `provider stream reported error`, and jobs kept going to it. Now 8 provider errors in a row on one pool, across all runs on the machine, keep it out of every pick, pins included, for 15 minutes, then 30, then 60; after that one trial job goes to it. A success, or a failure that shows the provider answered, ends the hold; a pool that only fails now and then is never held. `bullswarm pools` and a step's no-pool reason say `8 provider errors in a row, last 3m ago`; `bullswarm strategy unhold <pool> --yes` ends it by hand.
 - A login Claude Code refuses is now known. Since 20 Dec 2026 Claude Code has answered one login with `oauth_org_not_allowed` ("Claude Code can't use your Claude subscription"), and `bullswarm pools` still said `ready`. Now that attempt ends with `Claude refused this login: no seat or plan for Claude Code (oauth_org_not_allowed)`, goes to another pool when it has a retry left, and holds the pool and every pool on the same login after one job, pins included: `bullswarm pools` says `login refused (no seat or plan), last 3m ago`. A trial job that works ends it; a good meter read does not. Ordinary sign-in failures and usage limits work as before.
 - `provider stream reported error` now names the error when the stream gave one: `provider stream reported error: MODEL_DOWNGRADE_REJECTED (HTTP 502)`, with links, keys and e-mail addresses left out. The provider-error hold shows it too: `8 provider errors in a row (MODEL_DOWNGRADE_REJECTED), last 3m ago`.
