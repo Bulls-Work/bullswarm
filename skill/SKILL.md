@@ -15,7 +15,8 @@ a workflow with one step. A **workflow** composes steps with **phases**,
 Keep the user's scope and working directory. Delegate only authorized work;
 permission to delegate does not authorize external writes (messages, releases).
 If `BULLSWARM_DEPTH` is set you are already a worker: do the assigned
-work directly unless it explicitly requires nested delegation.
+work directly unless it explicitly requires nested delegation. You steer
+only runs you started; any other exits 2.
 
 ## 1. Choose the shape
 
@@ -38,7 +39,8 @@ bullswarm run --lane=build --add-dir=<abs-dir> --check='npm test' --prompt='<tas
 ```
 
 Lanes: `analyze` reads, `build` changes files, `chore` makes mechanical
-changes. Use `--task-file` for long text. Options you will use:
+changes. A lane is only a sentence in the task: workers (but Grok) have the
+user's rights. Use `--task-file` for long text. Options you will use:
 
 - `--answer-schema <file>`: a JSON schema. The worker writes its answer as JSON
   to a file Bullswarm names, and the verdict carries the checked `answer` (a
@@ -47,17 +49,16 @@ changes. Use `--task-file` for long text. Options you will use:
 - `--no-retry`: one attempt, not the default one retry.
 - `--avoid-pool`, `--use-provider`, `--avoid-provider`, `--model`: routing.
   `strategy set-free never --yes` stops free models being picked.
-- `--timeout <seconds>`: kill the worker after that long (`timeout after
-  <N>s`, failure kind `interrupted`; the retry runs).
+- `--timeout <seconds>`: stop the worker after that long (failure kind
+  `interrupted`; the retry runs).
 
 Read the verdict. `ok: true` means read `outFile` (and `answer`) and check the
 content before you use it. `ok: false` means inspect and report it;
 `failureKind` names it and `why` says it in one line. `pool` and `model` name
-who ran it; `shortId` names the run; the last field, `details`, is the command
-for its record and cost. A build or chore run that changes no file (files git
+who ran it, `shortId` the run, and the last field, `details`, the command for
+its record and cost. A build or chore run that changes no file (files git
 ignores count) fails `not-produced`, also outside git; files its worker wrote
-outside the cwd (named in its own tool calls) count, and the result lists them
-as changed outside cwd. Run `doctor` only when dispatch reports a readiness
+outside the cwd (named in its tool calls) count and are listed. Run `doctor` only when dispatch reports a readiness
 problem.
 
 ## 3. A workflow: write, validate, launch, watch
@@ -95,8 +96,7 @@ validate:
   checks   not run · add --try-checks to run each command check once now against the current tree (it may take time and must not change files)
 ```
 
-Keep the goal in a file and pass it as `"$(cat goal.txt)"` to both commands,
-so both get identical text. `bullswarm workflow plan contract`
+Keep the goal in a file and pass `"$(cat goal.txt)"` to both commands. `bullswarm workflow plan contract`
 (no goal needed) prints the format with an example that validates.
 
 ```bash
@@ -112,13 +112,13 @@ shows as `"<goal>"` in that line (`launch   bullswarm workflow goal "<goal>"
 --cwd …`): put `"$(cat goal.txt)"` in its place. The launch detaches and
 returns `shortId`; report it.
 
-Old v2 programs (`bullswarm.workflow.program.v2`) still run? No: since 0.38.0
-new runs refuse them; runs they started are view-only.
+Old v2 programs (`bullswarm.workflow.program.v2`) still run? No: refused,
+and their runs are view-only.
 
-Start one watch right after launch; it prints nothing until a wake (a gate
+Start one watch after launch; it prints nothing until a wake (a gate
 waiting, a loop out of rounds in a wait run, a step that needs you, a pause, a
 stale step, steering, the end). Each exit is one wake: read the output, act,
-and start the printed `next:` line again. If your harness cannot wake you when
+and start the `next:` line again. If your harness cannot wake you when
 a background process ends, run the watch in the foreground: it blocks until
 the wake; give it a `--timeout` under your tool's time limit (`--until trouble
 --timeout 100` for 2 minutes). A restart without `--after` attaches at the
@@ -132,8 +132,7 @@ round still starts); to stop a loop early let it run out of rounds
 condition not met; a wait run needs `workflow continue <shortId> <loop>` for
 the same end.
 `watch --until trouble` also wakes on
-`steering received` (a person left guidance: decide what it means and add
-steps).
+`steering received` (a person left guidance: decide and add steps).
 
 ## 4. Driving it well
 

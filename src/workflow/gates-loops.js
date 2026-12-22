@@ -38,6 +38,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from
 import { join } from 'node:path';
 import { appendEvent } from './events.js';
 import { controlOf, controlRecords } from './control-nodes.js';
+import { WORKER_TEXT_NOTE } from './worker-text.js';
 import { PROGRAM_V3_SCHEMA_VERSION } from './program-v3.js';
 import {
   commitV2Revision, exportV2Plan, planV2Revision, rejectedRevisionRecord, removeStaleReceipts, revisionEventPayload,
@@ -1130,6 +1131,7 @@ export function previousRoundBlock(state, action) {
   const lines = [
     `## Previous round (loop ${loop.id}, now round ${record.round} of ${record.maxRounds})`,
     `The loop runs its steps again because ${untilText(state, loop)} did not hold after round ${record.round - 1}. What its steps produced in round ${record.round - 1}:`,
+    WORKER_TEXT_NOTE,
   ];
   // A step blind to another (blindTo) sees that it ran, its status and its
   // evidence (Bullswarm's own facts), never its answer or output file. A dry

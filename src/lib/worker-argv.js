@@ -45,6 +45,17 @@ export function followUpArgv(connector, { taskFile, cwd, sessionId, prompt }) {
  * the model and the conversation arguments, before the event-stream args —
  * and nothing is appended when the resolver applied no level.
  */
+/**
+ * The connector a step runs on. A step that asks for connected tools
+ * (`action.connectedTools`) runs without the arguments its connector lists in
+ * `connectedTools.offArgs`; any other step runs the connector as it is.
+ */
+export function connectorForStep(connector, action) {
+  const off = connector?.connectedTools?.offArgs;
+  if (action?.connectedTools !== true || !Array.isArray(off) || !Array.isArray(connector.spawn?.cmd)) return connector;
+  return { ...connector, spawn: { ...connector.spawn, cmd: connector.spawn.cmd.filter((arg) => !off.includes(arg)) } };
+}
+
 export function argvWithModel(connector, paths, model = null, conversation = null, reasoning = null) {
   const argv = substituteArgv(connector.spawn.cmd, paths);
   if (model && connector.modelSelection?.flag) {

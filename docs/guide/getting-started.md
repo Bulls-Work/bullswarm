@@ -69,12 +69,12 @@ bullswarm integrate status
 
 ## Your first run
 
-Use `bullswarm run` for one bounded outcome. This read-only example asks for a
+Use `bullswarm run` for one bounded outcome. This `analyze` example asks for a
 machine-checkable answer, routes it to one eligible pool, and prints the full
-verdict.
+verdict. The `analyze` lane asks the worker not to change files; it does not stop it. Every worker runs with your account's rights, see [What a worker can do](https://github.com/Bulls-Work/bullswarm#what-a-worker-can-do).
 
 ```bash
-# one read-only analysis task, routed to the best pool and verified
+# one analysis task, routed to the best pool and verified
 bullswarm run --lane analyze --add-dir . --prompt "Print a JSON array of the file names in src/lib that start with route or verify, and nothing else." --json
 ```
 

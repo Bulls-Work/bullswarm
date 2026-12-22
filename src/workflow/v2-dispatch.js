@@ -17,12 +17,14 @@ import {
 } from '../lib/state.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { watchOnce } from '../lib/watch.js';
+import { connectorForStep } from '../lib/worker-argv.js';
 import { MAX_THROTTLE_RETRIES, throttleBackoffMs } from '../lib/quota.js';
 import {
   expectedMinutesFromSpendModel, registerAssignment, releaseAssignment, updateAssignment,
   withLedger,
 } from '../lib/assignments.js';
 import { readGoalCaller } from './goal.js';
+import { WORKER_ENV, workerId } from '../lib/caller.js';
 import { acquireCallerSlot, DEFAULT_POLL_MS as CAPS_POLL_MS, poolsAtCap, readCaps } from '../lib/caps.js';
 import { attachForecast, forecastRecord, inflightPenaltyFrom, poolMetersDir } from '../lib/forecast.js';
 import { poolsWithSlotFreed } from '../lib/spend.js';
@@ -200,6 +202,18 @@ function writeFileIfChanged(path, body) {
     if (readFileSync(path, 'utf8') === body) return;
   } catch { /* first write */ }
   try { writeFileSync(path, body); } catch { /* best effort */ }
+}
+
+// A worker's environment: one level deeper (BULLSWARM_DEPTH) and naming the
+// run and step it works for (BULLSWARM_WORKER, src/lib/caller.js), which a
+// nested run it starts records so that this worker alone may steer that run.
+// An id inherited from an outer worker never passes through.
+export function workerEnv(parentEnv, runId, stepId) {
+  const env = childDepthEnv(parentEnv);
+  delete env[WORKER_ENV];
+  const id = workerId(`${runId}/${stepId}`);
+  if (id) env[WORKER_ENV] = id;
+  return env;
 }
 
 /**
@@ -1168,7 +1182,9 @@ async function dispatchUncapped({
     const attemptSubscription = pool.pacingWindow === '5h'
       ? { ...(baseSubscription ?? {}), window: '5h', quotaWindow: '5h' }
       : baseSubscription;
-    const runtimeConnector = { ...connector, subscription: attemptSubscription };
+    // A step that asks for its login's connected tools runs without the
+    // arguments that keep them off (worker-argv.js connectorForStep).
+    const runtimeConnector = connectorForStep({ ...connector, subscription: attemptSubscription }, action);
     // In-flight the instant the pool is picked — before the spawn, so four
     // concurrent kernel actions cannot all read this pool as idle.
     const ledgerEntry = withLedger(() => registerAssignment(bullswarmDir, {
@@ -1190,7 +1206,7 @@ async function dispatchUncapped({
     let noFileChanged = false;
     try {
       verdict = await watch(runtimeConnector, attemptTask, targetDir, files, {
-        env: cache5m ? { ...childDepthEnv(parentEnv), [CLAUDE_CACHE_5M_VARIABLE]: '1' } : childDepthEnv(parentEnv),
+        env: cache5m ? { ...workerEnv(parentEnv, runId ?? runIdFromPaths(files), action.id), [CLAUDE_CACHE_5M_VARIABLE]: '1' } : workerEnv(parentEnv, runId ?? runIdFromPaths(files), action.id),
         model,
         reasoning,
         conversation: session?.invocation ?? null,

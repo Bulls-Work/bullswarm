@@ -15,6 +15,7 @@ import { parseFlags, flagErrors, removedFlagExit } from './workflow-flags.js';
 import { drivableRunRefusal } from './cli-run-lookup.js';
 import {
   modelPoolIssues, pinnedPoolIssues, programNamesModel, programRoutes, routePoolIssues, livePoolNames,
+  configuredPools, connectedToolsAdvisories,
 } from './cli-pool-checks.js';
 import { buildNewGoalDocument } from './cli-goal-document.js';
 import {
@@ -185,6 +186,9 @@ async function planValidate(opts, { ensureHome } = {}) {
       ...programAdvisories(accepted.program, { requirements: null })
         .map((item) => ({ ...item, message: v3IssueWording(item.message) })),
       ...checkCannotRunAdvisories(accepted.program.actions, doc.intent.cwd),
+      // The configured pools only (no meter read): who could start them at all.
+      ...(accepted.program.actions.some((action) => action.connectedTools === true)
+        ? connectedToolsAdvisories(accepted.program.actions, configuredPools()) : []),
     ],
     ...(commands ? { checks: tried ? { tried: true, results: tried } : { tried: false, commands } } : {}),
     next: { launch: next.launch },

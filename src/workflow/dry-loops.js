@@ -23,6 +23,7 @@
 
 import { createHash } from 'node:crypto';
 import { deliverableTypeOf } from './step-vocabulary.js';
+import { WORKER_TEXT_NOTE } from './worker-text.js';
 
 // The known list keeps at most this many titles; past it new titles are still
 // counted (knownDropped) and kept only as a short hash of their key
@@ -628,7 +629,7 @@ export function reviewRoundBlock(state, action) {
     }
     // With a fixer, a known finding that is still present is reported
     // again (stillOpen); without one, nothing fixes it between rounds.
-    lines.push(fixers.length ? '### Already known (report one again only if it is still present)' : '### Already known (do not report again)');
+    const knownHeading = fixers.length ? '### Already known (report one again only if it is still present)' : '### Already known (do not report again)';
     // Only earlier rounds: a reviewer rerun in this round is not told this
     // round's own findings went to the fixer (the round merges again from the
     // list as it stood before it, so a finding left out here is reported again).
@@ -642,6 +643,9 @@ export function reviewRoundBlock(state, action) {
       [fixers.length ? 'These were found in earlier rounds and handed to the fixer:' : 'These were found in earlier rounds:', before.known.filter((entry) => entry.inScope).map(row)],
       ['These were found in earlier rounds and recorded out of scope (not fixed):', before.known.filter((entry) => !entry.inScope).map(row)],
     ].filter(([, rows]) => rows.length);
+    // The note stands above the list only when it lists what workers found.
+    if (sections.length || before.knownDropped) lines.push(WORKER_TEXT_NOTE);
+    lines.push(knownHeading);
     if (!sections.length && !before.knownDropped) lines.push('Nothing yet.');
     let used = 0;
     let hidden = before.knownDropped;
@@ -714,6 +718,7 @@ export function findingsToFixBlock(state, action, { readOnly = action?.lane === 
   const lines = [
     heading,
     `The review found these in round ${found} (${fresh} new${open ? `, ${open} still open` : ''}). ${what}${merged.entry.outOfScope ? ` ${merged.entry.outOfScope} out-of-scope finding${merged.entry.outOfScope === 1 ? ' was' : 's were'} recorded and ${merged.entry.outOfScope === 1 ? 'is' : 'are'} not listed.` : ''}`,
+    WORKER_TEXT_NOTE,
   ];
   let used = lines.join('\n').length;
   let listed = 0;

@@ -2,6 +2,8 @@
 // did, how it ended, and (when it ran them) what its evidence checks showed.
 // Facts only, no I/O: dispatch-handoff.js gathers the facts, handoffBlock writes them.
 
+import { WORKER_TEXT_NOTE } from './worker-text.js';
+
 /**
  * Fixed prior-attempt preamble appended to the task attempt N+1 receives after
  * a mechanical retry or cross-pool fallback. Schema correction keeps its own
@@ -39,7 +41,10 @@ export function handoffBlock(facts = {}) {
     `- Stream file: ${streamLine}`,
   ];
   if (events.length) {
-    lines.push('- Last response events:');
+    // What the earlier worker said is worker text: the shared sentence stands
+    // above it. The rest of this block (and the evidence lines below, the
+    // result of checks Bullswarm ran itself) is Bullswarm's own and needs none.
+    lines.push(WORKER_TEXT_NOTE, '- Last response events:');
     for (const event of events) {
       // One line per event. A response carrying its own newlines (or a `##`
       // heading) would otherwise break out of the list and read as part of the

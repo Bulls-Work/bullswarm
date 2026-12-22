@@ -208,6 +208,7 @@ function schemaEnums() {
 // Pool fields contract section 6 names that the example document leaves out.
 const EXTRA_POOL_KEYS = [
   'model', 'env', 'unsetEnv', 'conversation', 'profile', 'upstreamGroup', 'preferredConcurrency', 'displayName',
+  'connectedTools',
 ];
 
 function isStringArray(value) {

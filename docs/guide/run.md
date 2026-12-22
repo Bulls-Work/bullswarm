@@ -12,11 +12,11 @@ After this page you can dispatch one bounded task with `bullswarm run`, pick the
 `bullswarm run` routes the task to one eligible pool, spawns that agent CLI in the working directory, watches it to completion, saves the output, and prints exactly one verdict. Nothing is left in the background.
 
 ```bash
-# one read-only analysis task, routed and verified
+# one analysis task, routed and verified
 bullswarm run --lane analyze --add-dir ~/some-repo --prompt "Explain the parser" --json
 ```
 
-`--lane` is required: `analyze` for read-only exploration, `build` for edits, `chore` for small mechanical work. Omitting it, or passing anything else, exits 2 before anything is routed or spawned.
+`--lane` is required: `analyze` for exploration (the worker is asked not to change files, but it keeps your account's rights; see [What a worker can do](https://github.com/Bulls-Work/bullswarm#what-a-worker-can-do)), `build` for edits, `chore` for small mechanical work. Omitting it, or passing anything else, exits 2 before anything is routed or spawned.
 
 ## Options
 

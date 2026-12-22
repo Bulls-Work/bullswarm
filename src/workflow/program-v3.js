@@ -53,6 +53,9 @@ const STEP_KEYS = new Set([
   'answer', 'evidence', 'deliverable', 'files', 'retry', 'timeBox', 'areas', 'areasPerRound',
   // 0.42: `citations: false` turns off the file:line check of the answer.
   'citations',
+  // `connectedTools: true` lets the worker start its login's MCP servers
+  // (only a pool whose connector declares `connectedTools` can take the step).
+  'connectedTools',
 ]);
 // Present in the stored form; accepted on input only with the derived value.
 const DERIVED_KEYS = new Set(['purpose', 'ownedFiles', 'affects', 'role', 'evidenceFor', 'inputs', 'produces']);
@@ -492,6 +495,7 @@ export function normaliseProgramV3(input, runtime = {}) {
     if (retry !== 0 && retry !== 1) issues.push(`${at}.retry must be 0 or 1`);
     const answer = readAnswer(raw.answer, at, issues);
     if (raw.citations !== undefined && raw.citations !== false) issues.push(`${at}.citations must be false (leave it out to check the answer's file:line citations)`);
+    if (raw.connectedTools !== undefined && raw.connectedTools !== true) issues.push(`${at}.connectedTools must be true (leave it out to start the worker with no connected tools)`);
     const files = raw.files ?? [];
     const writes = lane === 'build' || lane === 'chore';
     let deliverable = raw.deliverable;
@@ -742,6 +746,7 @@ export function normaliseProgramV3(input, runtime = {}) {
     if (action.blindTo !== undefined) out.blindTo = [...action.blindTo];
     if (step.answer !== undefined) out.answer = step.answer;
     if (step.raw.citations === false) out.citations = false;
+    if (step.raw.connectedTools === true) out.connectedTools = true;
     if (step.raw.areaOf !== undefined) out.areaOf = clone(step.raw.areaOf);
     out.evidenceFor = [];
     out.inputs = [];

@@ -8,6 +8,7 @@ import { snapshotPossible } from './v2-dispatch.js';
 import { declaredDeliverable, declaredEvidence, roleOf } from './step-vocabulary.js';
 import { evidenceBriefLines, rewriteEvidenceCwd } from './evidence-runner.js';
 import { dependencyAnswerField } from './answers.js';
+import { WORKER_TEXT_NOTE } from './worker-text.js';
 import { previousRoundBlock } from './gates-loops.js';
 import { findingsToFixBlock, reviewRoundBlock, reviewerBlindTo } from './dry-loops.js';
 import { enforcesOwnership, isProgramWorkflow } from './execution-policy.js';
@@ -90,7 +91,7 @@ export function buildWorkTask(state, action, targetDir = state.intent.cwd, runDi
         'Use the exact qualifiers from this context to test only the clauses explicitly claimed by the action purpose and final instructions. Other clauses remain sibling work. If a clause requires an unowned file or a different purpose, do not implement it. Exact ownedFiles are an absolute mutation boundary and this context never expands them.',
       ].join('\n')
       : '',
-    dependencyArtifacts(state, action).length ? `Dependency artifacts:\n${JSON.stringify(dependencyArtifacts(state, action))}` : '',
+    dependencyArtifacts(state, action).length ? `${WORKER_TEXT_NOTE}\nDependency artifacts:\n${JSON.stringify(dependencyArtifacts(state, action))}` : '',
     mutationProof,
     '', scopedPrompt,
     '',
@@ -175,6 +176,9 @@ export function buildProgramWorkTask(state, action, targetDir, runDir = null, { 
             : 'You are the sole unrestricted integrator. You may edit any file needed for this action; no other action runs alongside you.',
     'Other agents may share this tree. Preserve their changes and all pre-existing user work. Never revert sibling edits, reset the repository, or format unrelated files. Never run `git stash` or `git stash pop`: every worktree and agent on this machine shares one stash stack; to set work aside, copy the files to a temporary directory. Do not commit unless the user explicitly requires it.',
     'Read every dependency output below before starting. Carry forward concrete findings and outstanding shared-file requests. An integration action applies those requests, reconciles the combined work, and runs the repository acceptance gates.',
+    // A task with no dependency keeps its brief byte-identical: the note
+    // stands above worker text only when there is some.
+    ...(dependencyArtifacts(state, action).length ? [WORKER_TEXT_NOTE] : []),
     `Dependency artifacts:\n${JSON.stringify(dependencyArtifacts(state, action))}`,
     ...(blindIds(state, action).length ? [blindLine(blindIds(state, action))] : []),
     ...state.intent.requirements.filter((item) => action.affects.includes(item.id)).map((item) => `Requirement context (${item.id}): ${item.text}`),

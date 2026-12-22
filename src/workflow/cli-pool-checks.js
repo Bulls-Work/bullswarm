@@ -5,7 +5,7 @@
 import { buildPools, buildPoolsLive } from '../lib/config.js';
 import { getAllMeterReadings } from '../meters/registry.js';
 import { prepareV2DispatchPools } from './v2-dispatch.js';
-import { buildCheckRefusal } from './dispatch-pools.js';
+import { buildCheckRefusal, connectedToolsRefusal } from './dispatch-pools.js';
 import { resolveRouteFilter, routeIssuesForPools } from './step-route.js';
 import { maybeRefreshStrategy } from '../strategy-cli.js';
 import { loadPoolLabels } from '../lib/pool-labels.js';
@@ -137,6 +137,21 @@ export function routePoolIssues(actions, pools, doc, labels = loadPoolLabels(BUL
     recordedWork,
   });
   return issues.length ? issues : heldRouteIssues(actions, pools, preparePools, now);
+}
+
+// A step that asks for connected tools (`connectedTools: true`) when no
+// enabled pool can start them: one advisory per step. Advice only, never a
+// refusal: a named Claude login added before launch can still take it.
+export function connectedToolsAdvisories(actions, pools) {
+  const asking = (actions ?? []).filter((action) => action?.connectedTools === true);
+  if (!asking.length || !Array.isArray(pools)) return [];
+  const able = pools.filter((pool) => pool.enabled !== false && !connectedToolsRefusal(pool, { connectedTools: true }));
+  if (able.length) return [];
+  return asking.map((action) => ({
+    code: 'connected-tools-no-pool',
+    actionId: action.id,
+    message: `step ${action.id} asks for connected tools (connectedTools: true), and no enabled pool can start them: only a named Claude login (claude-code:<name>) can; as it stands the step comes back to you`,
+  }));
 }
 
 // The configured pools without a live meter refresh: enough for the route

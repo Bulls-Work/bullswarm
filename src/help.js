@@ -351,7 +351,7 @@ const runText = rich({
     { name: '<task text...>', desc: 'the task prompt, as trailing words; mutually exclusive with --prompt and --task-file' },
   ],
   options: [
-    { flag: '--lane <analyze|build|chore>', desc: 'which routing lane to use: analyze (exploratory/large), build (implementation), chore (small/cheap)', default: 'required — omitting it, or passing anything else, exits 2' },
+    { flag: '--lane <analyze|build|chore>', desc: 'which routing lane to use: analyze (exploratory/large; asks the worker not to change files, it keeps your account\'s rights), build (implementation), chore (small/cheap)', default: 'required — omitting it, or passing anything else, exits 2' },
     { flag: '--add-dir <dir>', desc: 'working directory the delegate operates in', default: 'current directory' },
     { flag: '--task-file <file>', desc: 'read the task text from a file instead of trailing words' },
     { flag: '--prompt <text>', desc: 'pass the task text inline as one flag value' },
@@ -360,6 +360,7 @@ const runText = rich({
     { flag: '--model <model>', desc: "run on exactly this model: only pools whose last model discovery (strategy refresh) lists it stay eligible, spare quota picks among them, and nothing substitutes another model; with none able to run it the run comes back to you with each pool's reason. Prefer --effort, which lets routing choose the model", default: "the effort tier's model on the picked pool" },
     { flag: '--answer-schema <file>', desc: 'a JSON schema for a typed answer: the worker writes its answer as JSON to a file Bullswarm names, and the verdict carries `answer` and `answerCheck`; a mismatch is failure kind schema. A valid answer\'s file:line citations are checked against the cwd, --add-dir and the files the worker read: one that is not there fails as bad-citation, and the verdict carries `citations`', default: 'none — no typed answer' },
     { flag: '--no-citation-check', desc: 'with --answer-schema: do not check the answer\'s file:line citations (for an answer that quotes other people\'s references on purpose)', default: 'off — citations are checked' },
+    { flag: '--connected-tools', desc: 'let the worker start its login\'s connected tools (MCP servers); only a named Claude login (claude-code:<name>) can, so the run goes to no other pool and, with none free, comes back to you', default: 'off — the worker starts none' },
     { flag: '--check <cmd>', desc: 'a command Bullswarm runs in --add-dir after the worker finishes, read-only; exit 0 proves the step (the verdict reads `proof: proven by command`), a non-zero exit fails it as failure kind failed-evidence with the command\'s tail and gets the one same-pool retry; repeat it for up to 5 checks, run in the order given; a check that can never run (its program is not on the PATH) fails the step before the worker starts, and --dry-run shows it as an advisory; a command that starts with -- is given as --check=--x', default: 'none — the step passes by its facts alone, and a build run says so first with one hint line on stderr: it can only finish unproven' },
     { flag: '--check-timeout <seconds>', desc: 'the time limit for each --check command, a whole number of seconds from 1 to 600 (needs --check)', default: '120 s (the evidence default)' },
     { flag: '--no-retry', desc: 'one attempt only; without it the step gets its one automatic retry (a usage limit is never retried)', default: 'off — one retry' },
@@ -370,12 +371,13 @@ const runText = rich({
     { flag: '--avoid-provider <provider,...>', desc: 'never route to pools of these providers; a name that matches no provider prints a warning on stderr and the run goes on' },
     { flag: '--timeout <seconds>', desc: 'hard wall-clock limit per attempt, a plain number of seconds from 1 to 604800 (7 days; anything else exits 2): the worker is killed after that many seconds, the verdict reads `timeout after <N>s` with failure kind interrupted (a process failure, so the one retry runs unless --no-retry)', default: 'none — the delegate is allowed to run to completion' },
     { flag: '--heartbeat <seconds>', desc: 'print one compact progress heartbeat to stderr per interval without streaming delegate output; a plain number of seconds from 1 to 604800 (anything else exits 2)', default: 'off' },
-    { flag: '--dry-run', desc: 'print the kernel\'s routing pick, the forecast it was made on, and the exact command that would be spawned (including the resolved reasoning flag) without spawning it, recording a run, registering an in-flight assignment, or writing the decision log', default: 'off (dispatches for real)' },
+    { flag: '--dry-run', desc: 'print the kernel\'s routing pick, the forecast it was made on, and the exact command that would be spawned (including the resolved reasoning flag, and with --connected-tools without the argument that keeps them off) without spawning it, recording a run, registering an in-flight assignment, or writing the decision log', default: 'off (dispatches for real)' },
     { flag: '--no-caller', desc: 'accepted and ignored for one release: the calling agent is never a pool of its own run', default: 'removed in 0.37.0; a notice is printed' },
     { flag: '--json', desc: 'print the compact machine-readable verdict; top-level `pool` and `model` name the last attempt\'s pool and model (null when nothing was dispatched; `pick` carries them too); its last field, details, is the command for the full record and per-attempt cost (bullswarm workflow runs result <shortId> --json)', default: 'human-readable summary ending with the run id and that command' },
   ],
   safety: [
     'spawns a real external coding-agent CLI process rooted at --add-dir (never with --dry-run)',
+    'the worker runs with the rights of your own account in every lane (Grok follows its own settings): it can read, change and send what your account can and use the internet; --lane analyze only asks it not to change files',
     'records the run under ~/.bullswarm/workflows/<id>/ (see bullswarm workflow runs --all) and each attempt in the decision log; --dry-run writes neither',
     'registers the picked pool in the shared in-flight ledger (~/.bullswarm/assignments/) for the life of each attempt and releases it when the attempt ends; --dry-run registers nothing',
     'a build or chore run must change a file (else failure kind not-produced), as every workflow step must; files its worker wrote outside the cwd, named in its own tool calls, count and are listed as changed outside cwd; files git ignores count too, except caches and build output (dist, build, coverage, target, *.log); outside a git repository Bullswarm lists the folder (up to 5,000 files and 64 MiB, .git and node_modules skipped) to see it',
@@ -1242,6 +1244,7 @@ const workflowText = rich({
     'legacy authored-graph runs are read-only; driving commands fail closed before dispatch',
     'plan contract and plan validate are read-only; a run an earlier Bullswarm started is view-only, and every driving command refuses it with exit 2',
     'pause writes a pause request the kernel honors within about a second; resume lifts it',
+    'inside a worker (BULLSWARM_DEPTH set), continue, add, steer, pause, resume, goal --resume and every step command act only on a run that worker started itself; any other run exits 2 with one line before anything is written (--json: {"refused":"inside-worker",…}); reading commands and cancel are unchanged',
   ],
   examples: [
     { cmd: 'bullswarm workflow', note: 'open the human workflow home: runs, live preview, timeline, agents, and activity' },
@@ -1361,7 +1364,7 @@ const workflowPlanValidateText = rich({
     + 'creating a run: the same validator and the same preview state as '
     + 'workflow goal --program. Exit 0 prints the accepted actions and the launch line; exit 2 prints '
     + 'every validator issue so you can fix the file and re-run. A bullswarm.workflow.program.v2 is refused '
-    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks, but a check whose program is missing now is named as an advisory.',
+    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks, but a check whose program is missing now is named as an advisory, and so is a step with connectedTools: true that no enabled pool can start them for (connected-tools-no-pool).',
   args: [{ name: '"<goal>"', desc: 'the goal text exactly as it will be passed to workflow goal' }],
   options: [
     { flag: '--program <file.json>', desc: 'a bare bullswarm.workflow.program.v3 document, or one inside a planner response envelope', default: 'required' },

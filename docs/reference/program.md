@@ -40,13 +40,14 @@ Steps, gates and loops share one id space: an id is kebab-case and used once.
 | `dependsOn` | no | step, gate or loop ids that must finish first (default `[]`); depend on a loop by its id, never on a step inside it |
 | `phase` | no | one-line label that groups steps on the dashboard; it changes nothing else |
 | `label` | no | one-line display name (default: the id) |
-| `lane` | no | `analyze` (reads; the default), `build` (changes files), `chore` (mechanical changes) |
+| `lane` | no | `analyze` (asked to read only; the default), `build` (changes files), `chore` (mechanical changes) |
 | `effort` | no | `high`, `medium`, `low`; default by lane: analyze medium, build medium, chore low; a chore step must be low |
 | `reasoning` | no | `low`, `medium`, `high`, `xhigh`, `max`, or `default` (pass nothing): how hard the picked model thinks |
 | `route` | no | `{pools: {use, avoid}, providers: {use, avoid}, independentOf: [step ids]}`: a hard filter applied before quota pacing; `independentOf` names steps this step depends on (directly or through others) whose providers it must not use |
 | `blindTo` | no | step ids this step depends on (directly or through others) whose output file and checked answer it is not handed, in its task or a loop's `Previous round` block; the dependency still orders it. Use it on a review of a build step; leave it off a check that must read the list it checks |
 | `answer` | no | a JSON schema: the worker writes its final answer as JSON to a file Bullswarm names (at most 256 KiB), and that file is checked; a mismatch is failure kind `schema`; the checked answer goes to dependent steps, conditions, `workflow wait`, `watch` and `runs result`. Its `path:LINE` citations are checked too (below) |
 | `citations` | no | `false` turns off the check of the answer's `path:LINE` citations, for an answer that quotes other people's references on purpose |
+| `connectedTools` | no | `true` lets the worker start its login's connected tools (MCP servers). Workers start none by default. Only a named Claude login (`claude-code:<name>`) can turn them on, so the step goes to no other pool (the automatic retry too); with none free it comes back to you. The default login cannot: its config file `~/.claude.json` is your own. `workflow plan validate` gives the advisory `connected-tools-no-pool` when no enabled pool can |
 | `evidence` | no | up to 5 checks Bullswarm runs after the worker, as in [Evidence](#evidence-command-and-schema) |
 | `deliverable` | no | `files`, `report`, `data`, `media`, `outward`, or `{type, paths}` (default `files` for build and chore, `report` for analyze without an answer, none for analyze with an answer); not produced is failure kind `not-produced` |
 | `files` | no | exact relative paths the step may change (no directory, no glob); steps whose files overlap run one after the other |
@@ -187,7 +188,7 @@ Any other field is rejected. Resolution per field: the action's own `lane` or `e
 | `evidenceFor` | yes | requirement IDs this action judges; `[]` unless it is a review step |
 | `role` | role, kind or lane | one of the roles below; program-mode runs only |
 | `kind` | role, kind or lane | one of the kinds below; each belongs to one role and keeps its own routing and gate (table below) |
-| `lane` | role, kind or lane | `analyze` (read-only), `build` (edits), `chore` (mechanical edits); only when there is no role or kind |
+| `lane` | role, kind or lane | `analyze` (asked to read only), `build` (edits), `chore` (mechanical edits); only when there is no role or kind |
 | `deliverable` | no | `files`, `report`, `data`, `media`, `outward`, or `{type, paths}`; data and media need `paths`; every path must be an exact file, not a directory, and be listed in `ownedFiles` when it is not empty (`files` paths too); an isolated run refuses a git-ignored path |
 | `route` | no | `{pools:{use,avoid}, providers:{use,avoid}, independentOf}` — where the step may run; a hard filter before pacing; program-mode runs only; lane stays its own field |
 | `evidence` | no | up to 5 checks Bullswarm runs after the worker: `{type: "command", cmd, timeoutSec?}` or `{type: "schema", file, schema, format?, timeoutSec?}`; `$output` checks the step's final response; `format` is `json` or `jsonl`; refused on review and digest steps |
@@ -360,10 +361,10 @@ Each kind belongs to one role and keeps its own lane, effort and gate:
 | `mechanical` | `transform` | chore | low | renames, formatting, generated edits, commit and PR steps |
 | `io-read` | `investigate` | analyze | low | fetch or read something and report it |
 | `digest` | `combine` | analyze | low | condense dependency outputs verbatim; the kernel writes its task |
-| `check` | `check` | analyze | medium | a read-only inspection with a report |
+| `check` | `check` | analyze | medium | an inspection with a report |
 | `implement` | `produce` | build | medium | ordinary edits and writing, including docs written from code study |
 | `integration` | `combine` | build | high | the sole writer after parallel writers; `ownedFiles: []` |
-| `architecture` | `investigate` | analyze | high | a read-only cross-cutting judgment; its report feeds a later action |
+| `architecture` | `investigate` | analyze | high | a cross-cutting judgment; its report feeds a later action |
 | `adversarial-acceptance` | `check` | analyze | high | independent evidence; empty `affects` and `ownedFiles`, `evidenceFor` set |
 
 So a kind and its role alone do not always route or gate the same way:
