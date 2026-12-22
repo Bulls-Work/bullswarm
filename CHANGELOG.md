@@ -5,6 +5,23 @@
 - Citation check: a step that ran in a notes folder and read code in a repository elsewhere failed `bad citation` for real files there, because only the step's own folders were searched. When the step's own folders have no such file, the cite is now tried in the git repositories the worker named a path in (at most 20): from the top folder, then as a shortened path. It must fit exactly one file. The same file in two work trees of one repository counts once. A path that fits no file, or several, is still refused.
 - Citation check: a step's automatic retry often answers from what the first try read, so its cites failed `no such file`. The files the step's earlier attempts (at most 5) opened now count too.
 - A worker whose answer's citations will be checked is told so up front, and to write whole paths.
+- A run whose goal cwd was removed is no longer stranded. `workflow
+  continue`, `step rerun` and `step accept` refuse before they write anything
+  (`goal cwd is not an existing directory: …; nothing was continued`), as
+  `workflow add` does. Before, they applied the change, set the run running
+  and could not relaunch its kernel, so the run was left interrupted.
+  `workflow cancel` finalizes any run whose kernel stopped, a v3 run
+  included, as its help says: before, it pointed an interrupted v3 run at
+  `resume`, which refuses a run whose goal cwd is gone, so nothing could
+  finish it. A kernel that is alive but silent still holds its lease and is
+  left to stop itself.
+- A relaunched kernel that fails is reported. A spawn failure (`spawn …
+  ENOENT`) was read before Node delivered it, so `continue`, `add`, `step
+  rerun`, `step accept` and `resume` printed `kernel relaunched` and exited
+  0; a child that exits before it takes over the run (another kernel holds
+  the lease) is now an error with its own stderr line, not `resumed
+  independently`. A continue whose kernel does not relaunch exits 1 (it
+  exited 0).
 
 ## 0.43.7 — Workers run one test command at a time; your own worker rules
 
