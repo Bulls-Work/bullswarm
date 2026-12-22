@@ -23,6 +23,10 @@ test('a 5h-only seat is paced on its 5h window: elapsed minus used', () => {
 test('a window not yet opened, or already reset, is wholly unspent', () => {
   assert.equal(fiveHourOnlyPace(reading({ utilization: 0, resets_at: null }), NOW).surplus, 100);
   assert.equal(fiveHourOnlyPace(reading({ utilization: 70, resets_at: '2026-10-09T09:00:00Z' }), NOW).surplus, 100);
+  // The sampler blanked the number when the window reset.
+  assert.equal(fiveHourOnlyPace(reading({ utilization: null, resets_at: '2026-10-09T09:00:00Z', window_reset: true }), NOW).surplus, 100);
+  // No number for a window still running stays unknown.
+  assert.equal(fiveHourOnlyPace(reading({ utilization: null, resets_at: '2026-10-09T12:30:00Z' }), NOW), null);
 });
 
 test('a seat with a weekly or monthly window keeps the 5h window as a gate only', () => {

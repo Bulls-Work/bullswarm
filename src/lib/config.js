@@ -379,8 +379,9 @@ export function fiveHourOnlyPace(reading, nowMs = Date.now()) {
   if (reported(snapshot.seven_day) || reported(snapshot.monthly)) return null;
   const raw = guessedRefusalWindow(snapshot.five_hour) ? null : snapshot.five_hour;
   const usedPct = usedPctOf(raw?.utilization);
-  if (usedPct == null) return null;
   const resetsAtMs = Date.parse(raw?.resets_at ?? '');
+  // No number, unless the sampler blanked it because the window has reset.
+  if (usedPct == null && !(resetsAtMs <= nowMs)) return null;
   if (!Number.isFinite(resetsAtMs) || resetsAtMs <= nowMs) {
     return { usedPct: 0, elapsedPct: null, surplus: 100, resetsAt: null };
   }
@@ -403,8 +404,11 @@ export function fiveHourFromReading(reading, nowMs = Date.now()) {
   // The reading's window has reset since it was taken (seen 2026-10-14
   // 23:00:41Z: a 22:58 reading of kipwise at 76% with resets_at 23:00 kept it
   // NEAR-5H-LIMIT): until a new reading lands it is 0% of a fresh window,
-  // whose reset nobody has reported yet.
-  if (usedPct != null && Number.isFinite(resetsMs) && resetsMs <= nowMs) {
+  // whose reset nobody has reported yet. A sampler may blank the number at that
+  // moment and keep the past reset (`window_reset`, seen 2026-12-22
+  // 21:21Z): the same window, so the same answer. Read as unknown, it left the
+  // login on the old window's forecast (100%), ranked last just when it opened.
+  if (Number.isFinite(resetsMs) && resetsMs <= nowMs) {
     return { usedPct: 0, resetsAt: null, nearLimit: false, resetPassed: true };
   }
   return {

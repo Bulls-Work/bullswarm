@@ -13,6 +13,7 @@ import {
   getMeterReading, refreshMeterAfterQuota, SNAPSHOT_FRESH_MS,
 } from '../src/meters/registry.js';
 import { buildPoolsLive } from '../src/lib/config.js';
+import { attachSpend } from '../src/lib/spend.js';
 
 const NOW = Date.parse('2026-10-14T19:00:00.000Z');
 const iso = (ms) => new Date(ms).toISOString();
@@ -267,5 +268,38 @@ test('a forced read waits out a 429 hold but goes through a sign-in hold', async
     const signIn = await getMeterReading('p', { bullswarmDir: h.home, reader, force: true });
     assert.equal(reader.calls, 1);
     assert.equal(signIn.source, 'live');
+  } finally { h.done(); }
+});
+
+// Seen 2026-12-22 21:21Z on a Claude login: its window reset at 21:20, the sampler
+// blanked the 100% and marked the file, and `pools` said `5h=?->100%` and
+// ranked the login last, minutes after it had opened again.
+test('a 5h window the sampler blanked at its reset is open, not on the old forecast', async () => {
+  const h = homes();
+  try {
+    const at = (minutes) => iso(NOW + minutes * 60_000);
+    const week = { utilization: 72, resets_at: iso(NOW + 2 * DAY) };
+    writeFileSync(join(h.snaps, 'grok.json'), JSON.stringify({
+      pool: 'grok', captured_at: at(-3), state: 'ok', error: null, monthly: null, seven_day: week,
+      five_hour: { utilization: null, resets_at: at(-1), window_reset: true, last_utilization: 100, note: 'window reset' },
+    }));
+    mkdirSync(join(h.home, 'meters', 'history'), { recursive: true });
+    writeFileSync(join(h.home, 'meters', 'history', 'grok.jsonl'), [-60, -30, -3].map((m, i) => JSON.stringify({
+      captured_at: at(m), five_hour: { utilization: 40 + i * 30, resets_at: at(-1) }, weekly: week, monthly: null,
+    })).join('\n') + '\n');
+    const reader = countingReader(null);
+    const { pools: [pool] } = await withSnapshotDir(h.snaps, () => buildPoolsLive(h.home, NOW, {
+      packaged: true,
+      only: ['grok'],
+      getReadings: async () => ({ grok: await getMeterReading('grok', { bullswarmDir: h.home, reader, nowMs: NOW }) }),
+    }));
+    attachSpend([pool], { historyDir: join(h.home, 'meters', 'history'), nowMs: NOW });
+    assert.equal(reader.calls, 0);
+    assert.equal(pool.meterSource, 'snapshot');
+    assert.equal(pool.projectedPacingPct, 72, 'the history was read');
+    assert.equal(pool.fiveHourUsedPct, 0);
+    assert.equal(pool.projectedFiveHourPct, 0);
+    assert.equal(pool.fiveHourResetsAt, null);
+    assert.equal(pool.usedPct, 72, 'the week is as read');
   } finally { h.done(); }
 });
