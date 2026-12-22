@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.11 — Follow-up to 0.43.10: checks, worker commands, connected tools
+
 - A check whose program is not on the PATH is now only an advisory, not a refusal, when the step's task says to install something (`install`, `set up`, `npm link`, `brew`, `/usr/local/bin` and the like). 0.43.10 refused such a step before its worker could install the program. The refusal line now says how to get past it.
 - The look for a Python tool (`python -m pytest`) no longer starts Python in the project's folder.
 - Inside a worker, `workflow cancel`, `workflow tui --cancel` and `workflow runs delete` now act only on a run that worker started itself, like the other commands that drive a run. Outside a worker nothing changes.
