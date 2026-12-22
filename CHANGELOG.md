@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.10 — Clearer worker rights, connected tools on request, and checks that cannot run are refused
+
 - A command check whose program is not on the PATH (`pnpm: command not found`) now fails its step before the worker starts, instead of after the work is done. Bullswarm only looks and never runs the check, and it refuses only what is certain. A `python -m` tool that python does not find (`No module named pytest`) is only an advisory, because the worker may install it. `run --dry-run` and `workflow plan validate` show both as advisories.
 - The README has a new section, "What a worker can do", and the guide and help no longer call the `analyze` lane read-only. In every lane a worker runs with the rights of your own account; the lane only changes a sentence in its task. Grok follows its own settings.
 - A worker on a named Claude login (`claude-code:<name>`) now starts no connected tool (MCP server), like the default login. A step that needs them sets `connectedTools: true` (`run --connected-tools`); only a named Claude login can take such a step.
