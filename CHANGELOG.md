@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.16 — Name a pool with --use-pool; tests stay away from real logins
+
 - `bullswarm run --use-pool <pool or label>` runs a task on the pool you name. Until now you had to avoid every other pool. An unknown name exits 2 before anything starts and lists the pools.
 - `bullswarm run --use-provider` refuses a name no pool uses (exit 2) instead of failing later with `no model on the … tier`. For a pool id or label it points to `--use-pool`.
 - When no pool can take a step, the message names a pool you closed (`caps set-pool <pool> 0`) first. It named only the other held pools, and called the closed one `capable, but no pick was made`.
