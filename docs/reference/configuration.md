@@ -22,6 +22,7 @@ The home is `$BULLSWARM_HOME` when that variable is a non-empty string, otherwis
 | `routing.json` | a suggested per-lane order written by `setup`; dispatch does not read it |
 | `providers.json` | `{ "enabled": ["command-code"] }` — which contrib providers to load |
 | `providers/<name>/` | local providers (always loaded) |
+| `worker-rules.md` | optional, written by you: rules for every worker on this machine, such as the command that queues test runs. Read when a step starts (its automatic retry gets the same text) and added to the task after Bullswarm's own rule (one test command at a time, no CPU or memory load on purpose), up to 8 KB. The text goes to whichever provider runs the step, so keep secrets out of it |
 | `connectors/*.json` | JSON-only local providers, and the copies of packaged connectors that `setup` made before 0.29.0. An unmodified copy moves to `connectors/retired/` so the packaged connector loads. An edited copy is kept, and `doctor` names its stale fields ([Providers](/reference/providers#copies-in-home-connectors)) |
 | `assignments/` | in-flight ledger that `pools` counts as `inflight` |
 | `meters/` | cached usage readings |

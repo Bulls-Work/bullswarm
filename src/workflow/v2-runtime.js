@@ -58,6 +58,7 @@ import {
 } from './attempt-record.js';
 import { handoffBlock } from './retry-handoff.js';
 import { buildWorkTask } from './step-prompts.js';
+import { machineRulesBlock } from './machine-rules.js';
 import { embeddedRequirementBytes, attemptBytes, observeAttemptBytes } from './attempt-bytes.js';
 import { actStoppedDuringChecksWhy, clearEvidenceRunning, reconcileResume } from './kernel-resume.js';
 import { acceptCallerPlannerResponse } from './caller-planner.js';
@@ -537,7 +538,7 @@ async function runV2Kernel({
     if (!receipt) await syncPools();
     // Composed once, so the byte ledger below measures exactly the text this
     // attempt was handed rather than a second rendering of it.
-    const taskText = buildWorkTask(state, action, targetDir, runDir);
+    const taskText = `${buildWorkTask(state, action, targetDir, runDir)}\n\n${machineRulesBlock(bullswarmDir)}`;
     const observedRequirementBytes = embeddedRequirementBytes(state, action);
     const durablePriorAttempt = resuming
       ? state.attempts.findLast((attempt) => attempt.actionId === action.id
