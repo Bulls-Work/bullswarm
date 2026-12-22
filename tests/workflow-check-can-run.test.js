@@ -107,11 +107,16 @@ test('a missing program that does not decide the check is let through', (t) => {
 test('a check the shell passes is never refused', (t) => {
   const cwd = tempDir(t);
   mkdirSync(join(cwd, 'sub'));
+  const passes = (cmd) => { try { execFileSync('/bin/sh', ['-c', cmd], { cwd, env, stdio: 'ignore' }); return true; } catch { return false; } };
+  // bash's own words: /bin/sh is bash on a Mac and dash on Linux, which has none of them.
+  for (const cmd of ['pushd sub >/dev/null && pwd', 'typeset X=1 && echo ok', 'hash -p /usr/bin/true acmetool\nacmetool']) {
+    if (passes(cmd)) assert.equal(refused(cmd, cwd), null, cmd);
+  }
   for (const cmd of [
-    "sh <<'EOF'\nset -e\ntrue\nEOF", 'cat > out.txt <<EOF\nEOF', 'pushd sub >/dev/null && pwd', 'typeset X=1 && echo ok', 'alias acmetool=true\ntrue',
-    'hash -p /usr/bin/true acmetool\nacmetool', 'exit 0\nacme-no-such-tool', 'true # acme-no-such-tool', "echo 'acme-no-such-tool' && true", 'X=1 true', '! false', '{ true; }',
+    "sh <<'EOF'\nset -e\ntrue\nEOF", 'cat > out.txt <<EOF\nEOF', 'alias acmetool=true\ntrue',
+    'exit 0\nacme-no-such-tool', 'true # acme-no-such-tool', "echo 'acme-no-such-tool' && true", 'X=1 true', '! false', '{ true; }',
   ]) {
-    execFileSync('/bin/sh', ['-c', cmd], { cwd, env, stdio: 'ignore' });
+    assert.ok(passes(cmd), cmd);
     assert.equal(refused(cmd, cwd), null, cmd);
   }
   assert.equal(refused('acme-no-such-tool &>/dev/null', cwd), null, 'a background job in dash');
