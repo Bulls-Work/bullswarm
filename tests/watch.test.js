@@ -1112,7 +1112,7 @@ test('a provider error event with unrelated wording stays a provider failure, no
     const verdict = await watchOnce(streamingEvent(event), 'Do the thing.', ctx.dir, ctx.paths, {});
     assert.equal(verdict.ok, false);
     assert.equal(verdict.failureKind, 'provider');
-    assert.equal(verdict.why, 'provider stream reported error');
+    assert.equal(verdict.why, 'provider stream reported error: stream disconnected before completion (HTTP 502)');
   } finally {
     ctx.cleanup();
   }

@@ -25,6 +25,7 @@
 
 import { activeAuthHolds } from './auth-hold.js';
 import { activeCools } from './throttle-cool.js';
+import { activeErrorHolds } from './error-hold.js';
 import { loadState } from './state.js';
 import { latestPoolToggle } from './pool-toggle.js';
 import {
@@ -222,6 +223,11 @@ export function buildPools(bullswarmDir, now = Date.now(), readings = {}, opts =
   const cools = activeCools(state.pools, connectors, now);
   for (const p of pools) {
     if (cools[p.name]) p.throttleCool = cools[p.name];
+  }
+  // Provider errors in a row hold the pool itself (error-hold.js).
+  const errorHolds = activeErrorHolds(state.pools, connectors, now);
+  for (const p of pools) {
+    if (errorHolds[p.name]) p.errorHold = errorHolds[p.name];
   }
 
   for (const p of pools) {

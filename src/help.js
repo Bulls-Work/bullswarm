@@ -472,9 +472,11 @@ const poolsText = rich({
     + 'weekly window) is shown after `ready` from 90%: `weekly=98.4%`. After a usage limit whose '
     + 'forced meter read failed, the meter source reads `[blocked · refused <age>]` when the '
     + 'provider or an earlier reading gave the reset (the pool counts as full until then), and '
-    + '`[refused <age> · reset unknown]` when nobody did (the pool is not kept out). Nothing '
-    + 'pauses or benches a pool, so there is nothing to lift: a spent window comes back by itself '
-    + 'when it resets. The 5-hour column reads `5h=<reading>%` alone when '
+    + '`[refused <age> · reset unknown]` when nobody did (the pool is not kept out). A spent '
+    + 'window comes back by itself when it resets. A pool whose last 8 attempts all ended in a provider '
+    + 'error, or whose login the provider refused, reads `held · <reason>, trial job after <time>`: no job, '
+    + 'a pinned one included, goes to it until then, one trial job goes next, and '
+    + '`strategy unhold <pool>` ends it at once. The 5-hour column reads `5h=<reading>%` alone when '
     + 'nothing is in flight and `5h=<reading>%-><projected>%` when in-flight work is '
     + 'expected to push the window further; routing decides on the right-hand number. '
     + 'A trailing `(<n>% elapsed)` is how much of that 5-hour window has already run: '
@@ -821,7 +823,7 @@ const strategyHoldText = rich({
   next: 'bullswarm pools to see the hold; strategy unhold <pool> --yes ends it early.',
 });
 const strategyUnholdText = rich({
-  usage: 'bullswarm strategy unhold <pool> --yes', purpose: 'End a pool\'s hold now.',
+  usage: 'bullswarm strategy unhold <pool> --yes', purpose: 'End a pool\'s hold now, a hold after provider errors in a row or a refused login included.',
   args: [{ name: '<pool>', desc: 'pool id or label' }], options: [{ flag: '--yes', desc: 'required approval' }],
   safety: ['changes routing immediately for new dispatches'], examples: [{ cmd: 'bullswarm strategy unhold command-code --yes' }],
   next: 'bullswarm pools to confirm.',
@@ -1359,7 +1361,7 @@ const workflowPlanValidateText = rich({
     + 'creating a run: the same validator and the same preview state as '
     + 'workflow goal --program. Exit 0 prints the accepted actions and the launch line; exit 2 prints '
     + 'every validator issue so you can fix the file and re-run. A bullswarm.workflow.program.v2 is refused '
-    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks.',
+    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks, but a check whose program is missing now is named as an advisory.',
   args: [{ name: '"<goal>"', desc: 'the goal text exactly as it will be passed to workflow goal' }],
   options: [
     { flag: '--program <file.json>', desc: 'a bare bullswarm.workflow.program.v3 document, or one inside a planner response envelope', default: 'required' },

@@ -263,9 +263,14 @@ function checkPool(pool, providerName, { enums, hasReadUsage }) {
     }
   }
 
-  if (pool.modelPlanSignatures !== undefined
-    && (!isStringArray(pool.modelPlanSignatures) || pool.modelPlanSignatures.some((signature) => !signature.trim()))) {
-    errors.push('modelPlanSignatures: must be an array of non-empty strings');
+  for (const key of ['modelPlanSignatures', 'loginRefusedSignatures']) {
+    if (pool[key] !== undefined && (!isStringArray(pool[key]) || pool[key].some((signature) => !signature.trim()))) {
+      errors.push(`${key}: must be an array of non-empty strings`);
+    }
+  }
+  if (pool.loginRefusedWhy !== undefined
+    && (typeof pool.loginRefusedWhy !== 'string' || !pool.loginRefusedWhy.trim() || pool.loginRefusedWhy.length > 160)) {
+    errors.push('loginRefusedWhy: must be a non-empty string of at most 160 characters');
   }
 
   const strategy = pool.outputExtraction?.strategy;

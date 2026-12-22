@@ -30,22 +30,24 @@ test('a program missing from the PATH is refused with the plain line', (t) => {
   assert.match(refused('echo hi\nacme-no-such-tool', cwd), /"acme-no-such-tool" is not on the PATH/);
 });
 
-test('python -m <module> is refused when that python cannot find the module', (t) => {
+test('python -m <module> is an advisory, never a refusal, when that python cannot find the module', (t) => {
   const cwd = tempDir(t);
   const lacks = () => { throw Object.assign(new Error('x'), { status: 3 }); };
-  assert.match(refused('python3 -m pytest -q', cwd, { exec: python(lacks) }) ?? '', /python3 cannot find the module "pytest"/);
-  assert.equal(refused('python3 -m pytest -q', cwd, { exec: python(() => '') }), null);
+  const advised = (cmd, exec) => lookAtCheck(cmd, { cwd, exec: python(exec) }).advisory;
+  assert.match(advised('python3 -m pytest -q', lacks) ?? '', /check needs the module "pytest", and python3 does not find it now/);
+  assert.equal(refused('python3 -m pytest -q', cwd, { exec: python(lacks) }), null, 'the worker may install it');
+  assert.equal(advised('python3 -m pytest -q', () => ''), null);
   // Only a known tool: another name may be a package the worker writes.
-  assert.equal(refused('python3 -m acme_no_such_module -q', cwd, { exec: python(lacks) }), null);
+  assert.equal(advised('python3 -m acme_no_such_module -q', lacks), null);
   // The check says where python looks: not read further.
-  for (const cmd of ['PYTHONPATH=vendor python3 -m pytest', 'export PYTHONPATH=vendor && python3 -m pytest']) assert.equal(refused(cmd, cwd, { exec: python(lacks) }), null, cmd);
+  for (const cmd of ['PYTHONPATH=vendor python3 -m pytest', 'export PYTHONPATH=vendor && python3 -m pytest']) assert.equal(advised(cmd, lacks), null, cmd);
   assert.equal(refused('python3 -m json.tool', cwd), null, 'a stdlib module is found');
   // a module that lives in the check's folder is found too
   writeFileSync(join(cwd, 'acme_local_mod.py'), '');
   assert.equal(refused('python3 -m acme_local_mod', cwd), null);
   // a timeout or crash of the look is not a refusal
   const crash = () => { const err = new Error('x'); err.status = 1; throw err; };
-  assert.equal(refused('python3 -m pytest', cwd, { exec: python(crash) }), null);
+  assert.equal(advised('python3 -m pytest', crash), null);
 });
 
 test('a leading cd into a missing folder is an advisory and stops the reading', (t) => {
@@ -139,7 +141,7 @@ test('a python that is a script (a version manager\'s shim) is not asked for its
   const bin = tempDir(t);
   writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 3\n');
   chmodSync(join(bin, 'python3'), 0o755);
-  assert.equal(refused('python3 -m pytest', cwd, { env: { PATH: `${bin}:/usr/bin:/bin` } }), null);
+  assert.deepEqual(lookAtCheck('python3 -m pytest', { cwd, env: { PATH: `${bin}:/usr/bin:/bin` } }), { refusal: null, advisory: null });
 });
 
 test('a check that changes where programs are found is never refused', (t) => {

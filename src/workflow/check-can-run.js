@@ -1,7 +1,8 @@
 // A command check that can never run (0.43.9): read the leading commands of
 // each `evidence` command, before the step's worker starts, and refuse the step
-// when one of them certainly cannot start: its program is not on the PATH, or
-// `python -m <tool>` names a known tool (PYTHON_TOOLS) that python cannot find.
+// when one of them certainly cannot start: its program is not on the PATH.
+// `python -m <tool>` with a known tool (PYTHON_TOOLS) that python does not find
+// is only an advisory: the worker may install it (`pip install`) in many ways.
 //
 // It only looks. It never runs the check or any part of it. It asks the shell
 // that will run the check whether it knows a name (`command -v`), and python
@@ -221,7 +222,7 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
       if (PYTHON.test(program)) {
         if (!isAbsolute(found) || inside(realOf(found), realOf(cwd)) || !isRealPython(found)) return none;
         const missing = pythonLacks(found, args, { cwd: dir, env, exec });
-        if (missing) return { refusal: `check cannot run: ${program} cannot find the module "${missing}" (${clip(cmd, 160)}); ${fix}`, advisory: null };
+        if (missing) return { refusal: null, advisory: `check needs the module "${missing}", and ${program} does not find it now (${clip(cmd, 160)}); install it or let the step's worker do it` };
       }
       return none;
     }
