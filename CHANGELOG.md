@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A check whose program is not on the PATH is now only an advisory, not a refusal, when the step's task says to install something (`install`, `set up`, `npm link`, `brew`, `pipx`, `cargo` and the like). 0.43.10 refused such a step before its worker could install the program. The refusal line now says how to get past it.
+- A check whose program is not on the PATH is now only an advisory, not a refusal, when the step's task says to install something (`install`, `set up`, `npm link`, `brew`, `/usr/local/bin` and the like). 0.43.10 refused such a step before its worker could install the program. The refusal line now says how to get past it.
 - The look for a Python tool (`python -m pytest`) no longer starts Python in the project's folder.
 - Inside a worker, `workflow cancel`, `workflow tui --cancel` and `workflow runs delete` now act only on a run that worker started itself, like the other commands that drive a run. Outside a worker nothing changes.
 - A custom provider built on the `claude-code` one now starts no connected tool (MCP server) either. A step that asks for connected tools shows it in `workflow plan validate` and `workflow add`, gets an advisory when several named logins could take it and none is named, and says so when no pool can start them.

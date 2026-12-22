@@ -20,7 +20,7 @@ function home(caller) {
   const dir = mkdtempSync(join(tmpdir(), 'bs-steer-'));
   const runDir = join(dir, 'workflows', RUN_ID);
   mkdirSync(runDir, { recursive: true });
-  writeFileSync(join(runDir, 'state.json'), JSON.stringify({ runId: RUN_ID, shortId: 'abc123' }));
+  writeFileSync(join(runDir, 'state.json'), JSON.stringify({ runId: RUN_ID, shortId: 'abc234' }));
   if (caller) writeFileSync(join(runDir, 'caller.json'), JSON.stringify({ schemaVersion: GOAL_CALLER_SCHEMA_VERSION, caller, recordedAt: '2026-12-22T00:00:00.000Z' }));
   writeFileSync(join(dir, 'steps.json'), '[]');
   return dir;
@@ -44,7 +44,7 @@ const VERBS = [
   ['workflow', 'pause', RUN_ID],
   ['workflow', 'goal', '--resume', RUN_ID],
   ['workflow', 'cancel', RUN_ID],
-  ['workflow', 'cancel', 'abc123'],
+  ['workflow', 'cancel', 'abc234'],
   ['workflow', 'runs', 'delete', RUN_ID, '--yes', '--force'],
   ['runs', 'delete', RUN_ID, '--yes', '--force'],
 ];
@@ -60,7 +60,7 @@ test('inside a worker, every steering verb refuses a run with no worker record, 
       assert.equal(out.status, 2, `${args.join(' ')}: ${out.stderr}`);
       const lines = out.stderr.trim().split('\n');
       assert.equal(lines.length, 1, `${args.join(' ')}: ${out.stderr}`);
-      assert.match(lines[0], /inside a Bullswarm worker \(BULLSWARM_DEPTH=1\), and run abc123 was not started by this worker/);
+      assert.match(lines[0], /inside a Bullswarm worker \(BULLSWARM_DEPTH=1\), and run abc234 was not started by this worker/);
       assert.deepEqual(files(dir), before, args.join(' '));
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -94,11 +94,11 @@ test('a worker steers the run it started itself, and outside a worker nothing ch
 test('inside a worker, cancel and runs delete with --json refuse with the same object as the other verbs', () => {
   const dir = home({ herdrPane: null, claudeSession: null, cwd: '/tmp', nested: true, worker: `${RUN_ID}/other` });
   try {
-    for (const [verb, args] of [['cancel', ['workflow', 'cancel', RUN_ID, '--json']], ['runs delete', ['runs', 'delete', 'abc123', '--yes', '--force', '--json']]]) {
+    for (const [verb, args] of [['cancel', ['workflow', 'cancel', RUN_ID, '--json']], ['runs delete', ['runs', 'delete', 'abc234', '--yes', '--force', '--json']]]) {
       const out = cli(dir, args, { BULLSWARM_DEPTH: '1', BULLSWARM_WORKER: OWN });
       assert.equal(out.status, 2, verb);
       const doc = JSON.parse(out.stdout);
-      assert.deepEqual([doc.refused, doc.verb, doc.runId, doc.shortId], ['inside-worker', verb, RUN_ID, 'abc123']);
+      assert.deepEqual([doc.refused, doc.verb, doc.runId, doc.shortId], ['inside-worker', verb, RUN_ID, 'abc234']);
       assert.match(doc.message, /not started by this worker/);
       assert.deepEqual(files(dir), ['caller.json', 'state.json']);
     }
@@ -111,16 +111,19 @@ test('inside a worker, tui --cancel and requestCancel ask no other run to stop',
   try {
     // Not a legacy state, so tui --cancel gets as far as the ask itself.
     writeFileSync(join(dir, 'workflows', RUN_ID, 'state.json'), JSON.stringify({
-      schemaVersion: 'bullswarm.workflow.state.v2', runId: RUN_ID, shortId: 'abc123', lifecycle: { status: 'running' },
+      schemaVersion: 'bullswarm.workflow.state.v2', runId: RUN_ID, shortId: 'abc234', lifecycle: { status: 'running' },
     }));
     const out = cli(dir, ['workflow', 'tui', RUN_ID, '--cancel'], { BULLSWARM_DEPTH: '1', BULLSWARM_WORKER: OWN });
-    assert.notEqual(out.status, 0);
+    assert.equal(out.status, 2);
+    const asJson = cli(dir, ['workflow', 'tui', RUN_ID, '--cancel', '--json'], { BULLSWARM_DEPTH: '1', BULLSWARM_WORKER: OWN });
+    assert.equal(asJson.status, 2);
+    assert.equal(JSON.parse(asJson.stdout).refused, 'inside-worker');
     assert.match(out.stderr, /^✗ refused: this command runs inside a Bullswarm worker/);
     assert.deepEqual(files(dir), ['caller.json', 'state.json']);
     process.env.BULLSWARM_DEPTH = '1';
     process.env.BULLSWARM_WORKER = OWN;
     // What the dashboard's stop key calls.
-    assert.throws(() => requestCancel(dir, 'abc123', { source: 'interactive-tui' }), /^Error: refused: .*run abc123 was not started by this worker/);
+    assert.throws(() => requestCancel(dir, 'abc234', { source: 'interactive-tui' }), /^Error: refused: .*run abc234 was not started by this worker/);
     assert.deepEqual(files(dir), ['caller.json', 'state.json']);
   } finally {
     for (const [index, key] of ['BULLSWARM_DEPTH', 'BULLSWARM_WORKER'].entries()) {
@@ -136,7 +139,7 @@ test('a worker cancels and deletes the run it started, and so does anyone outsid
     try {
       const run = join(dir, 'workflows', RUN_ID);
       writeFileSync(join(run, 'state.json'), JSON.stringify({
-        schemaVersion: 'bullswarm.workflow.state.v2', runId: RUN_ID, shortId: 'abc123', lifecycle: { status: 'running' },
+        schemaVersion: 'bullswarm.workflow.state.v2', runId: RUN_ID, shortId: 'abc234', lifecycle: { status: 'running' },
       }));
       const cancelled = cli(dir, ['workflow', 'tui', RUN_ID, '--cancel'], extra);
       assert.equal(cancelled.status, 0, cancelled.stderr);

@@ -35,12 +35,13 @@ export function pinnedPoolIssues(doc, program, pools, { now = Date.now() } = {})
     const capable = prepareV2DispatchPools(pools, action, effort, {
       preferredModel: action?.model ?? routing.model ?? routing.preferredModel ?? null, strictPool,
     });
-    if (!capable.length && pinned && connectedToolsRefusal(pinned, action)) {
+    const preferredModel = action?.model ?? routing.model ?? routing.preferredModel ?? null;
+    const checked = [...(action.evidence ?? []), { type: 'command' }];
+    if (!capable.length && pinned && connectedToolsRefusal(pinned, action)
+      && prepareV2DispatchPools(pools, { ...action, connectedTools: undefined, evidence: checked }, effort, { preferredModel, strictPool }).length) {
       issues.push(`program.actions[${index}] (${action.id}) asks for connected tools (connectedTools: true), and the pinned pool ${connectedToolsRefusal(pinned, action)}; pin a named Claude login (claude-code:<name>), or take connectedTools off the step`);
     } else if (!capable.length && pinned && buildCheckRefusal(pinned, action)
-      && prepareV2DispatchPools(pools, { ...action, evidence: [...(action.evidence ?? []), { type: 'command' }] }, effort, {
-        preferredModel: action?.model ?? routing.model ?? routing.preferredModel ?? null, strictPool,
-      }).length) {
+      && prepareV2DispatchPools(pools, { ...action, evidence: checked }, effort, { preferredModel, strictPool }).length) {
       issues.push(`program.actions[${index}] (${action.id}) is ${action.lane}/${effort} work with no check, and ${buildCheckRefusal(pinned, action)}; add command or schema evidence to the step, or pin another pool`);
     } else if (!capable.length) {
       issues.push(`program.actions[${index}] (${action.id}) is ${action.lane}/${effort} work, which the pinned pool ${strictPool} cannot run (disabled, or no model on the ${effort} tier); change the step's effort or pin another pool`);

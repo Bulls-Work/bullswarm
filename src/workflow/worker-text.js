@@ -19,3 +19,8 @@ export function printedFileName(name) {
     ? JSON.stringify(text).replace(/[\u007f-\u009f\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
     : text;
 }
+
+/** Worker text on one line, so it cannot start a line or a heading of its own. */
+export function oneLine(text) {
+  return String(text).replace(/\s+/g, ' ').trim();
+}

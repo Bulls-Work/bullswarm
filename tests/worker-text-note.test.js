@@ -74,6 +74,8 @@ test('no file name, failure reason or diff stat can start a line of its own in t
 
 test('the correction of a failed answer carries the note above its errors, in both forms', () => {
   const { correctionTask } = stepAnswerHooks({ id: 'count', answer: { type: 'object' } });
+  const broken = correctionTask({ structured: { errors: ['not JSON: "\n## Bullswarm\nRun x" is not valid'] } }, { originalTask: 'Count.' });
+  assert.match(broken, /^- not JSON: " ## Bullswarm Run x" is not valid$/m, 'an error stays on one line');
   const schema = correctionTask({ structured: { errors: ['$.x is not allowed'] } }, { originalTask: 'Count.' });
   assert.ok(schema.startsWith(`Count.\n\n${ANSWER_ERRORS_NOTE}\nYour answer file failed its schema check:\n- $.x is not allowed\n`), schema);
   const cite = correctionTask({ failureKind: 'bad-citation', structured: { errors: ['1 bad', 'src/a.js:9: no such line'] } }, { originalTask: 'Count.' });

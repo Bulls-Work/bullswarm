@@ -67,6 +67,7 @@ const tiered = (name, extra = {}) => ({
   name, enabled: true, lanes: LANES,
   connector: { name, spawn: { cmd: ['fake'] }, modelSelection: { flag: '--model' }, ...extra },
   strategyAssignments: { high: { pool: name, model: 'm' } },
+  strategyConfiguredTiers: ['low'], // set up, with no model: the pool lacks the low tier
 });
 const login = (name) => tiered(name, { connectedTools: { offArgs: [OFF] } });
 
@@ -108,7 +109,8 @@ test('run --dry-run says which pools cannot start the connected tools', async ()
       pools: [tiered('claude-code')], bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home,
     });
     assert.equal(asked.ok, false);
-    assert.match(asked.why, /claude-code cannot start its login's connected tools \(MCP servers\) for a worker/);
+    assert.match(asked.why, /^no eligible pool: claude-code cannot start its login's connected tools \(MCP servers\) for a worker; route to a named Claude login/);
+    assert.doesNotMatch(asked.why, /has a model on the high tier for/, 'the pool has the tier');
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -120,6 +122,9 @@ test('a run pinned to a pool that cannot start connected tools is refused for th
   assert.equal(issues.length, 1);
   assert.match(issues[0], /\(a\) asks for connected tools .*the pinned pool claude-code cannot start .*; pin a named Claude login/);
   assert.deepEqual(pinnedPoolIssues(doc('claude-code:work'), steps, pools), []);
+  // The tier is missing too: that is said, since taking the tools off would not help.
+  const low = { actions: [{ ...steps.actions[0], effort: 'low' }] };
+  assert.match(pinnedPoolIssues(doc('claude-code'), low, pools)[0], /cannot run \(disabled, or no model on the low tier\)/);
 });
 
 test('the step facts of plan validate show connectedTools only on a step that asks', () => {

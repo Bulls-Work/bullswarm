@@ -2,7 +2,7 @@
 // did, how it ended, and (when it ran them) what its evidence checks showed.
 // Facts only, no I/O: dispatch-handoff.js gathers the facts, handoffBlock writes them.
 
-import { HANDOFF_TEXT_NOTE, printedFileName } from './worker-text.js';
+import { HANDOFF_TEXT_NOTE, oneLine, printedFileName } from './worker-text.js';
 
 /**
  * Fixed prior-attempt preamble appended to the task attempt N+1 receives after
@@ -70,10 +70,6 @@ export function handoffBlock(facts = {}) {
 }
 
 export const GATE_RETRY_HANDOFF_LINE = '- This is the step\'s one automatic retry: the failure above closed its gate. Fix what it names; your earlier edits are still in the workspace.';
-
-function oneLine(text) {
-  return String(text).replace(/\s+/g, ' ').trim();
-}
 
 const HANDOFF_TAIL_LINES = 10;
 

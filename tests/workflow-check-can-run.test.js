@@ -174,13 +174,17 @@ test('a program an install in the step\'s folder would add is never refused', (t
 test('a missing program is only an advisory when the task has the worker install it', (t) => {
   const cwd = tempDir(t);
   const cmd = 'acme-no-such-tool --version';
-  for (const task of ['Build the CLI, then run npm link.', 'Install just with brew, then add the recipes.', 'Set up the toolchain', 'cargo install --path .', 'Put the launcher in ~/.local/bin/ and make it executable', 'npm i -g acme']) {
+  for (const task of ['Build the CLI, then run npm link.', 'Install just with brew, then add the recipes.', 'Set up the toolchain', 'cargo install --path .', 'Put the launcher in ~/.local/bin/ and make it executable', 'npm i -g acme',
+    'Build the CLI and copy the binary to /usr/local/bin', 'Link the wrapper into ~/.local/bin.', 'Copy it to /usr/local/bin/acme-no-such-tool', 'Run yarn global add acme', 'npm -g i acme',
+    'apk add shellcheck', 'sudo pacman -S jq', 'Download acme-no-such-tool and put it on this machine', 'Use rustup to add clippy', 'Add its folder to the PATH in ~/.zshrc']) {
     const look = lookAtCheck(cmd, { cwd, env, task });
     assert.equal(look.refusal, null, task);
     assert.match(look.advisory, /check needs "acme-no-such-tool", which is not on the PATH now .*has to install it/, task);
   }
   // Any other task: refused, also when it names the program.
-  for (const task of ['Fix the parser until acme-no-such-tool passes', 'Combine the two parsers', '', undefined]) assert.match(refused(cmd, cwd, { task }) ?? '', /cannot run/, String(task));
+  for (const task of ['Fix the parser until acme-no-such-tool passes', 'Combine the two parsers', '', undefined,
+    'Fix the file path handling in src/a.js', 'Write the report to the absolute path given', 'Run node bin/cli.js and fix the crash', 'Fix the provisional invoice total',
+    'Fix the beforeEach setup in the tests', 'Keep the first line #!/usr/bin/env node', 'It runs under /usr/bin/python3', 'Download the CSV and sum it', 'Read /work/acme/bin/cli.js']) assert.match(refused(cmd, cwd, { task }) ?? '', /cannot run/, String(task));
   assert.match(checksCannotRun([{ type: 'command', cmd }], { cwd, env, task: 'npm link it' }).advisories[0], /has to install it/);
 });
 
@@ -201,7 +205,12 @@ test('looking for a python module runs no file of the folder it looks at', (t) =
     // pytest.py lies in the folder, so the module is found: no advisory, and nothing ran.
     assert.deepEqual(lookAtCheck(`python3 ${flags}-m pytest`, { cwd, env: at }), { refusal: null, advisory: null });
   }
-  for (const PYTHONPATH of [cwd, '.', `/nonexistent:${cwd}/lib`]) assert.deepEqual(lookAtCheck('python3 -m pytest', { cwd, env: { ...at, PYTHONPATH } }), { refusal: null, advisory: null });
+  mkdirSync(join(cwd, 'sub'));
+  mkdirSync(join(cwd, 'src'));
+  writeFileSync(join(cwd, 'src/sitecustomize.py'), trap);
+  for (const extra of [{ PYTHONPATH: cwd }, { PYTHONPATH: '.' }, { PYTHONPATH: join(cwd, 'src') }, { PYTHONUSERBASE: join(cwd, 'src') }, { PYTHONHOME: cwd }]) {
+    for (const cmd of ['python3 -m nox', 'cd sub && python3 -m nox']) assert.deepEqual(lookAtCheck(cmd, { cwd, env: { ...at, ...extra } }), { refusal: null, advisory: null }, `${cmd} ${JSON.stringify(extra)}`);
+  }
   assert.equal(existsSync(mark), false, 'a file of the folder ran');
   // The look still works: a tool that is nowhere is named.
   const empty = tempDir(t);
