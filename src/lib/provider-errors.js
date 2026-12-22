@@ -39,18 +39,78 @@ export function matchAuthSignature(connector, text) {
 // passes the plan channel (run-delegate.js): stderr alone for a connector
 // without an event stream, whose stdout is the agent's reply.
 export function matchModelPlanSignature(connector, text) {
-  const sigs = (Array.isArray(connector?.modelPlanSignatures) ? connector.modelPlanSignatures : [])
-    .filter((s) => typeof s === 'string' && s.trim());
+  return matchErrorChannelSignature(connector?.modelPlanSignatures, text);
+}
+
+// A connector's `loginRefusedSignatures` (its own wording for "this login has
+// no seat or plan for the CLI"), matched the same way on the same channel.
+export function matchLoginRefusedSignature(connector, text) {
+  return matchErrorChannelSignature(connector?.loginRefusedSignatures, text);
+}
+
+// Typographic apostrophes read as plain ones (`can’t` is `can't`).
+const plainQuotes = (text) => text.toLowerCase().replace(/[\u2018\u2019]/g, "'");
+
+function matchErrorChannelSignature(list, text) {
+  const sigs = (Array.isArray(list) ? list : []).filter((s) => typeof s === 'string' && s.trim());
   if (!sigs.length) return null;
   for (const raw of String(text ?? '').split('\n')) {
     const line = raw.trim();
-    const lower = line.toLowerCase();
+    const lower = plainQuotes(line);
     const opening = lower.replace(/^(?:error:\s*)?(?:\d{3}\s+)?/, '');
-    const hit = sigs.find((s) => lower.includes(s.toLowerCase()));
+    const hit = sigs.find((s) => lower.includes(plainQuotes(s)));
     if (!hit) continue;
-    if (JSON_ERROR_EVENT_LINE.test(line) || ERROR_SHAPED_LINE.test(line) || opening.startsWith(hit.toLowerCase())) return hit;
+    if (JSON_ERROR_EVENT_LINE.test(line) || ERROR_SHAPED_LINE.test(line) || opening.startsWith(plainQuotes(hit))) return hit;
   }
   return null;
+}
+
+/**
+ * A provider message cut to `max` characters on one line, with URLs, e-mail
+ * addresses, keys, tokens and long random strings left out; '' when nothing
+ * readable is left.
+ */
+export function shortProviderMessage(text, max = 80) {
+  const line = String(text ?? '')
+    .replace(/\b(?:https?|wss?):\/\/\S+/gi, ' ')
+    .replace(/\b[\w-]+(?:\.[\w-]+)+(?::\d+)?[/?]\S*/g, ' ')
+    .replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, ' ')
+    .replace(/\bBearer\s+\S+/gi, ' ')
+    .replace(/\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][\w-]{8,}/gi, ' ')
+    .replace(/[\w-]*(?:key|token|secret|password|passwd|credential)s?\s*[=:]\s*\S+/gi, ' ')
+    .replace(/[\w-]+=\S{8,}/g, ' ')
+    // A long word stays only when it is a code made of words (MODEL_DOWNGRADE_REJECTED).
+    .replace(/[\w+/=-]{24,}/g, (word) => (/^(?:[A-Z]+(?:_[A-Z]+)+|[a-z]+(?:[_-][a-z]+)+)$/.test(word) ? word : ' '))
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:)])/g, '$1')
+    .trim();
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}\u2026` : line;
+}
+
+/**
+ * The message or code of the last stream error event of type `type` in
+ * `text` (JSONL), as `MODEL_DOWNGRADE_REJECTED (HTTP 502)`, shortened by
+ * shortProviderMessage; null when the event carries neither.
+ */
+export function providerErrorMessage(text, type, max = 80) {
+  let found = null;
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line[0] !== '{') continue;
+    let value;
+    try { value = JSON.parse(line); } catch { continue; }
+    if (!value || typeof value !== 'object' || (type && value.type !== type)) continue;
+    const error = value.error;
+    const inner = error && typeof error === 'object' ? error : {};
+    const pick = (...values) => values.find((v) => (typeof v === 'string' && v.trim()) || Number.isFinite(v));
+    const message = pick(inner.data?.message, inner.message, typeof error === 'string' ? error : null, value.message, inner.code, value.code, inner.name !== 'Error' ? inner.name : null);
+    const status = pick(inner.data?.statusCode, inner.statusCode, inner.status, value.statusCode);
+    if (message == null && status == null) continue;
+    const short = message == null ? '' : shortProviderMessage(message, max);
+    const text2 = [short, Number.isFinite(Number(status)) ? `(HTTP ${Number(status)})` : ''].filter(Boolean).join(' ');
+    if (text2) found = text2;
+  }
+  return found;
 }
 
 export function matchLikelyAuthFailure(connector, text) {

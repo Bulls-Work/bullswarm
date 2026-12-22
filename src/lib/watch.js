@@ -43,7 +43,7 @@ import { findUpstreamAuthFailure } from './auth-signatures.js';
 import { matchReasoningRefusal, reasoningRecord } from './reasoning.js';
 import { streamShowsWork } from '../workflow/dispatch-handoff.js';
 import { getMeterReading, refreshMeterAfterQuota } from '../meters/registry.js';
-import { relayedQuotaNotice, matchLikelyAuthFailure, matchModelPlanSignature } from './provider-errors.js';
+import { relayedQuotaNotice, matchLikelyAuthFailure, matchLoginRefusedSignature, matchModelPlanSignature, providerErrorMessage } from './provider-errors.js';
 import { updateState } from './state.js';
 import { recordPlanExcludedModel } from './strategy.js';
 import { followUpArgv } from './worker-argv.js';
@@ -506,6 +506,12 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
   const modelPlanHit = upstreamAuth || quotaFailure || fatalKind === 'auth'
     ? null
     : matchModelPlanSignature(connector, planChannel);
+  // The provider refused this login outright (no seat or plan for the CLI;
+  // the connector's `loginRefusedSignatures`): read like the plan refusal,
+  // after the sign-in and limit gates and never on the agent's reply.
+  const loginRefusedHit = upstreamAuth || quotaFailure || fatalKind === 'auth'
+    ? null
+    : matchLoginRefusedSignature(connector, planChannel);
   // The CLI refused the reasoning level it was sent (`Unknown effort "medium".
   // Supported: off, low, high, max.`, or a connector's refusalPatterns),
   // exited non-zero, and did no work: a refusal at start the dispatcher
@@ -623,6 +629,11 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
       usageLimit,
       why: usageLimit.why,
     };
+  } else if (loginRefusedHit) {
+    const why = typeof connector.loginRefusedWhy === 'string' && connector.loginRefusedWhy.trim()
+      ? connector.loginRefusedWhy.trim()
+      : `the provider refused this login: no seat or plan ("${String(loginRefusedHit).slice(0, 60)}")`;
+    verdict = { ok: false, failureKind: 'auth', loginRefused: true, why: why.slice(0, 160) };
   } else if (modelPlanHit) {
     // The model is named by the attempt's own pick, never parsed from the
     // provider's sentence (which may use a display name).
@@ -643,7 +654,11 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
         ? { ok: true, why: passedWhy }
         : { ok: true, why: 'verified' };
     } else {
-      verdict = { ok: false, why: `provider stream reported ${obs.providerFailureType}`, failureKind: 'provider' };
+      // The error event's own message or code, short and with URLs, keys
+      // and addresses left out (`MODEL_DOWNGRADE_REJECTED (HTTP 502)`).
+      const head = `provider stream reported ${obs.providerFailureType}`;
+      const message = providerErrorMessage(obs.planChannel ?? errorChannel, obs.providerFailureType, 158 - head.length);
+      verdict = { ok: false, why: message ? `${head}: ${message}` : head, failureKind: 'provider', ...(message ? { providerMessage: message } : {}) };
     }
   } else if (authHit) {
     verdict = {

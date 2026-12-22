@@ -332,8 +332,13 @@ After a usage limit whose forced meter read failed, the meter source reads
 `[blocked · refused <age>]`: the pool counts as full until the reset the
 provider named or an earlier reading gave. When nobody knows that reset it
 reads `[refused <age> · reset unknown]` instead (with `used ?%`) and does not
-keep the pool out. Nothing pauses or benches a pool, so there is nothing to
-lift: a spent window comes back by itself when it resets.
+keep the pool out. A spent window comes back by itself when it resets.
+A pool whose last 8 attempts all ended in a provider error, or whose login the
+provider refused, reads `held · 8 provider errors in a row, last <age> ago, trial job after <time>`
+or `held · login refused (no seat or plan), …`: no job goes to it, a pinned one
+included, for 15 minutes, then 30, then 60. After that one trial job goes
+(`one trial job running`), and its success ends the hold. `strategy unhold <pool>`
+ends it at once.
 A refusal whose reset the provider named outlives a successful meter read: a
 live reading (say 52% used) does not lift it, and routing, `pools --json`
 (`quotaRefusal`) and the dashboard keep showing the pool refused until that

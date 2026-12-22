@@ -8,6 +8,7 @@ import { isFree, modelFamilyOf } from '../lib/route.js';
 import { windowSpent } from '../meters/framework.js';
 import { authHoldText } from '../lib/auth-hold.js';
 import { coolActive } from '../lib/throttle-cool.js';
+import { errorHoldActive } from '../lib/error-hold.js';
 import { disabledModelsForPool, resolveDispatchModel, selectedModelsForTier } from '../lib/strategy.js';
 import { poolPassesRoute } from './step-route.js';
 import { rungServesLane } from '../lib/pool-lanes.js';
@@ -106,7 +107,10 @@ export function preparePools(pools, action, effort, {
     // A pool cooling after a rate limit (throttle-cool.js) is out the same
     // way, except the caller's pin and the backoff replaying it.
     const cooling = !ignoreCool && coolActive(pool, now) && pool.name !== strictPool && pool.name !== coolExempt;
-    if (pool.enabled === false || (!ignoreBurstGate && (windowSpent(pool, now) || signInDead || cooling))) continue;
+    // A pool held after provider errors in a row (error-hold.js) is out of
+    // every pick, a pin, a gate retry and a backoff replay included.
+    const errorHeld = errorHoldActive(pool, now);
+    if (pool.enabled === false || (!ignoreBurstGate && (windowSpent(pool, now) || signInDead || cooling || errorHeld))) continue;
     if (routeFilter && !poolPassesRoute(pool, routeFilter)) continue;
     if (buildCheckRefusal(pool, action)) continue;
     // A rung limited to some lanes (strategy set-rung --lanes) leaves the pool

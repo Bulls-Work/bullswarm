@@ -141,6 +141,22 @@
         "e99adbe058517220"
       ]
     },
+    "loginRefusedSignatures": {
+      "absent": true,
+      "values": [
+        "aaca1d1fcc661dbe"
+      ],
+      "items": [
+        "5988d6196400ddf1",
+        "f76eed4cc81fd789"
+      ]
+    },
+    "loginRefusedWhy": {
+      "absent": true,
+      "values": [
+        "4f787da63f175047"
+      ]
+    },
     "meter": {
       "values": [
         "2eb625ea89bde24b"

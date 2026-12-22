@@ -22,6 +22,12 @@
     "not logged in",
     "please run /login"
   ],
+  "$comment-loginRefusedSignatures": "observed 2026-12-20 13:38Z on Claude Code 2.1.352 and 2.1.353: the transcript error `oauth_org_not_allowed`, HTTP 403, text `Claude Code can't use your Claude subscription, usually because your organization's payment is past due, its plan has ended, or you don't have a seat that includes Claude Code · Ask an owner of your organization to check the plan at https://claude.ai/admin-set...` (the apostrophe may be ' or ’). Read on the error channel only: failure kind auth, and the pool and its credential group are held with the error hold after one attempt.",
+  "loginRefusedSignatures": [
+    "oauth_org_not_allowed",
+    "Claude Code can't use your Claude subscription"
+  ],
+  "loginRefusedWhy": "Claude refused this login: no seat or plan for Claude Code (oauth_org_not_allowed)",
   "$comment-quotaSignatures": "spent-window phrases (observed: `You've hit your session limit · resets 7pm (Asia/Hong_Kong)`; since 2026-11 the CLI names the window itself: `You've hit your 5-hour limit · resets 2:30pm (Asia/Hong_Kong)`, `You've hit your weekly limit · resets 2am (Asia/Hong_Kong)`): classified `quota`, a usage limit that goes back to the caller with the reset the message names. `credit balance` is out of credit, not a broken sign-in: claude 2.1.282 prints `Credit balance is too low` and `Credit balance too low · Add funds: …` (its own strings, checked 2026-09-25), so it is a usage limit, never a sign-in failure. DEFAULT_WINDOW_SIGNATURES (src/lib/quota.js) apply on top of these.",
   "quotaSignatures": [
     "hit your session limit",

@@ -219,6 +219,31 @@ you at once. When no pool that can run the step is free at its pick (nearly
 spent, or at its 5-hour, weekly or monthly limit), the step comes back to you as
 `quota` when every reason is a usage limit, else as `unavailable`, and its
 `why` names each pool and its reason.
+Two facts about a pool do outlive a step. A sign-in failure at dispatch holds
+the pool and its credential group for 15 minutes, then 30, then 60; a pinned
+pool is still dispatched. Eight attempts in a row that end `provider` on one
+pool, counted across every run on the machine, hold that pool (never its
+credential-group mates) for 15 minutes, then 30, then 60. A success, or a
+failure that shows the provider answered (`failed-evidence`, `bad-citation`,
+`schema`, `not-produced`), sets the count back to 0; other kinds neither count
+nor reset it. While held, no job goes to the pool, a pin, a route allowing only
+it and a same-pool retry included: a step pinned to it fails `unavailable` at
+once with `8 provider errors in a row, last 3m ago, held until <time>`. When the
+time is over one job goes as a trial (`one trial job running`): its success
+ends the hold, a `provider` failure holds the pool for the next length, any
+other end lets the next job be the trial. `bullswarm pools` shows `held · ...`,
+and `bullswarm strategy unhold <pool> --yes` ends the hold by hand; a hold the
+operator set with `strategy hold` is shown first. The reason names the last
+stream error's message when it had one (`8 provider errors in a row
+(MODEL_DOWNGRADE_REJECTED), last 3m ago`), and the attempt's why carries it too
+(`provider stream reported error: MODEL_DOWNGRADE_REJECTED (HTTP 502)`, at most
+160 characters, URLs, keys and addresses left out). A login the provider refuses
+outright (the connector's `loginRefusedSignatures`; Claude Code's
+`oauth_org_not_allowed`) ends the attempt `auth` and takes this hold after ONE
+attempt, for the pool and its credential-group mates, instead of the sign-in
+hold: pins are kept out, the reason reads `login refused (no seat or plan), last
+3m ago`, and only a trial that works, a failure that shows the provider
+answered, or `strategy unhold` ends it; a good meter read does not.
 The dispatched planner and the preflight scout follow the same rule: a
 usage limit, a rate limit still there after its backoff, or no free pool
 stops it and the run tells you, with no move to another pool.

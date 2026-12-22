@@ -12,6 +12,7 @@ import { PINNED_ALLOWED, operatorLimit, poolIsPinned } from '../lib/pool-limits.
 import { checkRefusalWhy } from './check-refusal.js';
 import { poolCanRunModel } from '../lib/model-pin.js';
 import { coolActive } from '../lib/throttle-cool.js';
+import { errorHoldActive, errorHoldReason } from '../lib/error-hold.js';
 
 function toMs(value) {
   if (value == null || value === '') return null;
@@ -68,6 +69,17 @@ export function coolPart(pool, at = Date.now()) {
   const seconds = since == null ? null : Math.max(0, Math.floor((at - since) / 1000));
   const age = seconds == null ? '' : ` ${seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`} ago`;
   return [`rate-limited${age}, cooling`, toMs(pool.throttleCool.until), false];
+}
+
+/**
+ * A pool held after provider errors in a row (error-hold.js) as a held
+ * reason, back when its trial job may go, or null. No pin lets it through.
+ */
+export function errorHoldPart(pool, at = Date.now()) {
+  if (!errorHoldActive(pool, at)) return null;
+  const reason = errorHoldReason(pool.errorHold, at);
+  if (pool.errorHold.trial) return [`${reason}, one trial job running`, null, false];
+  return [`${reason}, held`, toMs(pool.errorHold.until), false];
 }
 
 /** A pool the forecast says would run out mid-step (`{ until, forecast }`) as a held reason. */
