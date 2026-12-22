@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.8 — Citations in other repositories; runs whose folder was deleted
+
 - Citation check: a step that ran in a notes folder and read code in a repository elsewhere failed `bad citation` for real files there, because only the step's own folders were searched. When the step's own folders have no such file, the cite is now tried in the git repositories the worker named a path in (at most 20): from the top folder, then as a shortened path. It must fit exactly one file. The same file in two work trees of one repository counts once. A path that fits no file, or several, is still refused.
 - Citation check: a step's automatic retry often answers from what the first try read, so its cites failed `no such file`. The files the step's earlier attempts (at most 5) opened now count too.
 - A worker whose answer's citations will be checked is told so up front, and to write whole paths.
