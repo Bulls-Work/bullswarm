@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A command check whose program is not on the PATH (`pnpm: command not found`) now fails its step before the worker starts, instead of after the work is done. Bullswarm only looks and never runs the check, and it refuses only what is certain. A `python -m` tool that python does not find (`No module named pytest`) is only an advisory, because the worker may install it. `run --dry-run` and `workflow plan validate` show both as advisories.
+
 ## 0.43.9 — A pool that keeps failing, or whose login is refused, is held
 
 - A pool that keeps failing with provider errors is held. On 18 Dec 2026 one pool failed 208 jobs in a row with `provider stream reported error`, and jobs kept going to it. Now 8 provider errors in a row on one pool, across all runs on the machine, keep it out of every pick, pins included, for 15 minutes, then 30, then 60; after that one trial job goes to it. A success, or a failure that shows the provider answered, ends the hold; a pool that only fails now and then is never held. `bullswarm pools` and a step's no-pool reason say `8 provider errors in a row, last 3m ago`; `bullswarm strategy unhold <pool> --yes` ends it by hand.

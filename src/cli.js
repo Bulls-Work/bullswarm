@@ -1,5 +1,6 @@
 // bullswarm CLI — verbs: setup (wizard), run, health, pools.
 
+import { checksCannotRun } from './workflow/check-can-run.js';
 import { activeHold, holdText, reserveOf, reserveReached } from './lib/pool-limits.js';
 import { disabledSinceText } from './lib/pool-toggle.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -603,7 +604,13 @@ export async function cmdRun(opts, dependencies = {}) {
       action, pools, bullswarmDir: home, coreState: state, targetDir: request.targetDir, runReasoning: request.reasoning,
     });
     // The checks the run would prove itself by, after the worker.
-    if (request.checks) verdict = { ...verdict, checks: request.checks };
+    if (request.checks) {
+      verdict = { ...verdict, checks: request.checks };
+      // A check that can never run, as an advisory (exit code unchanged).
+      const look = checksCannotRun(request.checks, { cwd: request.targetDir });
+      const advice = [...(look.refusal ? [look.refusal] : []), ...look.advisories];
+      if (advice.length) verdict = { ...verdict, checkAdvice: advice };
+    }
   } else {
     // A build without --check can only finish unproven: say so once, on
     // stderr so --json stdout stays one object, before anything is dispatched.

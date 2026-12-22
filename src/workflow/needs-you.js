@@ -198,7 +198,9 @@ export function needsYouFacts(state, event, { token = null, runDir = null, featu
   const failing = failureKind === 'failed-evidence'
     ? (Array.isArray(last?.evidenceResults) ? last.evidenceResults : []).filter((item) => item?.status === 'failed')
     : [];
-  const checkFault = failing[0]?.fault === 'check';
+  // `check cannot run: …`: refused before its worker started (check-can-run.js).
+  const checkFault = failing[0]?.fault === 'check'
+    || (failureKind === 'unavailable' && !attempts.length && String(payload.why ?? runtime?.lastFailure?.message ?? '').startsWith('check cannot run: '));
   const labels = NEEDS_YOU_LABELS[failureKind];
   const label = checkFault ? CHECK_FAULT_LABEL
     : failureKind === 'stalled' && last?.noProgressSec != null ? STALLED_NO_PROGRESS_LABEL

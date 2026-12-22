@@ -249,7 +249,7 @@ Trailing `<task text...>` is mutually exclusive with `--prompt` and `--task-file
 | `--timeout <seconds>` | hard wall-clock limit per attempt, a plain number of seconds from 1 to 604800 (7 days; anything else exits 2): the worker is killed after that many seconds, the verdict reads `timeout after <N>s` with failure kind `interrupted` (a process failure, so the one retry runs unless `--no-retry`) | none — the delegate is allowed to run to completion |
 | `--heartbeat <seconds>` | print one compact progress heartbeat to stderr per interval without streaming delegate output; a plain number of seconds from 1 to 604800 (anything else exits 2) | off |
 | `--answer-schema <file>` | a JSON schema for a typed answer; the verdict carries `answer` and `answerCheck`, and a mismatch is failure kind `schema` | none |
-| `--check <cmd>` | a command Bullswarm runs, read-only, in `--add-dir` after the worker finishes; exit 0 proves the step (`proof: proven by command`), a non-zero exit is failure kind `failed-evidence` with the command's tail and gets the one same-pool retry. Repeat for up to 5 checks, run in the order given. A command that starts with `--` is given as `--check=--x` | none |
+| `--check <cmd>` | a command Bullswarm runs, read-only, in `--add-dir` after the worker finishes; exit 0 proves the step (`proof: proven by command`), a non-zero exit is failure kind `failed-evidence` with the command's tail and gets the one same-pool retry. Repeat for up to 5 checks, run in the order given. A check that can never run (its program is not on the PATH) fails the step before the worker starts; `--dry-run` and `workflow plan validate` show it as an advisory. A command that starts with `--` is given as `--check=--x` | none |
 | `--check-timeout <seconds>` | time limit for each `--check` command, a whole number of seconds from 1 to 600; needs `--check` | 120 s (the evidence default) |
 | `--no-retry` | one attempt only | off — one retry |
 | `--avoid-pool <pool,...>` | never route this task to these pools (a pool id or its `pools label` label; a label is noted on stderr as its pool id, also when that pool is no longer configured); a name that is neither a pool id nor a label prints a warning on stderr and the run goes on | unset |
@@ -1018,7 +1018,7 @@ bullswarm workflow plan validate "1. Fix the parser. 2. Update the docs." --cwd 
 | `--retry-attempts <0..3>` | automatic retries per step for the previewed run | `1` |
 | `--out-of-rounds <wait\|end>` | same as `workflow goal` | `end` |
 
-Read-only. Exit 0 valid, 2 invalid, 1 bad cwd. Advisories (authoring advice such as `suite-wider-than-files`, never a refusal) print on stderr as `advisory: <code> [<step>] — <message>`; with `--json` they are only in the JSON document, as `advisories`.
+Read-only. Exit 0 valid, 2 invalid, 1 bad cwd. Advisories (authoring advice such as `suite-wider-than-files`, never a refusal) print on stderr as `advisory: <code> [<step>] — <message>`; with `--json` they are only in the JSON document, as `advisories`. A command check that cannot run as things are now (its program is not on the PATH, a missing `cd` folder, a `python -m` tool python does not find) is named the same way.
 
 ### add
 

@@ -30,8 +30,9 @@ function sandbox() {
   return { home, cleanup: () => rmSync(home, { recursive: true, force: true }) };
 }
 
-function run(home, args) {
+function run(home, args, cwd = process.cwd()) {
   return spawnSync(process.execPath, [BIN, ...args], {
+    cwd,
     env: { ...process.env, BULLSWARM_HOME: home, BULLSWARM_NO_PACKAGED_PROVIDERS: '1' },
     encoding: 'utf8',
     timeout: 30_000,
@@ -292,6 +293,20 @@ test('run --dry-run --json previews the real command with the resolved reasoning
     const afterTaskFile = (argv) => argv.slice(argv.findIndex((arg) => arg.endsWith('.md')) + 1);
     assert.deepEqual(afterTaskFile(command), ['--effort', 'high']);
     assert.deepEqual(afterTaskFile(observed), afterTaskFile(command));
+  } finally { f.cleanup(); }
+});
+
+test('run --dry-run names a check that can never run and still exits 0', () => {
+  const f = reasoningSandbox();
+  // Not in this repository: `npm test` puts its node_modules/.bin on the PATH, where an install could add the tool.
+  const preview = (...args) => run(f.home, ['run', '--lane', 'build', '--dry-run', ...args, 'PREVIEW_TASK'], f.home);
+  try {
+    const json = preview('--check', 'acme-no-such-tool --all', '--json');
+    assert.equal(json.status, 0, json.stderr);
+    assert.match(verdict(json).checkAdvice.join('\n'), /"acme-no-such-tool" is not on the PATH/);
+    assert.match(preview('--check', 'acme-no-such-tool --all').stdout, /advisory: check cannot run: "acme-no-such-tool"/);
+    const fine = verdict(preview('--check', 'echo ok', '--json'));
+    assert.equal(fine.checkAdvice, undefined);
   } finally { f.cleanup(); }
 });
 

@@ -37,6 +37,7 @@ import {
   evidenceEnv, evidenceFailureWhy, evidenceSchemaBaseline, evidenceScope, removeCreatedOutOfScope,
   restoreChangedOutOfScope, runStepEvidence,
 } from './evidence-runner.js';
+import { checksCannotRun } from './check-can-run.js';
 import {
   attemptSilenceTimeoutSec, noNewGroundLimitApplies, noProgressLimitApplies, workerNoNewGroundTimeoutSec,
   workerNoProgressTimeoutSec, workerSilenceTimeoutSec,
@@ -726,6 +727,15 @@ async function dispatchUncapped({
   let leaveFirst = Array.isArray(leavePools) && leavePools.length
     ? new Map(leavePools.map((entry) => [entry.pool, entry.failureKind ?? null]))
     : null;
+
+  // A check that can never run (check-can-run.js) fails the step before its
+  // first worker starts: no attempt, no retry. Kind `unavailable`: the caller's
+  // to fix. Any fault in the look lets the step go on.
+  if (evidenceItems.length && !attempts.length && !(Array.isArray(ledgerAttempts) ? ledgerAttempts : []).some((a) => a?.actionId === action.id)) {
+    const realTarget = (() => { try { return realpathSync(targetDir); } catch { return targetDir; } })();
+    const { refusal } = checksCannotRun(evidenceItems, { cwd: realTarget, env: parentEnv });
+    if (refusal) return { ok: false, status: 'failed', failureKind: 'unavailable', why: refusal, attempts, verdict: { ok: false, failureKind: 'unavailable', why: refusal } };
+  }
 
   for (;;) {
     if (shouldCancel?.()) return { ok: false, status: 'cancelled', failureKind: 'cancelled', attempts, verdict: last };

@@ -21,6 +21,7 @@ import {
   goalNextCommands, refuseProgramInvalid, loadCallerProgram, previewValidateInitialProgram, printAdvisories,
   ProgramV2RefusedError, refuseProgramV2,
 } from './cli-program-checks.js';
+import { checksCannotRun } from './check-can-run.js';
 import { CHECKS_NOT_RUN_LINE, commandCheckCount, tryCommandChecks, tryLine } from './plan-try-checks.js';
 
 // Flags that only make sense on a launch have no meaning for the read-only
@@ -180,8 +181,11 @@ async function planValidate(opts, { ensureHome } = {}) {
     },
     // Advice about the accepted program. Present (possibly empty) on every
     // valid program so a caller can read it without probing for the key.
-    advisories: programAdvisories(accepted.program, { requirements: null })
-      .map((item) => ({ ...item, message: v3IssueWording(item.message) })),
+    advisories: [
+      ...programAdvisories(accepted.program, { requirements: null })
+        .map((item) => ({ ...item, message: v3IssueWording(item.message) })),
+      ...checkCannotRunAdvisories(accepted.program.actions, doc.intent.cwd),
+    ],
     ...(commands ? { checks: tried ? { tried: true, results: tried } : { tried: false, commands } } : {}),
     next: { launch: next.launch },
   };
@@ -200,4 +204,13 @@ async function planValidate(opts, { ensureHome } = {}) {
     console.log(`  launch   ${next.launch}`);
   }
   return 0;
+}
+
+// A check that can never run, one advisory per step (check-can-run.js).
+function checkCannotRunAdvisories(actions, cwd) {
+  return (actions ?? []).flatMap((action) => {
+    const look = checksCannotRun(action.evidence, { cwd });
+    return [...(look.refusal ? [look.refusal] : []), ...look.advisories]
+      .map((message) => ({ code: 'check-cannot-run', actionId: action.id, message }));
+  });
 }

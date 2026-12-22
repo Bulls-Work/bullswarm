@@ -4069,3 +4069,18 @@ test('a sign-in failure through the real watcher skips its credential group and 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a check that can never run fails the step before any worker starts, with no attempt', async () => {
+  let started = 0;
+  await withGate('bs-v2-cannotrun-', {
+    action: { id: 'cannot-run', role: 'produce', lane: 'chore', effort: 'low', evidence: [{ type: 'command', cmd: 'acme-no-such-tool --x' }] },
+    plain: true,
+    watches: [() => { started += 1; return good; }],
+  }, ({ result }) => {
+    assert.equal(result.ok, false);
+    assert.equal(result.failureKind, 'unavailable');
+    assert.match(result.why, /^check cannot run: "acme-no-such-tool" is not on the PATH \(acme-no-such-tool --x\); fix the check/);
+    assert.deepEqual(result.attempts, []);
+    assert.equal(started, 0);
+  });
+});
