@@ -134,23 +134,54 @@ function repoFinder() {
   };
 }
 
-// What two work trees of one repository share: its common `.git` folder. A
-// linked worktree's `.git` is a file, `gitdir: <repo>/.git/worktrees/<name>`.
+// What two work trees of one repository share: its common `.git` folder. The
+// `.git` of a linked work tree or a submodule is a file, `gitdir: <folder>`.
+// A linked work tree's folder names the common one in `commondir`; a submodule
+// checked out in a linked work tree lives in `worktrees/<name>/modules/`.
+const GIT_POINTER_MAX_BYTES = 8 * 1024;
+const smallFile = (path) => { const stat = statOf(path); return stat?.isFile() && stat.size <= GIT_POINTER_MAX_BYTES ? readFileSync(path, 'utf8') : null; };
 function commonGitDir(top) {
   const git = join(top, '.git');
   try {
     if (statOf(git)?.isDirectory()) return realpathSync(git);
-    const named = readFileSync(git, 'utf8').match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
-    if (named) return realpathSync(resolve(top, named).replace(/\/worktrees\/[^/]+$/, ''));
+    const named = smallFile(git)?.match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+    if (named) {
+      const folder = realpathSync(resolve(top, named));
+      const common = smallFile(join(folder, 'commondir'))?.trim();
+      if (common) return realpathSync(resolve(folder, common));
+      const [, tree, modules] = /^(.*\/worktrees\/[^/]+)(\/modules\/.*)$/.exec(folder) ?? [];
+      const shared = tree && smallFile(join(tree, 'commondir'))?.trim();
+      return shared ? `${realpathSync(resolve(tree, shared))}${modules}` : folder;
+    }
   } catch { /* no readable .git: the tree stands for itself */ }
   return git;
+}
+
+// The files on disk among `paths`, as one list of copies per file: the same
+// path in two work trees of one repository is one file, seen twice.
+function fileGrouper(repoOf) {
+  const commons = new Map();
+  const identity = (file) => {
+    const top = repoOf(file);
+    if (!top) return file;
+    if (!commons.has(top)) commons.set(top, commonGitDir(top));
+    return `${commons.get(top)}\0${relative(top, file)}`;
+  };
+  return (paths) => {
+    const files = new Map();
+    for (const file of new Set(paths)) {
+      if (!statOf(file)?.isFile()) continue;
+      const key = identity(file);
+      files.set(key, [...(files.get(key) ?? []), file]);
+    }
+    return [...files.values()];
+  };
 }
 
 // The tracked files of each dir inside a git work tree, listed at most once
 // per check (`git ls-files`, relative to the dir). A dir with no git, or any
 // error, lists nothing.
-function trackedLister(dirs, repoOf, run = execFileSync) {
-  const cache = new Map();
+function trackedLister(dirs, group, cache, run = execFileSync) {
   // Per dir: tracked paths grouped by their last segment, so a cite only
   // compares paths with its own file name (final review 7ini5a: a linear scan
   // per cite took ~3 s for 200 cites over 500k files, inside a sync validator).
@@ -164,8 +195,8 @@ function trackedLister(dirs, repoOf, run = execFileSync) {
       for (const rel of String(out).split('\0')) {
         if (!rel) continue;
         const name = rel.slice(rel.lastIndexOf('/') + 1);
-        const group = byName.get(name);
-        if (group) group.push(rel); else byName.set(name, [rel]);
+        const same = byName.get(name);
+        if (same) same.push(rel); else byName.set(name, [rel]);
       }
     } catch { byName.clear(); }
     cache.set(dir, byName);
@@ -175,15 +206,6 @@ function trackedLister(dirs, repoOf, run = execFileSync) {
   // one dir: each is keyed by its real path.
   const real = (dir) => { try { return realpathSync(dir); } catch { return dir; } };
   const roots = [...new Set(dirs.filter(Boolean).map(real))];
-  const commons = new Map();
-  // One file per repository path: the same path in two work trees of one
-  // repository is one file, seen twice.
-  const identity = (file) => {
-    const top = repoOf(file);
-    if (!top) return file;
-    if (!commons.has(top)) commons.set(top, commonGitDir(top));
-    return `${commons.get(top)}\0${relative(top, file)}`;
-  };
   // The tracked files, on disk, whose path ends with `/<path>` (a whole
   // segment), as one list of copies per file.
   return (path) => {
@@ -194,13 +216,7 @@ function trackedLister(dirs, repoOf, run = execFileSync) {
     }
     // A tracked file deleted from the work tree is not a file to cite: only
     // files on disk count, so it neither resolves a cite nor makes one ambiguous.
-    const files = new Map();
-    for (const file of found) {
-      if (!statOf(file)?.isFile()) continue;
-      const key = identity(file);
-      files.set(key, [...(files.get(key) ?? []), file]);
-    }
-    return [...files.values()];
+    return group(found);
   };
 }
 
@@ -210,37 +226,56 @@ const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(p
 
 /**
  * Check the citations in `value`. `dirs` are the step's cwd and add-dirs,
- * `calls` the worker's tool calls this attempt (outside-writes.js `toolCalls`);
- * the files they read or wrote are matched by suffix or bare name. A
- * relative cite with a `/` that still names no file is tried from the top of
- * each git work tree the worker named a path in, then matched against the
- * tracked files of each dir and work tree (`git ls-files`): one file ending
- * with `/<path>` is that file, two or more are bad (`ambiguous`). Returns the attempt's `citations`
+ * `calls` the worker's tool calls this attempt and `earlierCalls` the step's
+ * earlier attempts' (outside-writes.js `toolCalls`); the files they read or
+ * wrote are matched by suffix or bare name. A relative cite with a `/` that still names no file
+ * is matched against the tracked files (`git ls-files`) of `dirs`; if none,
+ * tried from the top of each git work tree the worker named a path in; if
+ * none, matched against the tracked files of those. One file decides, two or
+ * more are bad (`ambiguous`). Returns the attempt's `citations`
  * record: `{ checked, total, resolved, bad: [{cite, why}] (at most 10), why? }`.
  * `checked: false` (why `no reads recorded`) when a cite did not resolve
  * through the dirs and there were no reads to check it against.
  */
-export function checkCitations({ value, dirs = [], calls = [], baseDir = null } = {}) {
+export function checkCitations({ value, dirs = [], calls = [], earlierCalls = [], baseDir = null } = {}) {
   const cites = findCitations(value);
-  const base = baseDir ?? dirs[0] ?? null;
-  const shell = namedPaths(calls ?? [], base);
-  const shellRoots = shell.dirs.slice(0, SHELL_ROOTS_MAX);
+  const context = { dirs, base: baseDir ?? dirs[0] ?? null, linesOf: counter(), repoOf: repoFinder(), lists: new Map() };
+  const own = judgeCites(cites.slice(0, CITATIONS_MAX_CHECKED), calls ?? [], context);
+  // This attempt's own calls judge first. What earlier attempts opened is only
+  // asked about the cites that failed, and only to resolve them: it can never
+  // make a cite worse.
+  const failed = own.verdicts.filter((verdict) => verdict.why);
+  if (failed.length && earlierCalls?.length) {
+    const again = judgeCites(failed.map((verdict) => verdict.item), [...(calls ?? []), ...earlierCalls], context);
+    again.verdicts.forEach((verdict, index) => { if (verdict.resolved) delete failed[index].why; });
+  }
+  const bad = own.verdicts.filter((verdict) => verdict.why).map(({ item, why }) => ({ cite: item.cite, why }));
+  const dropped = own.verdicts.filter((verdict) => verdict.dropped).length;
+  const total = cites.length - dropped;
+  const resolved = own.verdicts.length - dropped - bad.length;
+  if (bad.length && !own.readSomething) return { checked: false, total, resolved, bad: [], why: NO_READS };
+  return { checked: true, total, resolved, bad: bad.slice(0, CITATIONS_BAD_KEPT) };
+}
+
+// Each cite against the dirs and the files `calls` opened:
+// `{ item, resolved }`, `{ item, dropped }` or `{ item, why }`, in order.
+function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
   // Files read through a tool, then paths named in commands (a path may be a file).
-  const files = [...new Set([...readPaths(calls ?? [], base), ...shellRoots])];
-  // A command naming no path (`ls`, relative reads) is not a read we can follow.
-  const readSomething = files.length > 0;
+  const files = [...new Set([...readPaths(calls, base), ...namedPaths(calls, base).dirs.slice(0, SHELL_ROOTS_MAX)])];
   // Folders the worker searched (Grep/Glob `path`, `cd` targets) are roots.
   const roots = files.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
-  const linesOf = counter();
-  const repoOf = repoFinder();
-  const repos = () => [...new Set([...files, ...dirs.filter(Boolean)].map(repoOf).filter(Boolean))].slice(0, REPOS_MAX);
-  let repoTops = null;
-  let trackedEndingWith = null;
-  let resolved = 0;
-  let unresolvedByDirs = 0;
-  let dropped = 0;
-  const bad = [];
-  for (const item of cites.slice(0, CITATIONS_MAX_CHECKED)) {
+  const group = fileGrouper(repoOf);
+  let searches = null;
+  // Where a cite that names no file is looked for, in turn: a shortened path
+  // in the step's own dirs; then, in the repositories the worker named a path
+  // in, the whole path from the top, and a shortened path. The first that
+  // finds a file decides, so a second repository never changes what the
+  // step's own dirs already answer.
+  const searchesInTurn = () => {
+    const tops = [...new Set(files.map(repoOf).filter(Boolean))].slice(0, REPOS_MAX);
+    return [trackedLister(dirs, group, lists), (path) => group(tops.map((top) => join(top, path))), trackedLister(tops, group, lists)];
+  };
+  const judge = (item) => {
     // `./src/a.js` matches a read `/repo/src/a.js`; a leading `../` stays.
     const paths = [item.path, item.alt].filter(Boolean).map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
     const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
@@ -249,7 +284,7 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
       ...roots.map((dir) => join(dir, path)),
     ]));
     const fits = (candidate) => { const known = linesOf(candidate); return known && item.end <= known.lines && item.start >= 1; };
-    if (direct.some(fits) || fromReads.some(fits)) { resolved += 1; continue; }
+    if (direct.some(fits) || fromReads.some(fits)) return { resolved: true };
     let existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
     // Not resolved by the rules above (no file, or a line past its end): a
     // shortened path to exactly one tracked file is that file; two or more
@@ -258,37 +293,27 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
     // points, with a line past its end, stays that file's error (a deeper
     // file with the same tail must not rescue it).
     const shortened = existing ? [] : paths.filter(shortenedCandidate);
-    if (shortened.length) {
-      repoTops ??= repos();
-      trackedEndingWith ??= trackedLister([...dirs, ...repoTops], repoOf);
-      // A whole path from the top of a repository the worker worked in.
-      const whole = shortened.flatMap((path) => repoTops.map((top) => join(top, path)));
-      if (whole.some(fits)) { resolved += 1; continue; }
-      existing = whole.map((candidate) => linesOf(candidate)).find(Boolean);
-    }
     let candidates = [];
-    for (const path of existing ? [] : shortened) {
-      candidates = trackedEndingWith(path);
-      if (candidates.length) break;
+    if (shortened.length) {
+      searches ??= searchesInTurn();
+      for (const search of searches) {
+        candidates = shortened.map(search).find((found) => found.length) ?? [];
+        if (candidates.length) break;
+      }
     }
+    if (candidates.length > 1) return { why: `ambiguous: ${candidates.length} files end with ${item.path}` };
     if (candidates.length === 1) {
-      if (candidates[0].some(fits)) { resolved += 1; continue; }
+      if (candidates[0].some(fits)) return { resolved: true };
       existing = candidates[0].map((candidate) => linesOf(candidate)).find(Boolean);
-    } else if (candidates.length > 1) {
-      unresolvedByDirs += 1;
-      bad.push({ cite: item.cite, why: `ambiguous: ${candidates.length} tracked files end with ${item.path}` });
-      continue;
     }
     // A bare dotted name that is no file anywhere (`redis.svc:6379`,
     // `api.myhost:8080`) is a host:port, not a cite.
-    if (!existing && !item.path.includes('/')) { dropped += 1; continue; }
-    unresolvedByDirs += 1;
+    if (!existing && !item.path.includes('/')) return { dropped: true };
     const past = item.start < 1 ? item.start : item.end;
-    bad.push({ cite: item.cite, why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' });
-  }
-  const total = cites.length - dropped;
-  if (unresolvedByDirs > 0 && !readSomething) return { checked: false, total, resolved, bad: [], why: NO_READS };
-  return { checked: true, total, resolved, bad: bad.slice(0, CITATIONS_BAD_KEPT) };
+    return { why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' };
+  };
+  // A command naming no path (`ls`, relative reads) is not a read we can follow.
+  return { verdicts: cites.map((item) => ({ item, ...judge(item) })), readSomething: files.length > 0 };
 }
 
 /** The failure `why` for a record with bad cites: up to 3 named, then `and N others`. */

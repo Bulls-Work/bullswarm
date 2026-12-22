@@ -19,7 +19,7 @@ import { reportUsageError } from '../lib/json-usage-error.js';
 import { changeStepHint, rerunStepHint } from './step-change-hint.js';
 import { loadPoolLabels, withPoolLabels } from '../lib/pool-labels.js';
 import { flagErrors } from './workflow-flags.js';
-import { BULLSWARM_DIR, drivableRunRefusal } from './cli-run-lookup.js';
+import { BULLSWARM_DIR, drivableRunRefusal, goalCwdIssue } from './cli-run-lookup.js';
 import { routePoolIssues, configuredPools } from './cli-pool-checks.js';
 import { launchDetachedResume } from './cli-launch.js';
 import { formatDeadline, isResetHeld } from './reset-wait.js';
@@ -263,6 +263,9 @@ export async function rerunV2Step({
   const features = runFeatureFlags(readRunFeatures(resolved.runDir));
   const precheck = planV2Revision(state, body, { features });
   if (!precheck.ok) return { code: 2, status: 'rejected', issues: precheck.issues, ...base };
+  // Before anything is written: applied offline, the rerun relaunches a kernel in the goal cwd.
+  const cwdIssue = goalCwdIssue(resolved.runDir, id);
+  if (cwdIssue) return stepError(1, `${cwdIssue}; nothing was rerun`, base);
 
   const request = createRevisionRequest(body, { source: 'step-rerun', now });
   const intent = handoffFrom ? requestStepRestart(resolved.runDir, {
@@ -344,6 +347,9 @@ export async function acceptV2Step({
   const acceptedRequirements = kind === 'requirements'
     ? (named.length ? named : planned.requirements.map((entry) => entry.id).filter((entryId) => !before.has(entryId)))
     : named;
+  // Before anything is written: applied offline, the accept relaunches a kernel in the goal cwd.
+  const cwdIssue = goalCwdIssue(resolved.runDir, id);
+  if (cwdIssue) return stepError(1, `${cwdIssue}; nothing was accepted`, base);
   const request = createRevisionRequest(body, { source: 'step-accept', now });
   let outcome;
   try { outcome = await reviseV2Program({ bullswarmDir, runId: state.runId, request, waitMs, pollMs, now }); }

@@ -147,7 +147,8 @@ acceptAll.checksNoAnswer = true;
  *
  * 0.42: an answer that passes its schema gets its file:line citations checked
  * (citations.js) against the step's cwd (`answerBrief`'s `targetDir`), `dirs`
- * (add-dirs), and the files the worker read in its stream. The record goes on
+ * (add-dirs), and the files the worker read in this
+ * attempt's stream or the step's earlier ones. The record goes on
  * the attempt as `citations`; a cite that does not resolve fails the attempt
  * as `bad-citation`. `action.citations === false` or `citations: false` here
  * turns the check off.
@@ -185,9 +186,10 @@ export function stepAnswerHooks(action, { attempt = () => null, dirs = [], citat
       const cited = checkCitations({
         value: checked.answer,
         dirs: [...new Set([cwd, ...dirs].filter(Boolean))],
+        calls: where?.streamFile ? toolCalls(where.streamFile) : [],
         // A retry often answers from the first try's reading: the files the
-        // step's earlier attempts opened count for it too.
-        calls: [...(where?.streamFile ? toolCalls(where.streamFile) : []), ...earlierStreams(where?.streamFile).flatMap(toolCalls)],
+        // step's earlier attempts opened can resolve a cite too.
+        earlierCalls: earlierStreams(where?.streamFile).flatMap(toolCalls),
         baseDir: cwd,
       });
       if (target) target.citations = cited;

@@ -2,13 +2,33 @@
 
 ## Unreleased
 
-- Citation check: a step that ran in a notes folder and read code in a repository elsewhere failed `bad citation` for real files there, because only the step's own folders were searched. A cite is now also tried in every git repository the worker named a path in: from its top folder, then as a shortened path that fits exactly one tracked file. The same file in two work trees of one repository counts once. A path that fits no file, or several, is still refused.
-- Citation check: a step's automatic retry often answers from what the first try read, so its cites failed `no such file`. The files the step's earlier attempts opened now count too.
-- A worker whose answer's citations will be checked is told so up front, and to write whole paths.
 - A pool that keeps failing with provider errors is held. On 18 Dec 2026 one pool failed 208 jobs in a row with `provider stream reported error`, and jobs kept going to it. Now 8 provider errors in a row on one pool, across all runs on the machine, keep it out of every pick, pins included, for 15 minutes, then 30, then 60; after that one trial job goes to it. A success, or a failure that shows the provider answered, ends the hold; a pool that only fails now and then is never held. `bullswarm pools` and a step's no-pool reason say `8 provider errors in a row, last 3m ago`; `bullswarm strategy unhold <pool> --yes` ends it by hand.
 - A login Claude Code refuses is now known. Since 20 Dec 2026 Claude Code has answered one login with `oauth_org_not_allowed` ("Claude Code can't use your Claude subscription"), and `bullswarm pools` still said `ready`. Now that attempt ends with `Claude refused this login: no seat or plan for Claude Code (oauth_org_not_allowed)`, goes to another pool at once, and holds the pool and every pool on the same login after one job, pins included: `bullswarm pools` says `login refused (no seat or plan), last 3m ago`. A trial job that works ends it; a good meter read does not. Ordinary sign-in failures and usage limits work as before.
 - `provider stream reported error` now names the error when the stream gave one: `provider stream reported error: MODEL_DOWNGRADE_REJECTED (HTTP 502)`, with links, keys and e-mail addresses left out. The provider-error hold shows it too: `8 provider errors in a row (MODEL_DOWNGRADE_REJECTED), last 3m ago`.
 - `bullswarm pools` shows a hold you set with `strategy hold` before the automatic provider-error hold.
+
+## 0.43.8 — Citations in other repositories; runs whose folder was deleted
+
+- Citation check: a step that ran in a notes folder and read code in a repository elsewhere failed `bad citation` for real files there, because only the step's own folders were searched. When the step's own folders have no such file, the cite is now tried in the git repositories the worker named a path in (at most 20): from the top folder, then as a shortened path. It must fit exactly one file. The same file in two work trees of one repository counts once. A path that fits no file, or several, is still refused.
+- Citation check: a step's automatic retry often answers from what the first try read, so its cites failed `no such file`. The files the step's earlier attempts (at most 5) opened now count too.
+- A worker whose answer's citations will be checked is told so up front, and to write whole paths.
+- A run whose goal cwd was removed is no longer stranded. `workflow
+  continue`, `step rerun` and `step accept` refuse before they write anything
+  (`goal cwd is not an existing directory: …; nothing was continued`), as
+  `workflow add` does. Before, they applied the change, set the run running
+  and could not relaunch its kernel, so the run was left interrupted.
+  `workflow cancel` finalizes any run whose kernel stopped, a v3 run
+  included, as its help says: before, it pointed an interrupted v3 run at
+  `resume`, which refuses a run whose goal cwd is gone, so nothing could
+  finish it. A kernel that is alive but silent still holds its lease and is
+  left to stop itself.
+- A relaunched kernel that fails is reported. A spawn failure (`spawn …
+  ENOENT`) was read before Node delivered it, so `continue`, `add`, `step
+  rerun`, `step accept` and `resume` printed `kernel relaunched` and exited
+  0; a child that exits before it takes over the run (another kernel holds
+  the lease) is now an error with its own stderr line, not `resumed
+  independently`. A continue whose kernel does not relaunch exits 1 (it
+  exited 0).
 
 ## 0.43.7 — Workers run one test command at a time; your own worker rules
 

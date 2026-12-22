@@ -188,7 +188,7 @@ test('1219: two tracked files ending with the cited path are ambiguous, never pi
   const repo = gitTree({ 'README.md': 3, 'apps/web/routes/a.ts': 20, 'apps/api/routes/a.ts': 20 });
   const record = checkCitations({ value: 'routes/a.ts:3', dirs: [repo], calls: someRead(repo) });
   assert.equal(record.resolved, 0);
-  assert.deepEqual(record.bad, [{ cite: 'routes/a.ts:3', why: 'ambiguous: 2 tracked files end with routes/a.ts' }]);
+  assert.deepEqual(record.bad, [{ cite: 'routes/a.ts:3', why: 'ambiguous: 2 files end with routes/a.ts' }]);
 });
 
 test('1219: a dir with no git, a non-segment suffix, and an untracked file stay "no such file"', () => {
@@ -279,7 +279,7 @@ test('1222: in that repository an invented path, a line past the end and a path 
   const why = (cite) => checkFrom(notes, cite, someRead(repo)).bad[0]?.why;
   assert.equal(why('src/a/gone.ts:1'), 'no such file');
   assert.equal(why('made/up/view.ts:1'), 'no such file');
-  assert.equal(why('a/view.ts:50'), 'ambiguous: 2 tracked files end with a/view.ts');
+  assert.equal(why('a/view.ts:50'), 'ambiguous: 2 files end with a/view.ts');
   // The whole path is that file: src/x/a/view.ts, long enough, does not rescue it.
   assert.equal(why('src/a/view.ts:50'), 'line 50 past the end (9 lines)');
 });
@@ -298,5 +298,77 @@ test('1222: one file in two work trees of a repository is one file; in two repos
   execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', linked]);
   assert.deepEqual(checkFrom(notes, 'lib/one.ts:9', [...someRead(repo), ...someRead(linked)]).bad, []);
   const stranger = gitTree({ 'README.md': 3, 'src/lib/one.ts': 9 });
-  assert.equal(checkFrom(notes, 'lib/one.ts:9', [...someRead(repo), ...someRead(stranger)]).bad[0].why, 'ambiguous: 2 tracked files end with lib/one.ts');
+  assert.equal(checkFrom(notes, 'lib/one.ts:9', [...someRead(repo), ...someRead(stranger)]).bad[0].why, 'ambiguous: 2 files end with lib/one.ts');
+});
+
+test('1222: another repository the worker opened never changes what the step\'s own folder answers', () => {
+  const own = realpathSync(gitTree({ 'README.md': 3, 'src/routes/documents.ts': 20, 'notes/deep/lib/a.js': 100, 'lib/a.js': 10, 'notes/x.md': 1 }));
+  const other = gitTree({ 'README.md': 3, 'app/routes/documents.ts': 20, 'routes/documents.ts': 20 });
+  assert.deepEqual(checkFrom(own, 'routes/documents.ts:5', someRead(other)).bad, []);
+  // From a subfolder: its own tracked file, not the one at the repository's top.
+  const read = [{ tool: 'Read', args: { file_path: join(own, 'notes/x.md') } }];
+  assert.deepEqual(checkFrom(join(own, 'notes'), 'lib/a.js:50', read).bad, []);
+});
+
+test('1222: a whole path that two repositories have is ambiguous, and neither rescues the other', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3, 'src/a.js': 10 });
+  const other = gitTree({ 'README.md': 3, 'src/a.js': 3 });
+  for (const line of [2, 5]) {
+    assert.match(checkFrom(notes, `src/a.js:${line}`, [...someRead(repo), ...someRead(other)]).bad[0].why, /^ambiguous: 2 /);
+  }
+  assert.match(checkFrom(notes, 'src/a.js:5', someRead(other)).bad[0].why, /line 5 past the end \(3 lines\)/);
+});
+
+test('1222: a file only an earlier attempt read can resolve a cite, never refuse it', () => {
+  const own = gitTree({ 'README.md': 3, 'pkg/src/a.js': 100 });
+  const other = gitTree({ 'src/a.js': 10 });
+  const read = [{ tool: 'Read', args: { file_path: join(other, 'src/a.js') } }];
+  const check = (line) => checkCitations({ value: `src/a.js:${line}`, dirs: [own], baseDir: own, calls: someRead(own), earlierCalls: read });
+  assert.deepEqual(check(50), { checked: true, total: 1, resolved: 1, bad: [] });
+  assert.deepEqual(check(5).bad, []);
+  assert.match(check(500).bad[0].why, /past the end \(100 lines\)/);
+});
+
+test('1222: a file of a submodule seen in two work trees of one repository is one file; a .git that is no file or folder is left alone', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bs-cite-sub-')));
+  const tree = (name, gitdir) => {
+    mkdirSync(join(root, name, 'sub', 'lib'), { recursive: true });
+    writeFileSync(join(root, name, 'sub', '.git'), `gitdir: ${gitdir}\n`);
+    writeFileSync(join(root, name, 'sub', 'lib', 'q.js'), 'one\ntwo\n');
+    return { tool: 'Read', args: { file_path: join(root, name, 'sub', 'lib', 'other.js') } };
+  };
+  mkdirSync(join(root, 'main/.git/modules/sub'), { recursive: true });
+  mkdirSync(join(root, 'main/.git/worktrees/two/modules/sub'), { recursive: true });
+  writeFileSync(join(root, 'main/.git/worktrees/two/commondir'), '../..\n');
+  // A bare repository's folder is not named `.git`.
+  for (const name of ['b1', 'b2']) {
+    mkdirSync(join(root, `bare.git/worktrees/${name}/modules/sub`), { recursive: true });
+    writeFileSync(join(root, `bare.git/worktrees/${name}/commondir`), '../..\n');
+  }
+  const calls = [tree('main', join(root, 'main/.git/modules/sub')), tree('two', '../../main/.git/worktrees/two/modules/sub')];
+  const notes = mkdtempSync(join(tmpdir(), 'bs-cite-notes-'));
+  assert.deepEqual(checkFrom(notes, 'lib/q.js:2', calls).bad, []);
+  const bare = ['b1', 'b2'].map((name) => tree(name, join(root, `bare.git/worktrees/${name}/modules/sub`)));
+  assert.deepEqual(checkFrom(notes, 'lib/q.js:2', bare).bad, []);
+  assert.match(checkFrom(notes, 'lib/q.js:2', [calls[0], bare[0]]).bad[0].why, /^ambiguous: 2 /);
+  for (const name of ['p', 'r']) { mkdirSync(join(root, name, 'lib'), { recursive: true }); writeFileSync(join(root, name, 'lib', 's.js'), 'one\n'); execFileSync('mkfifo', [join(root, name, '.git')]); }
+  const fifo = ['p', 'r'].map((name) => ({ tool: 'Read', args: { file_path: join(root, name, 'x') } }));
+  assert.equal(checkFrom(notes, 'lib/s.js:1', fifo).bad.length, 1);
+});
+
+test('1222: earlier attempts never make a cite worse: another repository, a shorter file of that name, no reads of its own', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3, 'src/x.js': 10, 'src/lib/y.js': 10 });
+  const other = gitTree({ 'other.md': 1, 'src/x.js': 10, 'pkg/lib/y.js': 10, 'config.yaml': 3 });
+  const earlierCalls = ['other.md', 'config.yaml'].map((name) => ({ tool: 'Read', args: { file_path: join(other, name) } }));
+  const check = (value, calls) => { const base = { value, dirs: [notes], baseDir: notes, calls }; return [checkCitations(base), checkCitations({ ...base, earlierCalls })]; };
+  for (const value of ['src/x.js:5', 'lib/y.js:5', 'config.yaml:40 and README.md:1']) {
+    const [alone, withEarlier] = check(value, someRead(repo));
+    assert.deepEqual(alone.bad, [], value);
+    assert.deepEqual(withEarlier, alone, value);
+  }
+  const [alone, withEarlier] = check('zz/none.js:2', []);
+  assert.equal(alone.checked, false);
+  assert.deepEqual(withEarlier, alone);
+  // It still helps: only the earlier attempt knows the repository.
+  assert.deepEqual(checkCitations({ value: 'pkg/lib/y.js:5', dirs: [notes], baseDir: notes, calls: someRead(repo), earlierCalls }).bad, []);
 });

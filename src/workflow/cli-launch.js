@@ -3,7 +3,7 @@
 // resume, waiting until the child holds the run and then printing how to
 // watch it.
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, openSync, closeSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, openSync, closeSync, fstatSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { newRunId, isProcessAlive } from './short-id.js';
@@ -66,8 +66,9 @@ function spawnDetachedGoalChild(goalDir, argv, cwd) {
   let child;
   // Spawn failures (a cwd removed since launch, an unusable node binary) are
   // reported as an 'error' event, not thrown; without a listener they would
-  // crash this process after state was already mutated.
-  const launch = { child: null, stdoutPath, stderrPath, error: null, exited: false };
+  // crash this process after state was already mutated. stderrStart marks
+  // where this child's own stderr begins in the shared log.
+  const launch = { child: null, stdoutPath, stderrPath, stderrStart: fstatSync(stderrFd).size, error: null, exited: false };
   try {
     child = spawn(process.execPath, [resolve(process.argv[1]), ...argv], {
       cwd,
@@ -87,21 +88,40 @@ function spawnDetachedGoalChild(goalDir, argv, cwd) {
   return launch;
 }
 
-function assertDetachedChildLaunched(launch, runId) {
-  if (!launch.error) return;
-  throw new Error(`could not launch the detached kernel for ${runId}: ${launch.error.message}; resume it manually with bullswarm workflow goal --resume ${runId}`);
+// A failed spawn leaves child.pid undefined and emits its 'error' on a later
+// tick: a caller whose wait returned without yielding (an undefined pid is
+// never alive) would read no error yet. Wait one turn of the event loop first.
+async function assertDetachedChildLaunched(launch, runId) {
+  if (launch.child?.pid === undefined && !launch.error) await new Promise((done) => setImmediate(done));
+  if (!launch.error && launch.child?.pid !== undefined) return;
+  throw new Error(`could not launch the detached kernel for ${runId}: ${launch.error?.message ?? 'the process did not start'}; resume it manually with bullswarm workflow goal --resume ${runId}`);
+}
+
+// The child's last message in its stderr log, or null: stack frames and the
+// `Node.js v…` footer an uncaught exception ends with are skipped.
+function childStderrLine(launch) {
+  try {
+    const lines = readFileSync(launch.stderrPath).subarray(launch.stderrStart ?? 0).toString('utf8').split('\n')
+      .map((line) => line.trimEnd()).filter((line) => line && !/^\s+at /.test(line) && !/^Node\.js v\d/.test(line));
+    return lines.at(-1) ?? null;
+  } catch { return null; } // the log is context for an error already being reported
 }
 
 // A relaunched run already has state.json, still naming the kernel that
 // stopped. Until the new kernel records itself, a watcher started next would
-// see that dead pid and call the run interrupted, so wait for the handover
-// (or for the child to die, which assertDetachedChildLaunched then reports).
+// see that dead pid and call the run interrupted, so wait for the handover,
+// or for the child to die (launchDetachedResume then reports it).
 async function waitForKernelTakeover(runId, pid, { attempts = 400 } = {}) {
   const statePath = join(BULLSWARM_DIR(), 'workflows', runId, 'state.json');
   let state = null;
   for (let i = 0; i < attempts; i++) {
     try { state = JSON.parse(readFileSync(statePath, 'utf8')); } catch { /* atomic state write in progress */ }
-    if (state?.runner?.pid === pid || !isProcessAlive(pid)) return state;
+    if (state?.runner?.pid === pid) return state;
+    if (!isProcessAlive(pid)) {
+      // It may have taken over and exited since the read above.
+      try { state = JSON.parse(readFileSync(statePath, 'utf8')); } catch { /* keep the last read */ }
+      return state;
+    }
     await new Promise((resolvePromise) => setTimeout(resolvePromise, 25));
   }
   return state;
@@ -173,7 +193,12 @@ export async function launchDetachedResume(doc, runId, opts) {
     stderrPath,
   }, null, 2)}\n`);
   const state = await waitForKernelTakeover(runId, child.pid);
-  assertDetachedChildLaunched(spawned, runId);
+  await assertDetachedChildLaunched(spawned, runId);
+  // A child that is gone without ever recording itself as the runner never
+  // became the kernel (another kernel holds the lease, the state is invalid).
+  if (state?.runner?.pid !== child.pid && !detachedChildAlive(spawned)) {
+    throw new Error(`the kernel relaunched for ${runId} exited before it took over the run: ${childStderrLine(spawned) ?? 'it printed nothing'}; its log: ${stderrPath}`);
+  }
   const token = state?.shortId ?? runId;
   const control = programControl(state?.program);
   const launch = {
@@ -235,7 +260,7 @@ export async function launchDetachedGoal(doc, opts, {
   const state = await waitForState(runId, {
     childAlive: () => detachedChildAlive(spawned, { processAlive }),
   });
-  assertDetachedChildLaunched(spawned, runId);
+  await assertDetachedChildLaunched(spawned, runId);
   const callerPlanner = v2PlannerMode(doc) === 'caller';
   const token = state?.shortId ?? runId;
   const control = programControl(initialPlannerResponse);
