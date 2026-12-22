@@ -25,7 +25,7 @@ const STATE = {
   version: 1, pools: { echo: { enabled: true } }, incumbents: {}, decisionLog: [],
   config: { depthLimit: 2, callerName: 'claude-code', testFixturesMigrated: true },
 };
-const POOLS = [{ name: 'claude-code:wati' }, { name: 'claude-code:acme' }, { name: 'codex' }];
+const POOLS = [{ name: 'claude-code:work' }, { name: 'claude-code:acme' }, { name: 'codex' }];
 
 function fixture(t, labels) {
   const root = mkdtempSync(join(tmpdir(), 'bs-use-pool-'));
@@ -42,7 +42,7 @@ function fixture(t, labels) {
   return { home, repo };
 }
 
-async function realRun(t, args, { json = false, labels = { 'claude-code:wati': 'claude-code:w' } } = {}) {
+async function realRun(t, args, { json = false, labels = { 'claude-code:work': 'claude-code:w' } } = {}) {
   const f = fixture(t, labels);
   const saved = { home: process.env.BULLSWARM_HOME, depth: process.env.BULLSWARM_DEPTH, log: console.log, error: console.error };
   const stdout = [];
@@ -83,8 +83,8 @@ test('run --use-pool <label> resolves to the pool id with a note on stderr', asy
   for (const json of [false, true]) {
     const r = await realRun(t, ['--use-pool', 'claude-code:w'], { json });
     assert.equal(r.code, 0);
-    assert.deepEqual(r.calls[0].request.route.pools.use, ['claude-code:wati']);
-    assert.ok(r.stderr.includes('note: --use-pool label "claude-code:w" is pool claude-code:wati'), r.stderr.join('\n'));
+    assert.deepEqual(r.calls[0].request.route.pools.use, ['claude-code:work']);
+    assert.ok(r.stderr.includes('note: --use-pool label "claude-code:w" is pool claude-code:work'), r.stderr.join('\n'));
     assert.deepEqual(r.stdout.filter((line) => line.includes('note:')), []);
   }
 });
@@ -93,25 +93,25 @@ test('run --use-pool with a name that is no pool and no label exits 2 before any
   const r = await realRun(t, ['--use-pool', 'no-such']);
   assert.equal(r.code, 2);
   assert.equal(r.calls.length, 0);
-  assert.ok(r.stderr.includes('--use-pool no-such matches no pool or pool label (pools: claude-code:acme, claude-code:wati, codex)'), r.stderr.join('\n'));
+  assert.ok(r.stderr.includes('--use-pool no-such matches no pool or pool label (pools: claude-code:acme, claude-code:work, codex)'), r.stderr.join('\n'));
 });
 
 test('run --use-pool with --avoid-pool takes the avoided pools out; nothing left exits 2', async (t) => {
-  const kept = await realRun(t, ['--use-pool', 'claude-code:w,codex', '--avoid-pool', 'claude-code:wati']);
+  const kept = await realRun(t, ['--use-pool', 'claude-code:w,codex', '--avoid-pool', 'claude-code:work']);
   assert.equal(kept.code, 0);
   assert.deepEqual(kept.calls[0].request.route.pools.use, ['codex']);
-  assert.deepEqual(kept.calls[0].request.route.pools.avoid, ['claude-code:wati']);
-  const none = await realRun(t, ['--use-pool', 'claude-code:w', '--avoid-pool', 'claude-code:wati']);
+  assert.deepEqual(kept.calls[0].request.route.pools.avoid, ['claude-code:work']);
+  const none = await realRun(t, ['--use-pool', 'claude-code:w', '--avoid-pool', 'claude-code:work']);
   assert.equal(none.code, 2);
   assert.equal(none.calls.length, 0);
-  assert.ok(none.stderr.includes('--use-pool claude-code:w with --avoid-pool claude-code:wati leaves no pool to run on'), none.stderr.join('\n'));
+  assert.ok(none.stderr.includes('--use-pool claude-code:w with --avoid-pool claude-code:work leaves no pool to run on'), none.stderr.join('\n'));
   const same = await realRun(t, ['--use-pool', 'codex', '--avoid-pool', 'codex']);
   assert.equal(same.code, 2);
   assert.equal(same.calls.length, 0);
 });
 
 test('run --use-provider given a pool label or id exits 2 and points at --use-pool', async (t) => {
-  for (const name of ['claude-code:w', 'claude-code:wati']) {
+  for (const name of ['claude-code:w', 'claude-code:work']) {
     const r = await realRun(t, ['--use-provider', name]);
     assert.equal(r.code, 2);
     assert.equal(r.calls.length, 0);
