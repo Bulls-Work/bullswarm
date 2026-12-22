@@ -25,7 +25,7 @@ import { readMeterHistory } from '../meters/registry.js';
 // One strict numeric coercion for the whole codebase (src/lib/num.js): a
 // missing measurement stays null instead of becoming a confident zero.
 import { finiteOrNull as num } from './num.js';
-import { DECISION_LOG_ARCHIVE, resolveDecisionLog } from './state.js';
+import { DECISION_LOG_ARCHIVE, resolveLeanDecisionLog } from './state.js';
 
 /**
  * Floor on any expected duration. Under-estimating an assignment's length
@@ -230,7 +230,7 @@ export function isDurationSample(row) {
 export function expectedMinutesFor(assignment = {}, opts = {}) {
   const lane = assignment.lane ?? null;
   const effort = assignment.effort ?? assignment.effortTier ?? null;
-  const log = resolveDecisionLog(opts.decisionLog, opts.bullswarmDir);
+  const log = resolveLeanDecisionLog(opts.decisionLog, opts.bullswarmDir);
 
   const minutes = [];
   for (const entry of log) {
@@ -435,7 +435,7 @@ export function workerMinutesForPool(pool, fromMs, toMs, opts = {}) {
   const to = num(toMs);
   if (name == null || from == null || to == null || to <= from) return 0;
   const { inflight = null, nowMs = Date.now() } = opts;
-  const decisionLog = resolveDecisionLog(opts.decisionLog, opts.bullswarmDir);
+  const decisionLog = resolveLeanDecisionLog(opts.decisionLog, opts.bullswarmDir);
 
   let minutes = 0;
   const windows = poolWindows(decisionLog).get(name);
@@ -674,7 +674,7 @@ function currentUsedPct(pool, key, rate) {
 export function attachSpend(pools, opts = {}) {
   const list = Array.isArray(pools) ? pools : [];
   const { inflight = null, nowMs = Date.now() } = opts;
-  const decisionLog = resolveDecisionLog(opts.decisionLog, opts.bullswarmDir);
+  const decisionLog = resolveLeanDecisionLog(opts.decisionLog, opts.bullswarmDir);
   const historyOf = historyResolver(opts);
 
   for (const pool of list) {

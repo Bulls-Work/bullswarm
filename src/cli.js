@@ -7,7 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { expiringSoonView, fiveHourElapsedPct, formatResetsIn } from './lib/route.js';
-import { loadState, readDecisionLog, assertDepthAllowed } from './lib/state.js';
+import { loadState, readDecisionLog, readLeanDecisionLog, assertDepthAllowed } from './lib/state.js';
 import { buildPoolsLive, loadConnectors } from './lib/config.js';
 import { getAllMeterReadings } from './meters/registry.js';
 import { guessedRefusalWindow, refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
@@ -287,7 +287,7 @@ async function livePools(now, { force = false, only = null } = {}) {
   // Current cross-process load, from the shared ledger rather than this
   // process's own memory: work another Bullswarm started still shows here —
   // plus the spend rates that turn that load into a projected utilization.
-  attachForecast(pools, getBullswarmDir(), { now, decisionLog: readDecisionLog(getBullswarmDir(), state) });
+  attachForecast(pools, getBullswarmDir(), { now, decisionLog: readLeanDecisionLog(getBullswarmDir(), state) });
   return pools;
 }
 

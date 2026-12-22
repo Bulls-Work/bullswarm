@@ -12,7 +12,7 @@ import { tokensModel } from '../src/workflow/tokens-model.js';
 import { statsLines } from '../src/workflow/stats-view.js';
 import { attemptMetric } from '../src/workflow/metrics.js';
 import { workerMinutesForPool, attemptWindow, poolWindows } from '../src/lib/spend.js';
-import { readDecisionLog, readArchivedDecisionLog, decisionLogArchivePath, DECISION_LOG_ARCHIVE } from '../src/lib/state.js';
+import { readDecisionLog, readLeanDecisionLog, readArchivedDecisionLog, decisionLogArchivePath, DECISION_LOG_ARCHIVE } from '../src/lib/state.js';
 import { catalogRows } from '../src/workflow/dashboard-rows.js';
 import { watchOnce } from '../src/lib/watch.js';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
@@ -123,6 +123,7 @@ function countRowReads(rows) {
   const counter = { reads: 0 };
   for (const row of rows) {
     for (const [key, value] of Object.entries(row)) {
+      if (key === 'toJSON') continue; // the lean row's guard against being written
       Object.defineProperty(row, key, { enumerable: true, configurable: true, get() { counter.reads += 1; return value; } });
     }
   }
@@ -165,7 +166,8 @@ test('R2: a reload through bullswarmDir (resolveDecisionLog) does not walk the a
   const home = mkdtempSync(join(tmpdir(), 'bs-rv041-r2-'));
   try {
     writeArchive(home, Array.from({ length: 400 }, (_, i) => decision(i)));
-    const counter = countArchiveReads(home);
+    // This path reads the lean rows, so the getters go on those.
+    const counter = countRowReads(readLeanDecisionLog(home, { decisionLog: [] }));
     const now = T0 + 300 * HOUR;
     const reload = () => workerMinutesForPool('cf:glm', T0, T0 + 100 * HOUR, { bullswarmDir: home, nowMs: now });
     const first = reload();

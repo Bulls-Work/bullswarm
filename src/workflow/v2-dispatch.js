@@ -13,7 +13,7 @@ import {
   PACING_FORECAST_BLOCK_PCT, expiringSoonView, pickPool,
 } from '../lib/route.js';
 import {
-  assertDepthAllowed, childDepthEnv, loadState, resolveDecisionLog, updateState, upstreamGroupOf,
+  assertDepthAllowed, childDepthEnv, loadState, resolveLeanDecisionLog, updateState, upstreamGroupOf,
 } from '../lib/state.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { watchOnce } from '../lib/watch.js';
@@ -603,7 +603,7 @@ async function dispatchUncapped({
   const safeCoreState = () => {
     try { return loadCoreState(bullswarmDir); } catch { return null; }
   };
-  const coreDecisionLog = () => resolveDecisionLog(safeCoreState()?.decisionLog, bullswarmDir);
+  const coreDecisionLog = () => resolveLeanDecisionLog(safeCoreState()?.decisionLog, bullswarmDir);
   // Operator-configurable, read once: the flat surplus cost of an in-flight
   // agent on a pool whose pacing-window spend rate nobody has measured yet.
   const inflightPenaltyPct = inflightPenaltyFrom(safeCoreState());
@@ -1087,7 +1087,7 @@ async function dispatchUncapped({
     const attemptSilenceSec = attemptSilenceTimeoutSec(
       pool,
       effort,
-      resolveDecisionLog(coreState?.decisionLog, bullswarmDir),
+      resolveLeanDecisionLog(coreState?.decisionLog, bullswarmDir),
       configuredSilenceTimeoutSec,
       silenceOverride,
     );

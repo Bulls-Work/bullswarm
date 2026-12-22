@@ -13,7 +13,7 @@ import {
   isReasoningLevel, REASONING_LEVELS, resolveReasoningLevel, suggestedReasoningLevel,
 } from './reasoning.js';
 import { attemptWindow, isDurationSample } from './spend.js';
-import { resolveDecisionLog } from './state.js';
+import { resolveLeanDecisionLog } from './state.js';
 import { pacingWindowFor, windowSpent } from '../meters/framework.js';
 // The canonical lane/effort tables. Imported, never restated: see
 // TIER_CONTEXTS below for the tier -> lane derivation they feed.
@@ -785,7 +785,7 @@ function medianOf(values) {
  * duration still counts as a dispatch but contributes no minutes.
  */
 export function rungRecord(decisionLog, pool, tier) {
-  const rows = resolveDecisionLog(decisionLog)
+  const rows = resolveLeanDecisionLog(decisionLog)
     .filter((entry) => decisionPool(entry) === pool && decisionEffort(entry) === tier);
   if (!rows.length) return null;
   // Minutes come only from dispatches that ran their course: a stall is a
