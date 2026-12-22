@@ -1,6 +1,7 @@
 // A dead sign-in seen by the meter keeps the pool out of the pick, and a
 // refusal at start (a sign-in failure or a model the plan does not include,
 // before any work) is picked again without spending the step's one retry.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -2,6 +2,7 @@
 // a run given `--variant max` printed `opencode run --help` and stopped. The
 // level now rides on the model value: `--model cf/deepseek-v4.1-flash#max`.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { argvWithModel } from '../src/lib/worker-argv.js';

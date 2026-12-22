@@ -27,6 +27,7 @@
 //        ongoing run without --force; deletes with both flags.
 //   I12. `workflow resume <shortId>` resolves through the same resolver.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';

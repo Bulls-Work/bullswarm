@@ -3,6 +3,7 @@
 // gate or an out-of-rounds loop with the command that moves it, and loop
 // rounds read out of `workflow watch` / `workflow wait` output. The inputs
 // are real outputs of a grok run (tests/fixtures/v3-runs).
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

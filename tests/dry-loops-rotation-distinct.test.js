@@ -2,6 +2,7 @@
 // several non-functional areas), and coverRounds names the real first round
 // by which every area has been reviewed. Made-up area names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FINDINGS_ANSWER, coverRounds, isNonFunctionalArea, roundAreas } from '../src/workflow/dry-loops.js';

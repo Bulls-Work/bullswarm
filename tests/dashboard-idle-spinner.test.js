@@ -2,6 +2,7 @@
 // it spins: on an idle Runs page that was most of the dashboard's idle CPU
 // (profile 28 Nov: Runs page 11-22%, target under 10%). A tick now paints only
 // when the last frame shows a spinner.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

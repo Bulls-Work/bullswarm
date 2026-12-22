@@ -3,6 +3,7 @@
 // signed out only said "no classified model". Temporary folders and stub
 // command files only: no real claude, no keychain, no network.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

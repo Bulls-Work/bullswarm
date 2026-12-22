@@ -2,6 +2,7 @@
 // step rerun and add paths of a v3 run: which earlier attempts count as
 // produced, when "unknown" survives, and why an isolated dispatch only trusts
 // integrated work.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

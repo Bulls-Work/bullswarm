@@ -2,6 +2,7 @@
 // (0.35.2 requirement 1). The worker is a stub; its transcript is the real
 // Codex rollout fixture plus the prompt row the codex connector sends.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -2,6 +2,7 @@
 // program step comes back to the caller. The states here are small hand-built
 // program runs with made-up pools (pool-a, pool-b, luna-1, luna-2) and paths.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

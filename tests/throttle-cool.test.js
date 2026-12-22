@@ -1,5 +1,6 @@
 // A transient rate limit cools its pool for every pick (src/lib/throttle-cool.js).
 // Pure state objects and a fixed clock; no home, no workers.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

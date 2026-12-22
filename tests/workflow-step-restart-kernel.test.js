@@ -5,6 +5,7 @@
 // controllable stand-in whose held step honors shouldCancel the way the real
 // process runner does, and records what the kernel asked of it.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -3,6 +3,7 @@
 // (Added after a delegate code-review found paceScore/isExhausted read
 // pool.meter while buildPools writes flat fields — 61 green tests missed it.)
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';

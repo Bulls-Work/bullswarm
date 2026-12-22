@@ -3,6 +3,7 @@
 // here is a real file size, so a task file the kernel did not write cannot
 // make these assertions pass.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

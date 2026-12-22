@@ -1,6 +1,7 @@
 // The machine rules every worker is handed (22 Dec 2026: a worker's own loop of
 // 64 parallel test suites plus 4 `yes` crashed the machine).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

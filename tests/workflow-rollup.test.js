@@ -17,6 +17,7 @@
 // Every fixture builds its own home with mkdtempSync. Nothing here reads the
 // developer's real ~/.bullswarm, and nothing needs the network.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';

@@ -5,6 +5,7 @@
 // claude-sonnet-4-6 is refused by the CLI ("not recognized as a known
 // model"). The fixture is that real `agy models` stdout.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';

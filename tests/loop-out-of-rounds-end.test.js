@@ -5,6 +5,7 @@
 // `wait` or predates the key keeps it too: the flip is launch-time only.
 // The real kernel with a fake worker; made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

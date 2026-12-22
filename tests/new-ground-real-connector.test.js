@@ -4,6 +4,7 @@
 // with a new query, a WebFetch with a new url and a Task with a new prompt are
 // all new ground, and the exact same call repeated is not.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';

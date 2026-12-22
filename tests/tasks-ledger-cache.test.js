@@ -1,6 +1,7 @@
 // listTasksCached keeps the finished task ledger between calls while the live
 // side keeps listAssignments' per-call liveness, age cap and orphan unlink.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, {

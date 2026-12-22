@@ -1,6 +1,7 @@
 // loadUsage takes its meter reader as an option, so the dashboard tests can
 // build pools from a temp home's config without reading any live meter,
 // credential or shared snapshot.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

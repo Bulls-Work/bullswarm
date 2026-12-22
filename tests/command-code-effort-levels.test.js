@@ -8,6 +8,7 @@
 // step on deepseek-v4.1-flash sent `--effort medium` and failed at once
 // (14 attempts, 1-4 Dec). Discovery now asks each model and records its levels.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

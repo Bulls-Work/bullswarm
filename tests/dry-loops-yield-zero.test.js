@@ -1,5 +1,6 @@
 // A reviewed round that found nothing new counts toward the low-yield stop,
 // as long as the tail has at least one finding.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dryVerdict } from '../src/workflow/dry-loops.js';

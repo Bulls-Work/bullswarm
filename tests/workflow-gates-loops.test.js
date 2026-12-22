@@ -3,6 +3,7 @@
 // rerun their steps until their `until` holds, the waiting lifecycle, and
 // `workflow continue`. Made-up names only.
 
+import './home-guard.mjs';
 import { WORKER_TEXT_NOTE } from '../src/workflow/worker-text.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

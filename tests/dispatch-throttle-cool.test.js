@@ -2,6 +2,7 @@
 // docs/design/0.42-pool-throttle-cooloff.md): a real state file in a temp home,
 // fake workers (injected watchOnce, no CLI is spawned), and an injected clock,
 // sleep and random. Each `go` is a separate dispatch over the same home.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

@@ -6,6 +6,7 @@
 // `strategy set-provider beta off --yes` land mid-run and then be undone, with
 // only one decision-log entry surviving.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

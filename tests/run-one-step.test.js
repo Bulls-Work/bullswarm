@@ -4,6 +4,7 @@
 // workflows/<id>/, and the verdict JSON keeps its old keys plus runId,
 // shortId, answer and answerCheck. Keep-on-caller and incumbency are gone.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

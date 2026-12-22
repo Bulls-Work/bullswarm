@@ -4,6 +4,7 @@
 // injected usage runner: nothing spawns agy or claude, reads ~/.gemini, or
 // touches live meters or ~/.bullswarm.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -5,6 +5,7 @@
 // CLAUDE_CODE_SESSION_ID, plus the caller's working directory. A value of the
 // wrong shape is recorded as null, never as the raw text. The pane and session
 // values below are made up for the test.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

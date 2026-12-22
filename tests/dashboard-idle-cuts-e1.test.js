@@ -2,6 +2,7 @@
 // threaded once, C4b state threaded once, C4c the licence read memoized.
 // Hermetic: temp homes only, injected readers, never the real usage loader,
 // meters or worker CLIs.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';

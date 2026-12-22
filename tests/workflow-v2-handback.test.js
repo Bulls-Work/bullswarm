@@ -5,6 +5,7 @@
 // failing fast with the time a retry can get through, a kernel that throws
 // marking its run interrupted, and the launch-time refusals.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

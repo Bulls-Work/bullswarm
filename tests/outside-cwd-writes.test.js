@@ -2,6 +2,7 @@
 // six runs with a cwd in one repository edited another and failed
 // `not-produced: no file changed` though the work landed). Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

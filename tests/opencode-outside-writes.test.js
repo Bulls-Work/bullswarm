@@ -5,6 +5,7 @@
 // the opencode connector's tool_use rule recorded neither, and opencode names
 // the file `filePath`, which the rescue did not read. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

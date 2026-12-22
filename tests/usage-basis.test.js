@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatMoney, formatMoneyPair, formatUsageBasis } from '../src/lib/usage-basis.js';

@@ -8,6 +8,7 @@
 // Every worker is a local `node -e` script behind an inline event-stream
 // connector in a temporary Bullswarm home: no real pool, no network, no quota.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

@@ -6,6 +6,7 @@
 // spot-check run yxxnbi, 5 Dec 02:07Z). The base id keeps its --effort, and
 // discovery still folds the suffixed ids into base ids with their levels.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';

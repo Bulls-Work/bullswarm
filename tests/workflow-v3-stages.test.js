@@ -3,6 +3,7 @@
 // validates, and the watch reports each phase once under its name. Found
 // live: a loop round wrote a stage with a `phase` key the stored-state
 // validator refuses, and the kernel stopped with the run interrupted.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

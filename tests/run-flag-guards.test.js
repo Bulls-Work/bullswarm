@@ -2,6 +2,7 @@
 // timer can hold (a larger value used to kill the worker after 1 ms), and an
 // --avoid-pool / --avoid-provider name that matches nothing is warned about.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

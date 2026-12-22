@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { retryAfterMsFromHeaders } from '../../meters/framework.js';
+import { assertLoginAccess } from '../../lib/login-access.js';
 import {
   buildTranscriptIndex as buildGrokTranscriptIndex,
   readTranscriptUsage as readGrokTranscriptUsage,
@@ -37,6 +38,7 @@ function authPath({ env = process.env, home = os.homedir() } = {}) {
 }
 
 function loadAuthEntry(p) {
+  assertLoginAccess({ what: 'Reading the Grok login file', path: p });
   if (!existsSync(p)) {
     throw new GrokMeterError('Grok not logged in. Run `grok login`.', 'no_auth');
   }

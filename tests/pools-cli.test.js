@@ -1,6 +1,7 @@
 // `bullswarm pools` and a single `bullswarm run` against the real binary on
 // throwaway homes: no pool is ever paused or benched (owner decision
 // 2026-09-25, state.js S1), and the commands that managed pauses are gone.
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

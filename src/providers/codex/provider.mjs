@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { retryAfterMsFromHeaders } from '../../meters/framework.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
+import { assertCliAccess, assertLoginAccess } from '../../lib/login-access.js';
 import {
   buildTranscriptIndex as buildCodexTranscriptIndex,
   readTranscriptUsage as readCodexTranscriptUsage,
@@ -51,6 +52,8 @@ export function parseCodexModelDiscovery(pages) {
 }
 
 function runCodexDiscovery({ command, args, env, timeoutMs }) {
+  // Starting the real CLI with the real home reads its login.
+  assertCliAccess('Starting codex for model discovery', env);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     const pages = [];
@@ -175,6 +178,7 @@ function authPath({ env = process.env, home = os.homedir() } = {}) {
 
 export function loadAuth(where = {}) {
   const p = authPath(where);
+  assertLoginAccess({ what: 'Reading the Codex login file', path: p });
   if (!existsSync(p)) {
     throw new CodexMeterError('Codex not logged in. Run `codex` to authenticate.', 'no_auth');
   }

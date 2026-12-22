@@ -1,6 +1,7 @@
 // BULLSWARM_METER_SNAPSHOT_DIR (an external sampler's meter files) and the
 // single-flight provider read: parallel callers make one usage-endpoint call.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

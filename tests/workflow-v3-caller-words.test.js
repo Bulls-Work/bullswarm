@@ -5,6 +5,7 @@
 // outside a git repository is checked for a change; the help text describes
 // the four blocks. Made-up names only.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

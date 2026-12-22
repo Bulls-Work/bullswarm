@@ -1,6 +1,7 @@
 // A pool held by a sign-in failure at dispatch (auth-hold.js) and also held
 // for a timed reason keeps the sign-in sentence when the hold lasts longer,
 // and its back time is the hold's end (blind review 6dj6ii, 11 Nov).
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { heldEntry, signInPart } from '../src/workflow/no-pool-why.js';

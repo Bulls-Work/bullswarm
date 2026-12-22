@@ -4,6 +4,7 @@
 // that timed out or could not run, a caller pin, or no table keeps today's retry.
 // Case: Manus standard by default, Max on escalation (Charlie, 9 Dec 2026).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

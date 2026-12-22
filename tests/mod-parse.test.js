@@ -2,6 +2,7 @@
 // that does not, and the mod stays on its previous version (0.37.0 shipped a
 // quote inside a single-quoted string in hooks/pools.ts). Types are stripped
 // the way Node does, then the result is syntax-checked with `node --check`.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

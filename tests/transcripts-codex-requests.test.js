@@ -6,6 +6,7 @@
 // 272K input tokens takes the row's `longContext` rates. The shapes below are
 // the ones in real rollouts (codex 2026-10-01: rollout-…-01a0f4e9-….jsonl).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

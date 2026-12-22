@@ -1,6 +1,7 @@
 // Issue #38: the AbovePrompt strip prints lastError verbatim. Claude's
 // $.process.run abort ("still running after 30000ms") and a cache that is
 // not ready yet must not become that text.
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

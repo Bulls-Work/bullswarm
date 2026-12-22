@@ -2,6 +2,7 @@
 // on a state object, two processes racing for the trial over a real state
 // file, and dispatches over a temp home with fake workers (injected
 // watchOnce) and an injected clock.
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';

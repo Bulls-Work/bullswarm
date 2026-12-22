@@ -3,6 +3,7 @@
 // removed the kernel-written digest task; a caller writes a digest-style step
 // as an ordinary v3 step. The CLI cases run under a temporary BULLSWARM_HOME.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

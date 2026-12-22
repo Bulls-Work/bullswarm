@@ -3,6 +3,7 @@
 // /tmp/bsw-fixproj/state.json (the 2026-09-11 grok run). It intentionally
 // keeps the old `picked`/`outFile` discriminator and omits the newer fields.
 
+import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

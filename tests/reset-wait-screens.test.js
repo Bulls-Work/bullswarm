@@ -4,6 +4,7 @@
 // a held step with the real kernel up to its first reset sleep (no real waits,
 // no worker CLI), then calls the render or JSON function on that state.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

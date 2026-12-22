@@ -3,6 +3,7 @@
 // process is not defined" from 19:52Z (register.ts read
 // process.env.HERDR_PANE_ID at load). Hook code must reach the environment
 // only through a guarded globalThis.process.
+import './home-guard.mjs';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';

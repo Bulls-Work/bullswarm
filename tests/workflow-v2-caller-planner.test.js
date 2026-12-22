@@ -6,6 +6,7 @@
 // deterministic connector with v3 programs so no planner task can ever reach
 // a worker.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import { loadProviders } from '../src/lib/providers.js';
 import assert from 'node:assert/strict';

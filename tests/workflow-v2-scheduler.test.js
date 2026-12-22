@@ -1,3 +1,4 @@
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SchedulerValidationError, scheduleV2Actions } from '../src/workflow/v2-scheduler.js';

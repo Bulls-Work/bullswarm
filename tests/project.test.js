@@ -10,6 +10,7 @@
 //       it when there is no remote; the directory itself when there is no
 //       repository.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

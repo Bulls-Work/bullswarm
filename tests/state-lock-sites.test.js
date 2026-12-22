@@ -7,6 +7,7 @@
 // change. These cases drive the REAL CLI, because the point is that the
 // command surface is locked, not that `updateState` is.
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

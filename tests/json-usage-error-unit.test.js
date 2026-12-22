@@ -3,6 +3,7 @@
 // The module keeps first-report-wins state per process, so each test loads a
 // fresh copy (a distinct query string is a distinct module instance).
 
+import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
