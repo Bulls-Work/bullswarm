@@ -23,6 +23,13 @@ const URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]+/gi;
 // path:LINE or path:LINE-LINE; the path has a 1-8 alnum extension with a
 // letter (not 127.0.0.1:80, not 12:30), may have directories and may be absolute.
 const CITE = /(?<![\w./~@+-])((?:~?\/)?(?:[\w.@+-]+\/)*[\w@+-][\w.@+-]*\.([A-Za-z0-9]{1,8})):(\d+)(?:-(\d+))?(?![\w:/])/g;
+// Folders such as `(main)`, `[id]`, `[[...slug]]` or `$org` (Next.js and other
+// file routers): CITE stops at the bracket, so `app/(main)/a.tsx:3` was read as
+// the absolute `/a.tsx` and a real file refused (23 Dec 2026). The path that
+// ends right where such a match begins.
+const ROUTE_FOLDER_END = /[)\]$]$/;
+const ROUTE_FOLDERS = /(?:[\w.@+$~/-]|\([\w.@+-]+\)|\[[\w.@+-]+\]|\[\[[\w.@+-]+\]\])+$/;
+const ROUTE_FOLDERS_MAX = 400;
 // host:port with a domain name: example.com:8080. A bare `name.tld` only.
 // A web address with no scheme: github.com/o/r/blob/main/a.js:3 (host's last label in TLDS).
 const SCHEMELESS = /(?<![\w./@~-])(?:[a-z0-9-]+\.)+([a-z]{2,})\/[^\s"'<>`]*/gi;
@@ -46,17 +53,28 @@ export function findCitations(value) {
       if (!path.includes('/') && TLDS.has(ext.toLowerCase())) continue;
       // `C:/repo/a.js:3` is a Windows drive path, never the posix `/repo/a.js`.
       if (/(?:^|[^\w])[A-Za-z]:$/.test(text.slice(Math.max(0, match.index - 3), match.index))) continue;
-      if (seen.has(cite)) continue;
+      const lead = routeFolders(text, match.index);
+      const whole = `${lead}${cite}`;
+      if (seen.has(whole)) continue;
       const start = Number(a);
-      const item = { cite, path, start, end: b === undefined ? start : Number(b) };
+      const item = { cite: whole, path: `${lead}${path}`, start, end: b === undefined ? start : Number(b) };
+      // What CITE read by itself stays a path to try: `(see)/abs/a.js:3`.
+      const alts = lead ? [path] : [];
       // `"dir with space/a.js:3"`: the regex stops at the space, so the quoted
       // whole is kept as another path to try.
-      const quoted = spacedQuote(text, match.index);
-      if (quoted) item.alt = `${quoted}${path}`;
-      seen.set(cite, item);
+      const quoted = spacedQuote(text, match.index - lead.length);
+      if (quoted) alts.push(`${quoted}${item.path}`);
+      if (alts.length) item.alts = alts;
+      seen.set(whole, item);
     }
   }
   return [...seen.values()];
+}
+
+// The part of a path before `index` that CITE cannot read, or ''.
+function routeFolders(text, index) {
+  const before = text.slice(Math.max(0, index - ROUTE_FOLDERS_MAX), index);
+  return ROUTE_FOLDER_END.test(before) ? (ROUTE_FOLDERS.exec(before)?.[0] ?? '') : '';
 }
 
 // The text from an opening quote on the same line up to `index`, when it holds a space.
@@ -277,7 +295,7 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
   };
   const judge = (item) => {
     // `./src/a.js` matches a read `/repo/src/a.js`; a leading `../` stays.
-    const paths = [item.path, item.alt].filter(Boolean).map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
+    const paths = [item.path, ...(item.alts ?? [])].map(expandHome).map((path) => (isAbsolute(path) ? path : normalize(path)));
     const direct = paths.flatMap((path) => (isAbsolute(path) ? [path] : dirs.filter(Boolean).map((dir) => join(dir, path))));
     const fromReads = paths.flatMap((path) => (isAbsolute(path) ? [] : [
       ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
