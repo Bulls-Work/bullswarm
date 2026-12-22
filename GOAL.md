@@ -1,6 +1,7 @@
 # bullswarm — Goal Statement
 
 > Historical (2026-08-21): accurate when written; see CHANGELOG for what changed since.
+> Its rules, paths and authority section no longer apply. `AGENTS.md` holds the current ones.
 
 **Status:** HISTORICAL PROTOTYPE CHARTER · **Owner:** dev · **Created:** 2026-08-21
 
