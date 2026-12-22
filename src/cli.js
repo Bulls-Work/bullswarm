@@ -606,8 +606,8 @@ export async function cmdRun(opts, dependencies = {}) {
     // The checks the run would prove itself by, after the worker.
     if (request.checks) {
       verdict = { ...verdict, checks: request.checks };
-      // A check that can never run, as an advisory (exit code unchanged).
-      const look = checksCannotRun(request.checks, { cwd: request.targetDir });
+      // A check that cannot run as things are now, as an advisory (exit code unchanged).
+      const look = checksCannotRun(request.checks, { cwd: request.targetDir, task: request.taskText });
       const advice = [...(look.refusal ? [look.refusal] : []), ...look.advisories];
       if (advice.length) verdict = { ...verdict, checkAdvice: advice };
     }

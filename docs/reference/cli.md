@@ -249,7 +249,7 @@ Trailing `<task text...>` is mutually exclusive with `--prompt` and `--task-file
 | `--timeout <seconds>` | hard wall-clock limit per attempt, a plain number of seconds from 1 to 604800 (7 days; anything else exits 2): the worker is killed after that many seconds, the verdict reads `timeout after <N>s` with failure kind `interrupted` (a process failure, so the one retry runs unless `--no-retry`) | none — the delegate is allowed to run to completion |
 | `--heartbeat <seconds>` | print one compact progress heartbeat to stderr per interval without streaming delegate output; a plain number of seconds from 1 to 604800 (anything else exits 2) | off |
 | `--answer-schema <file>` | a JSON schema for a typed answer; the verdict carries `answer` and `answerCheck`, and a mismatch is failure kind `schema` | none |
-| `--check <cmd>` | a command Bullswarm runs, read-only, in `--add-dir` after the worker finishes; exit 0 proves the step (`proof: proven by command`), a non-zero exit is failure kind `failed-evidence` with the command's tail and gets the one same-pool retry. Repeat for up to 5 checks, run in the order given. A check that can never run (its program is not on the PATH) fails the step before the worker starts; `--dry-run` and `workflow plan validate` show it as an advisory. A command that starts with `--` is given as `--check=--x` | none |
+| `--check <cmd>` | a command Bullswarm runs in `--add-dir` after the worker finishes; it must not change files: it runs with your account's rights, and a change to the step's files fails the step; exit 0 proves the step (`proof: proven by command`), a non-zero exit is failure kind `failed-evidence` with the command's tail and gets the one same-pool retry. Repeat for up to 5 checks, run in the order given. A check that cannot run as things are now (its program is not on the PATH) fails the step before the worker starts, unless the task says to install something; `--dry-run` and `workflow plan validate` show it as an advisory. A command that starts with `--` is given as `--check=--x` | none |
 | `--check-timeout <seconds>` | time limit for each `--check` command, a whole number of seconds from 1 to 600; needs `--check` | 120 s (the evidence default) |
 | `--no-retry` | one attempt only | off — one retry |
 | `--avoid-pool <pool,...>` | never route this task to these pools (a pool id or its `pools label` label; a label is noted on stderr as its pool id, also when that pool is no longer configured); a name that is neither a pool id nor a label prints a warning on stderr and the run goes on | unset |
@@ -258,7 +258,7 @@ Trailing `<task text...>` is mutually exclusive with `--prompt` and `--task-file
 | `--dry-run` | print the kernel's routing pick, the forecast, and the exact command that would be spawned (with `--connected-tools`, without the argument that keeps them off), without spawning, recording a run, registering an assignment, or writing the decision log | off (dispatches for real) |
 | `--no-caller` | accepted and ignored for one release: the calling agent is never a pool of its own run | removed in 0.37.0 |
 | `--json` | print the compact machine-readable verdict; top-level `pool` and `model` name who ran the last attempt (null when nothing was dispatched; `pick` keeps the same two beside the command); its last field, details, is the command for the full record and per-attempt cost (`bullswarm workflow runs result <shortId> --json`) | human-readable summary ending with the run id and that command |
-| `--connected-tools` | let the worker start its login's connected tools (MCP servers); only a named Claude login (`claude-code:<name>`) can, so the run goes to no other pool and, with none free, comes back to you | off — the worker starts none |
+| `--connected-tools` | let the worker start its login's connected tools (MCP servers); only a named Claude login (`claude-code:<name>`) can, so the run goes to no other pool and, with none free, comes back to you | off — a worker on a Claude login starts none; other tools start whatever their own configuration lists |
 
 A run is a one-step workflow, recorded under `workflows/<id>/` (`bullswarm workflow runs --all`). It gets the step's one automatic retry unless `--no-retry`; a usage limit exits 1 with no retry, and the pool's meter is read again at once, so a window it shows at its limit (5-hour at 99% or more, weekly or monthly at 100%) keeps the pool out of later picks until that window resets. Nothing else about a failed pool is remembered. A build or chore run must change a file (else failure kind `not-produced`). The JSON shape is in [Result envelope](/reference/result).
 
@@ -908,7 +908,7 @@ bullswarm workflow goal "1. Fix the parser. 2. Verify it." --cwd . --program pla
 
 Only a v3 run is driven. A run an earlier Bullswarm started (v2, earlier formats, legacy) is view-only: `runs`, `show`, `result`, `watch` and the dashboard keep reading it, and resume, `goal --resume`, pause, steer and `step rerun`/`accept`/`restart` exit 2 with `run <id> was started by an earlier Bullswarm and is view-only; start a new run: bullswarm workflow goal "<goal>" --cwd <run folder> --program <file.json>`. Goal dispatches real coding-agent CLI processes and writes durable state under `~/.bullswarm/workflows/<runId>/`. How to author a program is in [Workflows](/guide/workflows); the JSON fields are in [Workflow program](/reference/program).
 
-Inside a worker (`BULLSWARM_DEPTH` set), `continue`, `add`, `steer`, `pause`, `resume`, `goal --resume`, `plan revise` and the `step` commands (`accept`, `rerun`, `restart`) act only on a run that worker started itself. Bullswarm gives each worker `BULLSWARM_WORKER=<runId>/<stepId>`, and a run started inside a worker records it in its `caller.json` (`worker`). Any other run, and a run with no such record, exits 2 before anything is written, with `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=<n>), and run <id> was not started by this worker; only the one who started a run steers it`; `--json` prints `{"refused":"inside-worker","verb":…,"runId":…,"shortId":…,"dir":…,"message":…}`. `watch`, `wait`, `result`, `status` and `cancel` are unchanged, and outside a worker nothing changes.
+Inside a worker (`BULLSWARM_DEPTH` set), `continue`, `add`, `steer`, `pause`, `resume`, `goal --resume`, `plan revise`, the `step` commands (`accept`, `rerun`, `restart`), `cancel` (`tui --cancel` too) and `runs delete` act only on a run that worker started itself. Bullswarm gives each worker `BULLSWARM_WORKER=<runId>/<stepId>`, and a run started inside a worker records it in its `caller.json` (`worker`). Any other run, and a run with no such record, exits 2 before anything is written, with `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=<n>), and run <id> was not started by this worker; only the one who started a run steers it`; `--json` prints `{"refused":"inside-worker","verb":…,"runId":…,"shortId":…,"dir":…,"message":…}`. `watch`, `wait`, `result` and `status` are unchanged, and outside a worker nothing changes.
 
 ### goal
 
@@ -1021,7 +1021,7 @@ bullswarm workflow plan validate "1. Fix the parser. 2. Update the docs." --cwd 
 | `--retry-attempts <0..3>` | automatic retries per step for the previewed run | `1` |
 | `--out-of-rounds <wait\|end>` | same as `workflow goal` | `end` |
 
-Read-only. Exit 0 valid, 2 invalid, 1 bad cwd. Advisories (authoring advice such as `suite-wider-than-files`, never a refusal) print on stderr as `advisory: <code> [<step>] — <message>`; with `--json` they are only in the JSON document, as `advisories`. A command check that cannot run as things are now (its program is not on the PATH, a missing `cd` folder, a `python -m` tool python does not find) is named the same way. A step with `connectedTools: true` when no enabled pool can start them (no named Claude login, `claude-code:<name>`) gets `connected-tools-no-pool`.
+Read-only. Exit 0 valid, 2 invalid, 1 bad cwd. Advisories (authoring advice such as `suite-wider-than-files`, never a refusal) print on stderr as `advisory: <code> [<step>] — <message>`; with `--json` they are only in the JSON document, as `advisories`. A command check that cannot run as things are now (its program is not on the PATH, a missing `cd` folder, a `python -m` tool python does not find) is named the same way. A step with `connectedTools: true` when no enabled pool can start them (no named Claude login, `claude-code:<name>`) gets `connected-tools-no-pool`; when several named logins could take it and its `route.pools.use` names none, it gets `connected-tools-any-login`. Such a step's row ends `connected tools` (`connectedTools: true` in the JSON).
 
 ### add
 
@@ -1072,7 +1072,7 @@ bullswarm workflow cancel ab12cd --json
 |---|---|---|
 | `--json` | print `{action: "cancel", finalized, status, result\|next}` | one human line |
 
-Idempotent: an already-terminal run reports `alreadyFinished` and exits 0.
+Idempotent: an already-terminal run reports `alreadyFinished` and exits 0. Inside a worker it exits 2 for a run that worker did not start.
 
 ### resume
 
@@ -1485,7 +1485,7 @@ bullswarm workflow runs delete ab12cd --yes
 | `--force` | also delete an ongoing run | refuses to delete an ongoing run |
 | `--json` | machine-readable confirmation | human confirmation line |
 
-Recursively deletes `~/.bullswarm/workflows/<runId>/`.
+Recursively deletes `~/.bullswarm/workflows/<runId>/`. Inside a worker it exits 2 for a run that worker did not start, also with `--force`.
 
 ## runs
 

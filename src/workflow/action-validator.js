@@ -859,7 +859,7 @@ export function validateActionProgram(program, runtime = {}) {
         if (missing.length) issues.push(`${at}.deliverable.paths must be listed in ownedFiles (missing: ${missing.join(', ')})`);
       }
       if (LANES.has(routing.lane) && !laneFitsDeliverable(routing.lane, type)) {
-        if (WRITING_DELIVERABLES.includes(type)) issues.push(`${at} a ${type} deliverable needs lane build or chore; analyze steps are read-only`);
+        if (WRITING_DELIVERABLES.includes(type)) issues.push(`${at} a ${type} deliverable needs lane build or chore; analyze steps are asked not to change files`);
         else if (type === 'report' || type === 'outward') issues.push(`${at} a ${type} deliverable is for analyze steps; build and chore steps deliver files, data or media`);
       }
       if (action.kind === 'digest') issues.push(`${at} digest actions take no deliverable; the kernel writes their report`);

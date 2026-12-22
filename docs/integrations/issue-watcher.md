@@ -111,9 +111,9 @@ Re-installing afterwards resumes where it left off: `installedAt` and every seen
 | 3 triage attempts, then silence | a delegate that emits junk retrying forever |
 | one fix attempt per issue, ever | an unattended fix loop |
 | watcher-side test run and diff check | a pull request whose tests do not actually pass |
-| no GitHub credentials for delegates | a worker acting as you on GitHub if issue text talks it into trying |
+| the usual GitHub variables removed from the worker's environment | `gh` in a worker picking up your sign-in by itself; it does not stop a worker that looks for one |
 
-Issue text is untrusted: it reaches a model only inside a fenced block introduced as quoted material, and any run of six or more backticks is clipped so it cannot close that fence.
+Issue text is untrusted: it reaches a model only inside a fenced block introduced as quoted material, and any run of six or more backticks is clipped so it cannot close that fence. That makes misleading the worker harder, not impossible, and the worker keeps your account's rights: it can still use stored sign-ins (the normal `gh` config, the keychain, SSH keys) and act as you. See [What a worker can do](https://github.com/Bulls-Work/bullswarm#what-a-worker-can-do). On a public repository anyone can write an issue: turn the watcher on only if you accept that.
 
 ## Configuration
 

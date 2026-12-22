@@ -110,7 +110,7 @@ Each provider describes how to launch its CLI, read its quota, list its models a
 
 ## What a worker can do
 
-A worker runs with the rights of your own account. It can read, change and send whatever your account can, and use the internet, in every lane. The lane (`analyze`, `build`, `chore`) only changes a sentence in the worker's task: an `analyze` worker is asked not to change files, and nothing stops it if it does. Grok is the exception: Bullswarm passes it no flag that skips its permission checks, so it follows its own settings. Give a worker only work you would let your own account do, and point it only at repositories and pages you trust.
+A worker runs with the rights of your own account. It can read, change and send whatever your account can, and use the internet, in every lane. The lane (`analyze`, `build`, `chore`) only changes a sentence in the worker's task: an `analyze` worker is asked not to change files, and nothing stops it if it does. Grok is the exception: Bullswarm passes it no flag that skips its permission checks, so it follows its own settings. A worker on a Claude login starts none of that login's connected tools (MCP servers) unless the step or run asks for them; every other tool starts whatever its own configuration lists. Give a worker only work you would let your own account do, and point it only at repositories and pages you trust.
 
 ## Learn more
 

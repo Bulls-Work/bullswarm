@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A check whose program is not on the PATH is now only an advisory, not a refusal, when the step's task says to install something (`install`, `set up`, `npm link`, `brew`, `pipx`, `cargo` and the like). 0.43.10 refused such a step before its worker could install the program. The refusal line now says how to get past it.
+- The look for a Python tool (`python -m pytest`) no longer starts Python in the project's folder.
+- Inside a worker, `workflow cancel`, `workflow tui --cancel` and `workflow runs delete` now act only on a run that worker started itself, like the other commands that drive a run. Outside a worker nothing changes.
+- A custom provider built on the `claude-code` one now starts no connected tool (MCP server) either. A step that asks for connected tools shows it in `workflow plan validate` and `workflow add`, gets an advisory when several named logins could take it and none is named, and says so when no pool can start them.
+- More of the text an earlier worker wrote is marked as a claim to check in the next worker's task: the failure reason, file names and check output of a retry, and the errors of a failed answer. A finding's title stays on one line.
+- The environment of a step's checks names that step, not an outer worker.
+- The Claude Code add-on, the MCP tool, the issue watcher's guide and the `--check` help now say plainly that a worker runs with your account's rights and that `analyze` only asks it not to change files.
+
 ## 0.43.10 — Clearer worker rights, connected tools on request, and checks that cannot run are refused
 
 - A command check whose program is not on the PATH (`pnpm: command not found`) now fails its step before the worker starts, instead of after the work is done. Bullswarm only looks and never runs the check, and it refuses only what is certain. A `python -m` tool that python does not find (`No module named pytest`) is only an advisory, because the worker may install it. `run --dry-run` and `workflow plan validate` show both as advisories.

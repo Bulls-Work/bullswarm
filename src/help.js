@@ -360,8 +360,8 @@ const runText = rich({
     { flag: '--model <model>', desc: "run on exactly this model: only pools whose last model discovery (strategy refresh) lists it stay eligible, spare quota picks among them, and nothing substitutes another model; with none able to run it the run comes back to you with each pool's reason. Prefer --effort, which lets routing choose the model", default: "the effort tier's model on the picked pool" },
     { flag: '--answer-schema <file>', desc: 'a JSON schema for a typed answer: the worker writes its answer as JSON to a file Bullswarm names, and the verdict carries `answer` and `answerCheck`; a mismatch is failure kind schema. A valid answer\'s file:line citations are checked against the cwd, --add-dir and the files the worker read: one that is not there fails as bad-citation, and the verdict carries `citations`', default: 'none — no typed answer' },
     { flag: '--no-citation-check', desc: 'with --answer-schema: do not check the answer\'s file:line citations (for an answer that quotes other people\'s references on purpose)', default: 'off — citations are checked' },
-    { flag: '--connected-tools', desc: 'let the worker start its login\'s connected tools (MCP servers); only a named Claude login (claude-code:<name>) can, so the run goes to no other pool and, with none free, comes back to you', default: 'off — the worker starts none' },
-    { flag: '--check <cmd>', desc: 'a command Bullswarm runs in --add-dir after the worker finishes, read-only; exit 0 proves the step (the verdict reads `proof: proven by command`), a non-zero exit fails it as failure kind failed-evidence with the command\'s tail and gets the one same-pool retry; repeat it for up to 5 checks, run in the order given; a check that can never run (its program is not on the PATH) fails the step before the worker starts, and --dry-run shows it as an advisory; a command that starts with -- is given as --check=--x', default: 'none — the step passes by its facts alone, and a build run says so first with one hint line on stderr: it can only finish unproven' },
+    { flag: '--connected-tools', desc: 'let the worker start its login\'s connected tools (MCP servers); only a named Claude login (claude-code:<name>) can, so the run goes to no other pool and, with none free, comes back to you', default: 'off — a worker on a Claude login starts none; other tools start whatever their own configuration lists' },
+    { flag: '--check <cmd>', desc: 'a command Bullswarm runs in --add-dir after the worker finishes; it must not change files: it runs with your account\'s rights, and a change to the step\'s files fails the step; exit 0 proves the step (the verdict reads `proof: proven by command`), a non-zero exit fails it as failure kind failed-evidence with the command\'s tail and gets the one same-pool retry; repeat it for up to 5 checks, run in the order given; a check that cannot run as things are now (its program is not on the PATH) fails the step before the worker starts, unless the task says to install something, and --dry-run shows it as an advisory; a command that starts with -- is given as --check=--x', default: 'none — the step passes by its facts alone, and a build run says so first with one hint line on stderr: it can only finish unproven' },
     { flag: '--check-timeout <seconds>', desc: 'the time limit for each --check command, a whole number of seconds from 1 to 600 (needs --check)', default: '120 s (the evidence default)' },
     { flag: '--no-retry', desc: 'one attempt only; without it the step gets its one automatic retry (a usage limit is never retried)', default: 'off — one retry' },
     { flag: '--caller <name>', desc: "this launch's caller name for the concurrency caps (`bullswarm caps`); without it the caller is found from BULLSWARM_CALLER, the herdr pane, or the launch directory", default: 'found from the pane or directory' },
@@ -1244,7 +1244,7 @@ const workflowText = rich({
     'legacy authored-graph runs are read-only; driving commands fail closed before dispatch',
     'plan contract and plan validate are read-only; a run an earlier Bullswarm started is view-only, and every driving command refuses it with exit 2',
     'pause writes a pause request the kernel honors within about a second; resume lifts it',
-    'inside a worker (BULLSWARM_DEPTH set), continue, add, steer, pause, resume, goal --resume and every step command act only on a run that worker started itself; any other run exits 2 with one line before anything is written (--json: {"refused":"inside-worker",…}); reading commands and cancel are unchanged',
+    'inside a worker (BULLSWARM_DEPTH set), continue, add, steer, pause, resume, goal --resume, every step command, cancel and runs delete act only on a run that worker started itself; any other run exits 2 with one line before anything is written (--json: {"refused":"inside-worker",…}); reading commands are unchanged',
   ],
   examples: [
     { cmd: 'bullswarm workflow', note: 'open the human workflow home: runs, live preview, timeline, agents, and activity' },
@@ -1364,7 +1364,7 @@ const workflowPlanValidateText = rich({
     + 'creating a run: the same validator and the same preview state as '
     + 'workflow goal --program. Exit 0 prints the accepted actions and the launch line; exit 2 prints '
     + 'every validator issue so you can fix the file and re-run. A bullswarm.workflow.program.v2 is refused '
-    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks, but a check whose program is missing now is named as an advisory, and so is a step with connectedTools: true that no enabled pool can start them for (connected-tools-no-pool).',
+    + '(exit 2), as a launch refuses it. Command checks are not run unless you add --try-checks, but a check whose program is missing now is named as an advisory, and so is a step with connectedTools: true that no enabled pool can start them for (connected-tools-no-pool), or that several named logins could take while its route.pools.use names none (connected-tools-any-login). The row of such a step ends "connected tools".',
   args: [{ name: '"<goal>"', desc: 'the goal text exactly as it will be passed to workflow goal' }],
   options: [
     { flag: '--program <file.json>', desc: 'a bare bullswarm.workflow.program.v3 document, or one inside a planner response envelope', default: 'required' },
@@ -1406,6 +1406,7 @@ const workflowCancelText = rich({
   safety: [
     'writes the cancellation request into state.json and an event; for a run with no live kernel it also writes result.json (status cancelled) without dispatching anything',
     'idempotent: an already-terminal run reports alreadyFinished and exits 0',
+    'inside a worker it exits 2 for a run that worker did not start',
   ],
   examples: [{ cmd: 'bullswarm workflow cancel ab12cd --json' }],
   next: 'bullswarm workflow watch <runId> for a running kernel, or bullswarm workflow runs result <runId> --json once finalized.',
@@ -2116,7 +2117,7 @@ const workflowRunsDeleteText = rich({
     { flag: '--force', desc: 'also delete an ongoing run', default: 'refuses to delete an ongoing run' },
     { flag: '--json', desc: 'machine-readable confirmation', default: 'human confirmation line' },
   ],
-  safety: ['irreversible — recursively deletes ~/.bullswarm/workflows/<runId>/ from disk; refuses on an ongoing run unless --force is also given'],
+  safety: ['irreversible — recursively deletes ~/.bullswarm/workflows/<runId>/ from disk; refuses on an ongoing run unless --force is also given', 'inside a worker it exits 2 for a run that worker did not start, also with --force'],
   examples: [{ cmd: 'bullswarm workflow runs delete ab12cd --yes' }],
   next: 'bullswarm workflow runs --historical to confirm it is gone.',
 });

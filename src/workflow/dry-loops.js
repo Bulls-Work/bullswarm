@@ -23,7 +23,7 @@
 
 import { createHash } from 'node:crypto';
 import { deliverableTypeOf } from './step-vocabulary.js';
-import { WORKER_TEXT_NOTE } from './worker-text.js';
+import { printedFileName, WORKER_TEXT_NOTE } from './worker-text.js';
 
 // The known list keeps at most this many titles; past it new titles are still
 // counted (knownDropped) and kept only as a short hash of their key
@@ -584,7 +584,7 @@ function changedFilesLine(state, loop, group, ran, round) {
   const files = [...new Set(latest.flatMap((attempt) => attempt.changedFiles ?? []))].sort();
   if (!files.length) return `Round ${round - 1}'s fix recorded no changed file.`;
   const more = files.length - CHANGED_FILES_SHOWN;
-  return `Round ${round - 1}'s fix changed these files: ${files.slice(0, CHANGED_FILES_SHOWN).join(', ')}${more > 0 ? ` (and ${more} more)` : ''}.`;
+  return `Round ${round - 1}'s fix changed these files: ${files.slice(0, CHANGED_FILES_SHOWN).map(printedFileName).join(', ')}${more > 0 ? ` (and ${more} more)` : ''}.`;
 }
 
 /**
@@ -724,7 +724,9 @@ export function findingsToFixBlock(state, action, { readOnly = action?.lane === 
   let listed = 0;
   for (const [index, item] of merged.fix.entries()) {
     const area = areaName(group, item.area);
-    const row = `${index + 1}. ${area ? `[${area}] ` : ''}${item.reopened ? '(still open) ' : ''}${item.belowFloor ? '(minor, fix if cheap) ' : ''}${String(item.finding.title).trim()}\n   ${cut(JSON.stringify(item.finding), FINDING_SHOWN_CHARS)}`;
+    // One line, as on the known list: a title with its own line breaks would
+    // otherwise leave the list and read as part of the task.
+    const row = `${index + 1}. ${area ? `[${area}] ` : ''}${item.reopened ? '(still open) ' : ''}${item.belowFloor ? '(minor, fix if cheap) ' : ''}${String(item.finding.title).replace(/\s+/g, ' ').trim()}\n   ${cut(JSON.stringify(item.finding), FINDING_SHOWN_CHARS)}`;
     if (used + row.length > FIX_BLOCK_CHARS) break;
     lines.push(row);
     used += row.length + 1;

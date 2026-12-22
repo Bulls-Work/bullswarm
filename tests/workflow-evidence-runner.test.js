@@ -137,6 +137,17 @@ test('env: BULLSWARM_* variables, depth + 1, PWD is the realpath, stdin is close
   assert.equal(evidenceEnv({}, { cwd, stepId: 's', outFile, runDir }).BULLSWARM_DEPTH, '1');
 });
 
+test('env: BULLSWARM_WORKER names the check\'s own run and step, never the worker that started the run', (t) => {
+  const { runDir, outFile } = runFiles(t);
+  const cwd = tempDir(t);
+  const outer = { BULLSWARM_DEPTH: '1', BULLSWARM_WORKER: 'wf-mxaaaaaa-abcdef/outer', PATH: '/bin' };
+  const env = evidenceEnv(outer, { cwd, runId: 'wf-mxbbbbbb-012345', stepId: 'build', outFile, runDir });
+  assert.equal(env.BULLSWARM_WORKER, 'wf-mxbbbbbb-012345/build');
+  assert.equal(env.PATH, '/bin');
+  assert.equal('BULLSWARM_WORKER' in evidenceEnv(outer, { cwd, stepId: 'build', outFile, runDir }), false);
+  assert.equal(outer.BULLSWARM_WORKER, 'wf-mxaaaaaa-abcdef/outer');
+});
+
 test('PWD is the realpath when the workspace is reached through a symlink', async (t) => {
   const { runDir, outFile } = runFiles(t);
   const real = tempDir(t);

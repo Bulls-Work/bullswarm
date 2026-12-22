@@ -275,8 +275,10 @@ validate:
 The writer comes first in the loop on purpose: the loop reads `critique.passed`
 only after every step of the round. A `revise` step after the critique would
 have nothing to change when the first critique passes, and fail. `post` has
-`retry: 0` and an `outward` deliverable, so it never runs twice. Read
-`brief.md` when the watch wakes you at `approve`, then `bullswarm workflow
+`retry: 0` and an `outward` deliverable, so it never runs twice. When it
+publishes through a login's connector, also give it `"connectedTools": true`
+and name that login: `"route": { "pools": { "use": ["claude-code:work"] } }`.
+Read `brief.md` when the watch wakes you at `approve`, then `bullswarm workflow
 continue <run> approve`, or cancel the run.
 
 The critique is strict on purpose. It states its contract as numbered checks,

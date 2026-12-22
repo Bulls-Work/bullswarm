@@ -35,7 +35,9 @@ export function pinnedPoolIssues(doc, program, pools, { now = Date.now() } = {})
     const capable = prepareV2DispatchPools(pools, action, effort, {
       preferredModel: action?.model ?? routing.model ?? routing.preferredModel ?? null, strictPool,
     });
-    if (!capable.length && pinned && buildCheckRefusal(pinned, action)
+    if (!capable.length && pinned && connectedToolsRefusal(pinned, action)) {
+      issues.push(`program.actions[${index}] (${action.id}) asks for connected tools (connectedTools: true), and the pinned pool ${connectedToolsRefusal(pinned, action)}; pin a named Claude login (claude-code:<name>), or take connectedTools off the step`);
+    } else if (!capable.length && pinned && buildCheckRefusal(pinned, action)
       && prepareV2DispatchPools(pools, { ...action, evidence: [...(action.evidence ?? []), { type: 'command' }] }, effort, {
         preferredModel: action?.model ?? routing.model ?? routing.preferredModel ?? null, strictPool,
       }).length) {
@@ -140,18 +142,34 @@ export function routePoolIssues(actions, pools, doc, labels = loadPoolLabels(BUL
 }
 
 // A step that asks for connected tools (`connectedTools: true`) when no
-// enabled pool can start them: one advisory per step. Advice only, never a
-// refusal: a named Claude login added before launch can still take it.
+// enabled pool can start them, or when more than one login could take it and
+// its route.pools.use names none of them: one advisory per step. Advice only,
+// never a refusal: a named Claude login added before launch can still take it.
 export function connectedToolsAdvisories(actions, pools) {
   const asking = (actions ?? []).filter((action) => action?.connectedTools === true);
   if (!asking.length || !Array.isArray(pools)) return [];
   const able = pools.filter((pool) => pool.enabled !== false && !connectedToolsRefusal(pool, { connectedTools: true }));
-  if (able.length) return [];
+  if (able.length) return asking.flatMap((action) => severalLoginsAdvisory(action, pools, able));
   return asking.map((action) => ({
     code: 'connected-tools-no-pool',
     actionId: action.id,
     message: `step ${action.id} asks for connected tools (connectedTools: true), and no enabled pool can start them: only a named Claude login (claude-code:<name>) can; as it stands the step comes back to you`,
   }));
+}
+
+// Each login has its own accounts behind its tools, and the pick, or a retry
+// after a failure, may land on any login that can take the step.
+function severalLoginsAdvisory(action, pools, able) {
+  if ((action.route?.pools?.use ?? []).some((name) => able.some((pool) => pool.name === name))) return [];
+  const logins = prepareV2DispatchPools(pools, action, action.effort ?? 'medium', {
+    preferredModel: action.model ?? null, routeFilter: resolveRouteFilter({ attempts: [] }, action, pools), ignoreBurstGate: true,
+  }).filter((pool) => servesLane(pool, action.lane ?? 'chore')).map((pool) => pool.name);
+  if (logins.length < 2) return [];
+  return [{
+    code: 'connected-tools-any-login',
+    actionId: action.id,
+    message: `step ${action.id} asks for connected tools (connectedTools: true); unless --worker-pool pins the run, the step or its retry may run on any of ${logins.join(', ')}, with that login's own accounts; name the login you mean in route.pools.use`,
+  }];
 }
 
 // The configured pools without a live meter refresh: enough for the route

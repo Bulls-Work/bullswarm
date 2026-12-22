@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runStepRequest, runStepProgram } from '../src/lib/run-step.js';
-import { normaliseProgramV3, storedProgramV3, PROGRAM_V3_SCHEMA_VERSION } from '../src/workflow/program-v3.js';
-import { connectorForStep } from '../src/lib/worker-argv.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { normaliseProgramV3, stepV3Facts, storedProgramV3, PROGRAM_V3_SCHEMA_VERSION } from '../src/workflow/program-v3.js';
+import { argvWithModel, connectorForStep } from '../src/lib/worker-argv.js';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { previewStepPick } from '../src/workflow/pick-preview.js';
-import { connectedToolsAdvisories } from '../src/workflow/cli-pool-checks.js';
+import { connectedToolsAdvisories, pinnedPoolIssues } from '../src/workflow/cli-pool-checks.js';
+import { noPoolCandidates, tierOffReasons } from '../src/workflow/dispatch-no-pool.js';
+import { clonePool } from '../src/provider-kit.js';
 
 const program = (step) => ({ schemaVersion: PROGRAM_V3_SCHEMA_VERSION, steps: [{ id: 'a', prompt: 'x', ...step }] });
 
@@ -57,4 +59,71 @@ test('plan validate advises when a step asks for connected tools and no enabled 
   assert.match(advice[0].message, /no enabled pool can start them: only a named Claude login \(claude-code:<name>\) can/);
   assert.deepEqual(connectedToolsAdvisories(actions, [other, named]), [], 'a named Claude login can take it');
   assert.deepEqual(connectedToolsAdvisories([{ id: 'b' }], [other]), [], 'a step that does not ask gets no advice');
+});
+
+const OFF = '--strict-mcp-config';
+const LANES = ['analyze', 'build', 'chore'];
+const tiered = (name, extra = {}) => ({
+  name, enabled: true, lanes: LANES,
+  connector: { name, spawn: { cmd: ['fake'] }, modelSelection: { flag: '--model' }, ...extra },
+  strategyAssignments: { high: { pool: name, model: 'm' } },
+});
+const login = (name) => tiered(name, { connectedTools: { offArgs: [OFF] } });
+
+test('a custom provider cloned from the packaged claude-code connector starts no connected tools', () => {
+  const template = JSON.parse(readFileSync(new URL('../src/providers/claude-code/connector.json', import.meta.url), 'utf8'));
+  const pool = clonePool(template, { name: 'mygw', model: 'm', env: { CLAUDE_CONFIG_DIR: '/homes/mygw' } });
+  const argv = argvWithModel(pool, { taskFile: '/t/task.md', outFile: '/t/out.md', cwd: '/work' });
+  assert.equal(argv.filter((arg) => arg === OFF).length, 1, argv.join(' '));
+  assert.deepEqual(argv.slice(argv.indexOf('--model'), argv.indexOf('--model') + 2), ['--model', 'm']);
+});
+
+test('plan validate advises when several named logins could take the step and its route names none', () => {
+  const pools = [tiered('claude-code'), login('claude-code:client'), login('claude-code:work')];
+  const step = (route) => ({ id: 'a', lane: 'analyze', effort: 'high', connectedTools: true, ...(route ? { route } : {}) });
+  const advice = connectedToolsAdvisories([step(), { id: 'b', lane: 'analyze', effort: 'high' }], pools);
+  assert.deepEqual(advice.map((item) => [item.code, item.actionId]), [['connected-tools-any-login', 'a']]);
+  assert.match(advice[0].message, /may run on any of claude-code:client, claude-code:work, .*name the login you mean in route\.pools\.use$/);
+  assert.deepEqual(connectedToolsAdvisories([step({ pools: { use: ['claude-code:work'] } })], pools), [], 'the route names the login');
+  assert.deepEqual(connectedToolsAdvisories([step({ pools: { avoid: ['claude-code:client'] } })], pools), [], 'the route leaves one login');
+  assert.deepEqual(connectedToolsAdvisories([step()], pools.slice(0, 2)), [], 'one login only');
+  assert.deepEqual(connectedToolsAdvisories([step()], [pools[1], { ...pools[2], enabled: false }]), [], 'the other login is off');
+});
+
+test('a pool that cannot start connected tools is named with that reason, not with a missing tier', () => {
+  const pools = [tiered('claude-code'), tiered('cheap', { buildsNeedCheck: true })];
+  const step = { id: 'a', lane: 'build', effort: 'high', connectedTools: true };
+  const reason = (name) => `${name} cannot start its login's connected tools (MCP servers) for a worker`;
+  assert.deepEqual(tierOffReasons(pools, step, 'high', {}), [reason('claude-code'), reason('cheap')], 'adding a check would not start the tools');
+  assert.deepEqual(tierOffReasons(pools, step, 'low', {}), [], 'a pool without the tier is not named');
+  const rows = noPoolCandidates(pools, step, 'high', { lane: 'build', failedProbes: new Set(), onLane: () => true, held: [], now: Date.now() });
+  assert.deepEqual(rows.map((row) => row.excluded), [reason('claude-code'), reason('cheap')]);
+});
+
+test('run --dry-run says which pools cannot start the connected tools', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'bs-dry-connected-none-'));
+  try {
+    const asked = await previewStepPick({
+      action: { id: 'work', role: 'produce', lane: 'analyze', effort: 'high', connectedTools: true },
+      pools: [tiered('claude-code')], bullswarmDir: home, coreState: { decisionLog: [] }, targetDir: home,
+    });
+    assert.equal(asked.ok, false);
+    assert.match(asked.why, /claude-code cannot start its login's connected tools \(MCP servers\) for a worker/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a run pinned to a pool that cannot start connected tools is refused for that, not for its tier', () => {
+  const doc = (pool) => ({ config: { workerRouting: { strictPool: pool } } });
+  const steps = { actions: [{ id: 'a', lane: 'analyze', effort: 'high', connectedTools: true }, { id: 'b', lane: 'analyze', effort: 'high' }] };
+  const pools = [tiered('claude-code'), login('claude-code:work')];
+  const issues = pinnedPoolIssues(doc('claude-code'), steps, pools);
+  assert.equal(issues.length, 1);
+  assert.match(issues[0], /\(a\) asks for connected tools .*the pinned pool claude-code cannot start .*; pin a named Claude login/);
+  assert.deepEqual(pinnedPoolIssues(doc('claude-code:work'), steps, pools), []);
+});
+
+test('the step facts of plan validate show connectedTools only on a step that asks', () => {
+  const [a, b] = storedProgramV3({ schemaVersion: PROGRAM_V3_SCHEMA_VERSION, steps: [{ id: 'a', prompt: 'x', connectedTools: true }, { id: 'b', prompt: 'y' }] }).actions;
+  assert.equal(stepV3Facts(a).connectedTools, true);
+  assert.equal('connectedTools' in stepV3Facts(b), false);
 });

@@ -1,13 +1,16 @@
-// A command check that can never run (0.43.9): read the leading commands of
-// each `evidence` command, before the step's worker starts, and refuse the step
-// when one of them certainly cannot start: its program is not on the PATH.
+// A command check that cannot run as things are now: read the leading commands
+// of each `evidence` command, before the step's worker starts, and refuse the
+// step when its program is not on the PATH and the task says nothing of an
+// install (INSTALLS): a worker may put a program in a folder of the PATH.
 // `python -m <tool>` with a known tool (PYTHON_TOOLS) that python does not find
 // is only an advisory: the worker may install it (`pip install`) in many ways.
 //
 // It only looks. It never runs the check or any part of it. It asks the shell
 // that will run the check whether it knows a name (`command -v`), and python
-// whether it finds a module (`find_spec`), each killed after LOOK_MS.
-// It refuses only what is certain: the reading stops at the first thing it
+// whether it finds a module (`find_spec`), each killed after LOOK_MS. Python is
+// started outside the check's folder and imports before it hears of that folder:
+// a file there named like one of python's own modules must not run.
+// It refuses only what it read for sure: the reading stops at the first thing it
 // cannot read for sure (`||`, `|`, `$(...)`, a variable or glob in the program
 // position, a quote it cannot parse, a here-document, `if`/`for`, `eval`, `alias`,
 // `exit`, `source`, a PATH change). A command decides the check only when no `;` or newline follows it
@@ -31,6 +34,9 @@ const PYTHON_TOOLS = new Set(['pytest', 'mypy', 'ruff', 'black', 'isort', 'flake
 // program or module is found, in more ways than are worth reading (`export`,
 // `readonly`, `read PATH <file`, `printf -v PATH`): it is not looked at.
 const CHANGES_LOOKUP = /(?<![A-Za-z0-9_])(PATH|PYTHON[A-Z0-9_]*|VIRTUAL_ENV)(?![A-Za-z0-9_])|\+=/;
+// A task with one of these may put the program on the PATH itself. A wrong
+// match only means the check fails after the work, as before 0.43.10.
+const INSTALLS = /install|set(ting)?[ -]?up\b|bootstrap|provision|symlink|corepack|homebrew|\b(brew|apt(-get)?|pipx|cargo|mise|asdf)\b|\buv tool\b|\b(npm|pnpm|yarn|bun) (i|add|link)\b|\bPATH\b|\bbin\//i;
 const LOOK_MS = 3000;
 // The looks of one step start no later than this after the first.
 const STEP_LOOKS_MS = 6000;
@@ -162,9 +168,12 @@ function pythonLacks(python, args, { cwd, env, exec }) {
   if (!module || !/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*$/.test(module)) return null;
   const top = module.split('.')[0];
   if (!PYTHON_TOOLS.has(top)) return null;
+  // Python reads these folders at its start, before the imports below.
+  if (String(env.PYTHONPATH ?? '').split(':').some((entry) => entry && (!isAbsolute(entry) || inside(realOf(entry), realOf(cwd))))) return null;
+  if (env.PYTHONHOME) return null;
   try {
-    exec(python, ['-c', 'import importlib.util,sys;sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 3)', top], {
-      cwd, env, timeout: LOOK_MS, killSignal: 'SIGKILL', stdio: 'ignore',
+    exec(python, ['-c', 'import importlib.util,sys;sys.path.insert(0,sys.argv[2]);sys.exit(0 if importlib.util.find_spec(sys.argv[1]) else 3)', top, cwd], {
+      cwd: '/', env, timeout: LOOK_MS, killSignal: 'SIGKILL', stdio: 'ignore',
     });
     return null;
   } catch (err) {
@@ -175,13 +184,14 @@ function pythonLacks(python, args, { cwd, env, exec }) {
 
 /**
  * Look at one command check. Returns `{ refusal, advisory }`, each a line or
- * null. `refusal` is the step's why, `check cannot run: ...`.
+ * null. `refusal` is the step's why, `check cannot run: ...`. `task` is the
+ * step's text: one that installs something turns the refusal into an advisory.
  */
-export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync } = {}) {
+export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync, task = '' } = {}) {
   const none = { refusal: null, advisory: null };
   try {
     if (typeof cmd !== 'string' || !cmd.trim() || !cwd || typeof env.PATH !== 'string') return none;
-    const fix = 'fix the check or install it, then run the step again';
+    const fix = 'fix the check or install it, then run the step again; if the worker is to install it, say so in the task';
     if (CHANGES_LOOKUP.test(cmd) || workerCanAdd(env.PATH, cwd)) return none;
     let dir = cwd;
     const began = Date.now();
@@ -218,7 +228,11 @@ export function lookAtCheck(cmd, { cwd, env = process.env, exec = execFileSync }
       if (Date.now() - began > STEP_LOOKS_MS) return none;
       const found = shellFinds(program, { cwd: dir, env, exec });
       if (found === null) return none;
-      if (found === '') return { refusal: `check cannot run: "${clip(program, 60)}" is not on the PATH (${clip(cmd, 160)}); ${fix}`, advisory: null };
+      if (found === '') {
+        const missing = `"${clip(program, 60)}" is not on the PATH`;
+        if (INSTALLS.test(String(task ?? ''))) return { refusal: null, advisory: `check needs ${missing.replace(' is not', ', which is not')} now (${clip(cmd, 160)}); the step's worker has to install it` };
+        return { refusal: `check cannot run: ${missing} (${clip(cmd, 160)}); ${fix}`, advisory: null };
+      }
       if (PYTHON.test(program)) {
         if (!isAbsolute(found) || inside(realOf(found), realOf(cwd)) || !isRealPython(found)) return none;
         const missing = pythonLacks(found, args, { cwd: dir, env, exec });

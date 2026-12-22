@@ -47,7 +47,7 @@ Steps, gates and loops share one id space: an id is kebab-case and used once.
 | `blindTo` | no | step ids this step depends on (directly or through others) whose output file and checked answer it is not handed; see "Reviews" |
 | `answer` | no | a JSON schema; see "Answers" |
 | `citations` | no | `false` turns off the check of the answer's `path:LINE` citations; see "Answers" |
-| `connectedTools` | no | `true` lets the worker start its login's connected tools (MCP servers). Workers start none by default. Only a named Claude login (`claude-code:<name>`) can turn them on, so the step goes to no other pool (the automatic retry too); with none free it comes back to you. The default login cannot: its config file `~/.claude.json` is your own. `workflow plan validate` gives the advisory `connected-tools-no-pool` when no enabled pool can |
+| `connectedTools` | no | `true` lets the worker start its login's connected tools (MCP servers). Without it a worker on a Claude login starts none; other tools (Codex, Grok, AGY and the rest) start whatever their own configuration lists. Only a named Claude login (`claude-code:<name>`) can turn them on, so the step goes to no other pool (the automatic retry too); with none free it comes back to you. The default login cannot: its config file `~/.claude.json` is your own. Name the login you mean in `route.pools.use`: each has its own accounts behind its tools. `workflow plan validate` gives the advisory `connected-tools-no-pool` when no enabled pool can, and `connected-tools-any-login` when several named logins could and `route.pools.use` names none; the step's row there ends `connected tools`, and `workflow add` names such a step too |
 | `evidence` | no | up to 5 checks Bullswarm runs after the worker; see "Evidence" |
 | `deliverable` | no | `files`, `report`, `data`, `media`, `outward`, or `{type, paths}`; see "Deliverables" |
 | `files` | no | exact relative paths the step may change (no directory, no glob); steps whose files overlap run one after the other |
@@ -504,9 +504,10 @@ Rules the fields above do not show on their own:
   fixing a wrong check reruns the worker.
 - **Steps that must not repeat.** Sending or publishing is `"deliverable":
   "outward"` with `"retry": 0`; an outward step is never retried once its
-  worker started. A worker on the default `claude-code` pool has no MCP server
-  or connector (Gmail, Slack, a wiki); a step that publishes through one names
-  a named Claude home or another provider in `route.pools.use`.
+  worker started. A worker on a Claude login has no MCP server or connector
+  (Gmail, Slack, a wiki) unless its step asks: a step that publishes through
+  one sets `"connectedTools": true` and names the login in `route.pools.use`
+  (`["claude-code:work"]`; the default `claude-code` login cannot).
 - **Prompts are self-contained.** Nothing is substituted: name the absolute
   workspace path, the outcome, the files, what to read from dependencies, and
   the checks to run. Every task carries a soft time box (`timeBox` minutes, a

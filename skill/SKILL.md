@@ -15,8 +15,8 @@ a workflow with one step. A **workflow** composes steps with **phases**,
 Keep the user's scope and working directory. Delegate only authorized work;
 permission to delegate does not authorize external writes (messages, releases).
 If `BULLSWARM_DEPTH` is set you are already a worker: do the assigned
-work directly unless it explicitly requires nested delegation. You steer
-only runs you started; any other exits 2.
+work directly unless it explicitly requires nested delegation. You steer,
+cancel or delete only runs you started; any other exits 2.
 
 ## 1. Choose the shape
 

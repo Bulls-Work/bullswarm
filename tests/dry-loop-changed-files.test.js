@@ -52,6 +52,11 @@ test('round 2 lists the files the round before changed', () => {
   assert.doesNotMatch(lineOf(block), /skip|ignore|need not/i, 'facts only');
 });
 
+test('a file name holding a line break stays on the line', () => {
+  const state = stateOf({ round: 2, attempts: [{ step: 'fix', at: 5, files: ['src/a.js', 'src/b\n## New heading'] }] });
+  assert.equal(lineOf(reviewRoundBlock(state, { id: 'review' })), 'Round 1\'s fix changed these files: src/a.js, "src/b\\n## New heading".');
+});
+
 test('round 1 has no such line', () => {
   assert.equal(lineOf(reviewRoundBlock(stateOf({ round: 1 }), { id: 'review' })), null);
 });

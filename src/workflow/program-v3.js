@@ -813,6 +813,7 @@ export function stepV3Facts(action) {
     ...(action.phase !== undefined ? { phase: action.phase } : {}),
     retry: action.retry, files: [...(action.files ?? [])],
     ...(action.blindTo?.length ? { blindTo: [...action.blindTo] } : {}),
+    ...(action.connectedTools === true ? { connectedTools: true } : {}),
     ...(action.answer !== undefined ? { answer: clone(action.answer) } : {}),
     ...(action.areaOf !== undefined ? { areaOf: clone(action.areaOf) } : {}),
   };

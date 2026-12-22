@@ -615,6 +615,14 @@ test('CLI: plan validate accepts a good program without creating a run', () => {
     assert.match(human.stdout, /program v3 valid: 2 steps, 0 gates, 0 loops \(nothing launched\)/);
     assert.match(human.stdout, /launch\s+bullswarm workflow goal/);
 
+    const asking = cliV3Program();
+    asking.steps[0].connectedTools = true;
+    writeFileSync(programPath, JSON.stringify(asking));
+    const shown = cli(f, ['workflow', 'plan', 'validate', GOAL, '--cwd', f.target, '--program', programPath]);
+    assert.equal(shown.status, 0, shown.stderr);
+    assert.match(shown.stdout, /^  create-done .* connected tools$/m);
+    assert.doesNotMatch(shown.stdout, /^  check-create-done .* connected tools$/m);
+
     const missingProgram = cli(f, ['workflow', 'plan', 'validate', GOAL, '--cwd', f.target]);
     assert.equal(missingProgram.status, 2);
     assert.match(missingProgram.stderr, /usage: bullswarm workflow plan validate/);

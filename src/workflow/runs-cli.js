@@ -23,7 +23,7 @@ import { existsSync, rmSync, readFileSync } from 'node:fs';
 import { readJsonSafe } from '../lib/fsjson.js';
 import { join } from 'node:path';
 import { listRuns, resolveRunId, isOngoing, isLegacyRunDir, v2RunnerLiveness, readKernelStderrTail, runStartingFacts, startingRunLine } from './short-id.js';
-import { BULLSWARM_DIR, legacyRunSummary, legacySummaryLines } from './cli-run-lookup.js';
+import { BULLSWARM_DIR, legacyRunSummary, legacySummaryLines, workerSteerRefusal } from './cli-run-lookup.js';
 import { appendRollupIndex, readRollup, rollupIndexPath, writeLegacyRollup, writeRunRollup } from './rollup.js';
 import { readGoalCaller, readGoalProject } from './goal.js';
 import { goalColumnText } from './goal-column.js';
@@ -548,6 +548,9 @@ function runsDelete(idToken, opts, rest, { ensureHome } = {}) {
   ensureHome?.();
   const resolved = resolveRunId(BULLSWARM_DIR(), idToken);
   if (!resolved) return err(`no run found for "${idToken}"`);
+  // Inside a worker, --force does not help: it deletes only a run it started.
+  const notOwn = workerSteerRefusal(resolved, opts, 'runs delete');
+  if (notOwn !== null) return notOwn;
 
   const { runId, runDir, shortId } = resolved;
   // Refuse to delete an ongoing run without --force. Half-finished

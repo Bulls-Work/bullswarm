@@ -17,6 +17,10 @@ import { validateV2PlannerResponse } from '../src/workflow/v2-planner.js';
 import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 import { STAGE3_RUN_FEATURES, withProgramFormat } from '../src/workflow/run-features.js';
 
+// Inside a worker, cancel refuses a run that worker did not start: these tests
+// act as the person outside one, also when the suite itself runs in a worker.
+delete process.env.BULLSWARM_DEPTH;
+
 const cli = resolve('bin/bullswarm.js');
 const action = (id, options = {}) => ({
   id, purpose: `Deliver ${id}`, dependsOn: [], affects: ['deliver'], ownedFiles: [`${id}.txt`],

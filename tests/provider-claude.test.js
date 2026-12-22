@@ -531,7 +531,9 @@ test("the default pool's workers start no MCP server at all (their config file i
     const paths = { taskFile: '/t/task.md', outFile: '/t/out.md', cwd: '/work' };
     assert.deepEqual(argvWithModel(base, paths).filter((arg) => arg === '--strict-mcp-config'), ['--strict-mcp-config']);
     assert.ok(argvWithModel(base, paths).includes('--dangerously-skip-permissions'), 'the rest of the spawn is unchanged');
-    assert.deepEqual(extra.spawn.cmd, [...before, '--strict-mcp-config'], 'a named home starts no MCP server by default');
+    assert.equal(before.at(-1), '--strict-mcp-config', 'the packaged connector carries the flag');
+    assert.deepEqual(base.spawn.cmd, before, 'and neither login gets it twice');
+    assert.deepEqual(extra.spawn.cmd, before, 'a named home starts no MCP server by default');
     assert.deepEqual(extra.connectedTools, { offArgs: ['--strict-mcp-config'] });
     assert.equal(base.connectedTools, undefined, 'the default home cannot turn them on: its config file is the user\'s own');
     // A step that asks for connected tools drops the flag on a named home only.

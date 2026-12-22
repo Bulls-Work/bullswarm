@@ -14,7 +14,7 @@ const TOOLS = [
   {
     name: 'bullswarm_run',
     description:
-      'Offload a task to the best available coding-agent pool as a one-step workflow, routed by quota pace and judged by facts. Returns a verdict: ok=true means read outFile; ok=false means the why field names the failure and failureKind its kind; runId names the recorded run.',
+      'Offload a task to the best available coding-agent pool as a one-step workflow, routed by quota pace and judged by facts. Returns a verdict: ok=true means read outFile; ok=false means the why field names the failure and failureKind its kind; runId names the recorded run. The worker runs with your account\'s rights in every lane; analyze only asks it not to change files.',
     inputSchema: {
       type: 'object',
       properties: {
