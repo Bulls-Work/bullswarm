@@ -253,3 +253,20 @@ test('two columns with colour: the right column starts at the same place on ever
     if (plain.length > half + 4) assert.equal(plain.slice(half, half + 4), '    ', JSON.stringify(plain));
   }
 });
+
+// Found 23 Dec: a finished week drew a full red bar and a pace for a window
+// that was over, while `bullswarm pools` already said "reset since".
+test('a window whose reset has passed says so: no bar, no pace', () => {
+  const nowMs = Date.parse('2026-12-23T04:00:00Z');
+  const row = budgetRow({ windows: [
+    windowRow({ key: '5h', usedPct: 25, elapsedPct: 30, resetsAt: '2026-12-23T07:30:00Z', resetsInMinutes: 210 }),
+    windowRow({ key: '7d', usedPct: 100, elapsedPct: 100, resetsAt: '2026-12-23T03:59:00Z', resetsInMinutes: -1 }),
+  ] });
+  for (const width of [80, 120]) {
+    const { lines } = budgetLines({ rows: [row] }, { width, ansi: false, nowMs });
+    const at = lines.findIndex((line) => line.startsWith('7d'));
+    assert.match(lines[at], /^7d +\.+ +100\.0%$/);
+    assert.equal(lines[at + 1], '  reset since this reading');
+    assert.match(lines[at - 1], /^  resets 3h30m · on track/, 'an open window keeps its line');
+  }
+});

@@ -199,6 +199,12 @@ export function poolWindows(pool, nowMs = Date.now()) {
   return windows;
 }
 
+/** Whether a window's reset has passed, so its last reading is about the window before. */
+export function resetPassed(iso, nowMs = Date.now()) {
+  const at = Date.parse(iso ?? '');
+  return Number.isFinite(at) && at <= nowMs;
+}
+
 /** `1h41m`, `2d9h`, or `now` once the time has passed. No time, no text. */
 export function untilText(iso, nowMs = Date.now()) {
   if (!iso) return '';

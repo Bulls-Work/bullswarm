@@ -826,3 +826,19 @@ test('a run the kernel reopens is indexed with no finish and drops out of Home r
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('Home draws no bar and no pace for a window that has reset since the reading', () => {
+  const nowMs = Date.parse('2026-12-23T04:00:00Z');
+  const row = (name, resetsAt) => ({ name, usedPct: 100, elapsedPct: 97, resetsAt, resetsText: 'then' });
+  const model = dashboardModel(null, { rollups: [], nowMs, usage: { pools: [], assignments: [] }, days: [], period: '7d' });
+  model.budget = { rows: [row('over', '2026-12-23T03:59:00Z'), row('open', '2026-12-23T09:00:00Z')], notes: [] };
+  for (const width of [80, 120]) {
+    const lines = renderDashboardPage(model, { page: 'home', width, height: 400, nowMs, period: '7d' }).lines.map(visible);
+    const at = (name) => lines.findIndex((line) => line.startsWith(` ${name} `));
+    assert.ok(at('over') > 0 && at('open') > 0, lines.join('\n'));
+    assert.doesNotMatch(lines[at('over')], /[▇#]/, 'no filled cell');
+    assert.match(lines[at('over') + 1], /^ +reset since this reading *$/);
+    assert.match(lines[at('open')], /[▇#]/);
+    assert.match(lines[at('open') + 1], /resets /);
+  }
+});
