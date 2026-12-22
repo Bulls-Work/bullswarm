@@ -37,8 +37,8 @@ const CHANGES_LOOKUP = /(?<![A-Za-z0-9_])(PATH|PYTHON[A-Z0-9_]*|VIRTUAL_ENV)(?![
 // A task with one of these may put the program on the PATH itself. A wrong
 // match only means the check fails after the work, as before 0.43.10.
 const INSTALLS = [
-  /\binstall(s|ed|ing|er|ation)?\b|\bset(ting)?[ -]up\b|\bsetup\.sh\b|\bbootstrap\b|\bprovision(s|ed|ing)?\b|\bsymlink/i,
-  /\b(home)?brew\b|\b(apt|apt-get|apk|pacman|dnf|yum|nix-env|pipx|corepack|rustup|volta|asdf)\b/i,
+  /\b(re)?install(s|ed|ing|er|ation)?\b|(^|[.\n]\s*)setup\b|\bset(ting)?[ -]up\b|\bsetup\.sh\b|\bbootstrap\b|\bprovision(s|ed|ing)?\b|\bsymlink/i,
+  /\b(home)?brew\b|\b(apt|apt-get|apk|pacman|dnf|yum|nix-env|pipx|corepack|rustup|volta|asdf|mise)\b/i,
   /\b(npm|pnpm|yarn|bun)( global| -\S+)* (i|add|link)\b/i,
   /\$?\bPATH\b/, // the variable, not the word "path"
 ];
@@ -53,7 +53,7 @@ function workerInstalls(task, program) {
   const name = inText(program);
   return INSTALLS.some((words) => words.test(text))
     || new RegExp(`\\b(download|fetch)\\b[^.\\n]{0,60}(?<![\\w-])${name}(?![\\w-])`, 'i').test(text)
-    || new RegExp(`(?:^|[\\s"'\`(=:])(?:~|\\$HOME|/)[\\w.~/-]*/s?bin(?![\\w-])(?!/(?!${name}(?![\\w-]))[\\w.-])`).test(text);
+    || new RegExp(`(?:^|[\\s"'\`(=:])(?:~|\\$HOME|/)[\\w.~/-]*/s?bin(?![\\w-])(?!/(?!${name}(?![\\w-]))\\.?[\\w-])`).test(text);
 }
 const LOOK_MS = 3000;
 // The looks of one step start no later than this after the first.

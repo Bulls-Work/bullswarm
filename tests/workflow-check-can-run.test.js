@@ -176,7 +176,8 @@ test('a missing program is only an advisory when the task has the worker install
   const cmd = 'acme-no-such-tool --version';
   for (const task of ['Build the CLI, then run npm link.', 'Install just with brew, then add the recipes.', 'Set up the toolchain', 'cargo install --path .', 'Put the launcher in ~/.local/bin/ and make it executable', 'npm i -g acme',
     'Build the CLI and copy the binary to /usr/local/bin', 'Link the wrapper into ~/.local/bin.', 'Copy it to /usr/local/bin/acme-no-such-tool', 'Run yarn global add acme', 'npm -g i acme',
-    'apk add shellcheck', 'sudo pacman -S jq', 'Download acme-no-such-tool and put it on this machine', 'Use rustup to add clippy', 'Add its folder to the PATH in ~/.zshrc']) {
+    'apk add shellcheck', 'sudo pacman -S jq', 'Download acme-no-such-tool and put it on this machine', 'Use rustup to add clippy', 'Add its folder to the PATH in ~/.zshrc',
+    'Copy the binary to /usr/local/bin/.', 'Setup shellcheck on this machine', 'Reinstall shellcheck', 'mise use -g shellcheck']) {
     const look = lookAtCheck(cmd, { cwd, env, task });
     assert.equal(look.refusal, null, task);
     assert.match(look.advisory, /check needs "acme-no-such-tool", which is not on the PATH now .*has to install it/, task);
