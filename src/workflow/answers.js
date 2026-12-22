@@ -47,7 +47,10 @@ function answerSchemaFileFor(outFile) {
 }
 
 /** The paragraph appended to the attempt's task. */
-export function answerInstruction(schemaText, answerFile) {
+// How a cite must be written to be checked: said up front only when it will be.
+const CITATION_HINT = 'If your answer cites code as `path:LINE`, write the whole path, from the top folder of its repository or absolute, never a shortened one: Bullswarm opens each cited file, and a path that fits no file or several fails the answer.';
+
+export function answerInstruction(schemaText, answerFile, { citations = false } = {}) {
   return [
     '## Required: typed final answer',
     `When you are done, write your final answer as a single JSON value to this file: ${answerFile}`,
@@ -56,6 +59,7 @@ export function answerInstruction(schemaText, answerFile) {
     schemaText,
     '```',
     'Write the file even if you also answer in prose. Bullswarm checks the file, not your reply.',
+    ...(citations ? [CITATION_HINT] : []),
   ].join('\n');
 }
 
@@ -114,9 +118,18 @@ export function checkAnswer({ answerFile, schemaFile, mtimeBefore = null }) {
 function answerCorrectionTask(verdict, { originalTask }) {
   const errors = verdict?.structured?.errors?.length ? verdict.structured.errors : [verdict?.why ?? 'the answer did not match its schema'];
   if (verdict?.failureKind === 'bad-citation') {
-    return `${originalTask}\n\nYour answer cites files or lines that are not there:\n${errors.slice(1).map((error) => `- ${error}`).join('\n')}\nCheck each file:line you cite against the file, fix or drop the bad ones, and write the corrected answer to the new answer file named below; keep the rest of your work.`;
+    return `${originalTask}\n\nYour answer cites files or lines that are not there:\n${errors.slice(1).map((error) => `- ${error}`).join('\n')}\nCheck each file:line you cite against the file, write its whole path (from the top folder of its repository, or absolute), fix or drop the bad ones, and write the corrected answer to the new answer file named below; keep the rest of your work.`;
   }
   return `${originalTask}\n\nYour answer file failed its schema check:\n${errors.map((error) => `- ${error}`).join('\n')}\nWrite a corrected answer to the new answer file named below; keep the rest of your work.`;
+}
+
+// The stream files of this step's earlier attempts, newest first, at most 5
+// (`stream-<step>-attempt-<n>.jsonl` in one run folder).
+function earlierStreams(streamFile) {
+  const match = /^(.*-attempt-)(\d+)(\.jsonl)$/.exec(streamFile ?? '');
+  if (!match) return [];
+  const before = Number(match[2]) - 1;
+  return Array.from({ length: Math.min(5, Math.max(0, before)) }, (_, i) => `${match[1]}${before - i}${match[3]}`);
 }
 
 // The verdict is exit, deliverable and evidence; the reply is not judged.
@@ -152,7 +165,7 @@ export function stepAnswerHooks(action, { attempt = () => null, dirs = [], citat
     writeFileSync(schemaFile, `${schemaText}\n`);
     current = { answerFile, schemaFile, mtimeBefore: answerFileMtime(answerFile) };
     where = { streamFile: files.streamFile ?? null, targetDir };
-    const text = answerInstruction(schemaText, answerFile);
+    const text = answerInstruction(schemaText, answerFile, { citations: checksCitations });
     bytes = Buffer.byteLength(`\n\n${text}`, 'utf8');
     return text;
   };
@@ -172,7 +185,9 @@ export function stepAnswerHooks(action, { attempt = () => null, dirs = [], citat
       const cited = checkCitations({
         value: checked.answer,
         dirs: [...new Set([cwd, ...dirs].filter(Boolean))],
-        calls: where?.streamFile ? toolCalls(where.streamFile) : [],
+        // A retry often answers from the first try's reading: the files the
+        // step's earlier attempts opened count for it too.
+        calls: [...(where?.streamFile ? toolCalls(where.streamFile) : []), ...earlierStreams(where?.streamFile).flatMap(toolCalls)],
         baseDir: cwd,
       });
       if (target) target.citations = cited;

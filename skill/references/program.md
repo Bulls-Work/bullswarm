@@ -146,7 +146,10 @@ An answer that passes its schema also gets its citations checked: every
 not URLs, times or `host:port`; a bare path with no line is not checked) must
 name a file and a line inside it. A cite resolves against the step's cwd and
 add-dirs first, then against the files the worker read or wrote in this
-attempt (a read path that ends with the cited path, or the same file name).
+attempt or the step's earlier ones (a read path that ends with the cited path,
+or the same file name), then in the git repositories the worker named a path
+in: a whole path from the top, or a shortened one that fits exactly one
+tracked file (two or more fail `ambiguous`).
 One that does not resolve fails the attempt as `bad-citation`, a gate failure
 like `schema`: the retry runs on the same pool with the bad cites named. If
 every cite resolves, the step reads `citations checked` instead of `answer

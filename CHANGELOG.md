@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Citation check: a step that ran in a notes folder and read code in a repository elsewhere failed `bad citation` for real files there, because only the step's own folders were searched. A cite is now also tried in every git repository the worker named a path in: from its top folder, then as a shortened path that fits exactly one tracked file. The same file in two work trees of one repository counts once. A path that fits no file, or several, is still refused.
+- Citation check: a step's automatic retry often answers from what the first try read, so its cites failed `no such file`. The files the step's earlier attempts opened now count too.
+- A worker whose answer's citations will be checked is told so up front, and to write whole paths.
+
 ## 0.43.7 — Workers run one test command at a time; your own worker rules
 
 - Every worker is now told to run one test command at a time. On 22 Dec 2026 a worker hunting a flaky test started 64 test suites 16 at a time plus 4 `yes` loops; the machine ran out of memory and crashed. The rule is added to every attempt's task on every pool: no parallel test runs, a plain loop to repeat a flaky test, and no CPU or memory load on purpose.

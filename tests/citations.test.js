@@ -258,3 +258,45 @@ test('1219 (review 7ini5a): a tracked file deleted from the work tree is no cand
   rmSync(join(repo, 'a', 'routes', 'x.ts'));
   assert.deepEqual(checkCitations({ value: 'routes/x.ts:3', dirs: [repo], calls: someRead(repo) }).bad, [{ cite: 'routes/x.ts:3', why: 'no such file' }]);
 });
+
+// Bug fix 1222: 7 of 13 failed answers in a day cited real files of a
+// repository the step did not run in.
+function notesAndRepo(files) {
+  const notes = realpathSync(mkdtempSync(join(tmpdir(), 'bs-cite-notes-')));
+  return { notes, repo: gitTree(files) };
+}
+const checkFrom = (notes, value, calls) => checkCitations({ value, dirs: [notes], calls, baseDir: notes });
+
+test('1222: a step in a notes folder may cite the repository its worker read, by whole or shortened path', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3, 'src/web/routes/workspace.ts': 40 });
+  assert.deepEqual(checkFrom(notes, 'src/web/routes/workspace.ts:40, routes/workspace.ts:12', someRead(repo)), { checked: true, total: 2, resolved: 2, bad: [] });
+  // Named only in a shell command.
+  assert.deepEqual(checkFrom(notes, 'routes/workspace.ts:12', [{ tool: 'Bash', args: { command: `cd ${repo} && git log -1` } }]).bad, []);
+});
+
+test('1222: in that repository an invented path, a line past the end and a path that fits two files are still refused', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3, 'src/a/view.ts': 9, 'src/b/view.ts': 90, 'src/x/a/view.ts': 90 });
+  const why = (cite) => checkFrom(notes, cite, someRead(repo)).bad[0]?.why;
+  assert.equal(why('src/a/gone.ts:1'), 'no such file');
+  assert.equal(why('made/up/view.ts:1'), 'no such file');
+  assert.equal(why('a/view.ts:50'), 'ambiguous: 2 tracked files end with a/view.ts');
+  // The whole path is that file: src/x/a/view.ts, long enough, does not rescue it.
+  assert.equal(why('src/a/view.ts:50'), 'line 50 past the end (9 lines)');
+});
+
+test('1222: a repository the worker never named is not searched', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3 });
+  const other = gitTree({ 'src/only/here.ts': 9 });
+  assert.equal(checkFrom(notes, 'src/only/here.ts:1', someRead(repo)).bad[0].why, 'no such file');
+  assert.deepEqual(checkFrom(notes, 'src/only/here.ts:1', [readCall(join(other, 'src/only/here.ts'))]).bad, []);
+});
+
+test('1222: one file in two work trees of a repository is one file; in two repositories it is ambiguous', () => {
+  const { notes, repo } = notesAndRepo({ 'README.md': 3, 'src/lib/one.ts': 9 });
+  execFileSync('git', ['-C', repo, '-c', 'user.name=Acme Dev', '-c', 'user.email=dev@example.com', 'commit', '-qm', 'seed']);
+  const linked = join(realpathSync(mkdtempSync(join(tmpdir(), 'bs-cite-wt-'))), 'wt');
+  execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '--detach', linked]);
+  assert.deepEqual(checkFrom(notes, 'lib/one.ts:9', [...someRead(repo), ...someRead(linked)]).bad, []);
+  const stranger = gitTree({ 'README.md': 3, 'src/lib/one.ts': 9 });
+  assert.equal(checkFrom(notes, 'lib/one.ts:9', [...someRead(repo), ...someRead(stranger)]).bad[0].why, 'ambiguous: 2 tracked files end with lib/one.ts');
+});

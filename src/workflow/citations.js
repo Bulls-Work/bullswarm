@@ -6,8 +6,8 @@
 // worker read or wrote (its stream's tool calls). Line counts are read when
 // the check runs, right after the worker, so the tree is the one it saw.
 import { execFileSync } from 'node:child_process';
-import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join, normalize } from 'node:path';
+import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import { namedPaths, readPaths } from './outside-writes.js';
 
 export const CITATIONS_MAX_CHECKED = 200;
@@ -110,10 +110,46 @@ function counter() {
 const LS_FILES_TIMEOUT_MS = 5000;
 const LS_FILES_MAX_BYTES = 32 * 1024 * 1024;
 
+// The git work trees the worker worked in (bug fix 1222: a review that ran in
+// a notes folder and read code in a worktree elsewhere was failed for citing
+// real files there). Found by walking up to a `.git`, from each file or folder
+// the worker named; at most REPOS_MAX.
+const REPOS_MAX = 20;
+function repoFinder() {
+  const cache = new Map();
+  return (path) => {
+    const passed = [];
+    let dir = statOf(path)?.isDirectory() ? path : dirname(path);
+    let top = null;
+    while (true) {
+      if (cache.has(dir)) { top = cache.get(dir); break; }
+      passed.push(dir);
+      if (statOf(join(dir, '.git'))) { top = dir; break; }
+      const up = dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+    for (const item of passed) cache.set(item, top);
+    return top;
+  };
+}
+
+// What two work trees of one repository share: its common `.git` folder. A
+// linked worktree's `.git` is a file, `gitdir: <repo>/.git/worktrees/<name>`.
+function commonGitDir(top) {
+  const git = join(top, '.git');
+  try {
+    if (statOf(git)?.isDirectory()) return realpathSync(git);
+    const named = readFileSync(git, 'utf8').match(/^gitdir:\s*(.+?)\s*$/m)?.[1];
+    if (named) return realpathSync(resolve(top, named).replace(/\/worktrees\/[^/]+$/, ''));
+  } catch { /* no readable .git: the tree stands for itself */ }
+  return git;
+}
+
 // The tracked files of each dir inside a git work tree, listed at most once
 // per check (`git ls-files`, relative to the dir). A dir with no git, or any
 // error, lists nothing.
-function trackedLister(dirs, run = execFileSync) {
+function trackedLister(dirs, repoOf, run = execFileSync) {
   const cache = new Map();
   // Per dir: tracked paths grouped by their last segment, so a cite only
   // compares paths with its own file name (final review 7ini5a: a linear scan
@@ -139,8 +175,17 @@ function trackedLister(dirs, run = execFileSync) {
   // one dir: each is keyed by its real path.
   const real = (dir) => { try { return realpathSync(dir); } catch { return dir; } };
   const roots = [...new Set(dirs.filter(Boolean).map(real))];
+  const commons = new Map();
+  // One file per repository path: the same path in two work trees of one
+  // repository is one file, seen twice.
+  const identity = (file) => {
+    const top = repoOf(file);
+    if (!top) return file;
+    if (!commons.has(top)) commons.set(top, commonGitDir(top));
+    return `${commons.get(top)}\0${relative(top, file)}`;
+  };
   // The tracked files, on disk, whose path ends with `/<path>` (a whole
-  // segment), each absolute file once however many dirs reach it.
+  // segment), as one list of copies per file.
   return (path) => {
     const found = new Set();
     const name = path.slice(path.lastIndexOf('/') + 1);
@@ -149,7 +194,13 @@ function trackedLister(dirs, run = execFileSync) {
     }
     // A tracked file deleted from the work tree is not a file to cite: only
     // files on disk count, so it neither resolves a cite nor makes one ambiguous.
-    return [...found].filter((file) => statOf(file)?.isFile());
+    const files = new Map();
+    for (const file of found) {
+      if (!statOf(file)?.isFile()) continue;
+      const key = identity(file);
+      files.set(key, [...(files.get(key) ?? []), file]);
+    }
+    return [...files.values()];
   };
 }
 
@@ -161,9 +212,10 @@ const expandHome = (path) => (path.startsWith('~/') && process.env.HOME ? join(p
  * Check the citations in `value`. `dirs` are the step's cwd and add-dirs,
  * `calls` the worker's tool calls this attempt (outside-writes.js `toolCalls`);
  * the files they read or wrote are matched by suffix or bare name. A
- * relative cite with a `/` that still names no file is matched against the
- * tracked files of each dir (`git ls-files`): one file ending with
- * `/<path>` is that file, two or more are bad (`ambiguous`). Returns the attempt's `citations`
+ * relative cite with a `/` that still names no file is tried from the top of
+ * each git work tree the worker named a path in, then matched against the
+ * tracked files of each dir and work tree (`git ls-files`): one file ending
+ * with `/<path>` is that file, two or more are bad (`ambiguous`). Returns the attempt's `citations`
  * record: `{ checked, total, resolved, bad: [{cite, why}] (at most 10), why? }`.
  * `checked: false` (why `no reads recorded`) when a cite did not resolve
  * through the dirs and there were no reads to check it against.
@@ -180,7 +232,10 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
   // Folders the worker searched (Grep/Glob `path`, `cd` targets) are roots.
   const roots = files.filter((file) => statOf(file)?.isDirectory()).slice(0, SHELL_ROOTS_MAX);
   const linesOf = counter();
-  const trackedEndingWith = trackedLister(dirs ?? []);
+  const repoOf = repoFinder();
+  const repos = () => [...new Set([...files, ...dirs.filter(Boolean)].map(repoOf).filter(Boolean))].slice(0, REPOS_MAX);
+  let repoTops = null;
+  let trackedEndingWith = null;
   let resolved = 0;
   let unresolvedByDirs = 0;
   let dropped = 0;
@@ -202,14 +257,23 @@ export function checkCitations({ value, dirs = [], calls = [], baseDir = null } 
     // Only when no file is found at all: a file that exists where the cite
     // points, with a line past its end, stays that file's error (a deeper
     // file with the same tail must not rescue it).
+    const shortened = existing ? [] : paths.filter(shortenedCandidate);
+    if (shortened.length) {
+      repoTops ??= repos();
+      trackedEndingWith ??= trackedLister([...dirs, ...repoTops], repoOf);
+      // A whole path from the top of a repository the worker worked in.
+      const whole = shortened.flatMap((path) => repoTops.map((top) => join(top, path)));
+      if (whole.some(fits)) { resolved += 1; continue; }
+      existing = whole.map((candidate) => linesOf(candidate)).find(Boolean);
+    }
     let candidates = [];
-    for (const path of existing ? [] : paths.filter(shortenedCandidate)) {
+    for (const path of existing ? [] : shortened) {
       candidates = trackedEndingWith(path);
       if (candidates.length) break;
     }
     if (candidates.length === 1) {
-      if (fits(candidates[0])) { resolved += 1; continue; }
-      existing = linesOf(candidates[0]);
+      if (candidates[0].some(fits)) { resolved += 1; continue; }
+      existing = candidates[0].map((candidate) => linesOf(candidate)).find(Boolean);
     } else if (candidates.length > 1) {
       unresolvedByDirs += 1;
       bad.push({ cite: item.cite, why: `ambiguous: ${candidates.length} tracked files end with ${item.path}` });
