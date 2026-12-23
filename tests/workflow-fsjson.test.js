@@ -1,7 +1,7 @@
 import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { atomicWriteFileSync, writeJsonAtomic, readJsonSafe, readJsonForUpdate } from '../src/lib/fsjson.js';
@@ -16,6 +16,16 @@ test('atomicWriteFileSync leaves the final content and no temp remnants', () => 
     assert.deepEqual(readdirSync(join(dir, 'nested')), ['state.json']);
     writeJsonAtomic(p, { b: 3 });
     assert.deepEqual(JSON.parse(readFileSync(p, 'utf8')), { b: 3 });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a write that fails leaves no temp file behind and says its own error', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-fsjson-'));
+  try {
+    const p = join(dir, 'state.json');
+    mkdirSync(join(p, 'inside'), { recursive: true }); // a file cannot take a folder's place
+    assert.throws(() => atomicWriteFileSync(p, '{}\n'), { syscall: 'rename' });
+    assert.deepEqual(readdirSync(dir), ['state.json']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

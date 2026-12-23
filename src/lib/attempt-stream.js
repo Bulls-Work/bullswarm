@@ -11,6 +11,9 @@ import { basename, dirname, join } from 'node:path';
 // capture cap are the wrong units for a durable per-attempt file.
 export const DEFAULT_RESPONSE_BYTES = 64_000;
 export const DEFAULT_FILE_BYTES = 1_048_576;
+// The `.tail` segment is written whole, up to half a file or a whole stdout
+// log, so by time only: this is also the most a killed kernel can lose.
+const TAIL_FLUSH_MS = 2000;
 
 function positiveInt(value) {
   return Number.isInteger(value) && value > 0 ? value : null;
@@ -137,9 +140,9 @@ export function createAttemptStreamSink({
   // Append-as-you-go: the file is created empty the moment the sink exists and
   // every event under the head cap is appended synchronously, so a kernel
   // SIGKILL leaves the head on disk. Over the cap the in-memory tail is
-  // flushed to a sibling `.tail` segment at most one window behind (32 events
-  // or 2 s, whichever first); close() folds head + marker + tail into the
-  // final file and removes the segment.
+  // flushed to a sibling `.tail` segment at most TAIL_FLUSH_MS behind, however
+  // many events arrive; close() folds head + marker + tail into the final file
+  // and removes the segment.
   const fileCap = positiveInt(capBytes) ?? DEFAULT_FILE_BYTES;
   const eventCap = positiveInt(responseBytes) ?? DEFAULT_RESPONSE_BYTES;
   const jsonl = createLineBag(fileCap);
@@ -152,7 +155,6 @@ export function createAttemptStreamSink({
   let wroteStream = false;
   let wroteStdout = false;
 
-  let pending = 0;
   let timer = null;
   let stdoutBytes = 0;
   let stdoutFull = false;
@@ -171,20 +173,14 @@ export function createAttemptStreamSink({
     renameSync(`${path}.tmp`, path);
   });
   const flushTail = () => {
-    clearTimeout(timer);
     timer = null;
-    if (!pending) return;
     if (streamFile) write(`${streamFile}.tail`, jsonl.serializeTail());
     if (stdoutFile && stdoutFull) write(`${stdoutFile}.tail`, raw.serialize());
-    pending = 0;
   };
   const scheduleTail = () => {
-    pending += 1;
-    if (pending >= 32) flushTail();
-    else if (!timer) {
-      timer = setTimeout(flushTail, 2000);
-      timer.unref();
-    }
+    if (timer) return;
+    timer = setTimeout(flushTail, TAIL_FLUSH_MS);
+    timer.unref?.();
   };
   if (streamFile) perform(() => writeFileSync(streamFile, ''));
   if (stdoutFile) perform(() => writeFileSync(stdoutFile, ''));

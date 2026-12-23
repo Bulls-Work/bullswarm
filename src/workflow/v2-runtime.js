@@ -79,6 +79,12 @@ const DEFAULTS = Object.freeze({
   maxMechanicalRetries: 1,
   maxManifestFiles: 50_000,
 });
+// The shortest time between a write of state.json and one that only carries
+// progress (output seen, an agent's event), for the whole run. Its readers
+// need no finer: an output sample covers 5 s, a dead kernel is called after
+// 120 s and a quiet worker after 5 minutes, and the Step page reads the
+// worker's stream, not this file. The heartbeat writes what is left within 10 s.
+const PROGRESS_PERSIST_MS = 5000;
 
 function settings(state) { return { ...DEFAULTS, ...(state.config.settings ?? {}) }; }
 
@@ -260,7 +266,9 @@ async function runV2Kernel({
   // progress that cannot happen. persist() is already called on every event and
   // on the progress tick, so stamping it here is the heartbeat.
   const runnerStartedAt = now();
+  let persistedAt = -Infinity; // performance.now(): a clock set back must not stop the writing
   const persist = () => {
+    persistedAt = performance.now(); // a write that fails counts too: no new try at every event while the disk is full
     lease.assertOwner();
     state = withV2Cancellation(state, runDir);
     state.runner = {
@@ -271,6 +279,8 @@ async function runV2Kernel({
     serializeV2DurableState(state);
     writeJsonAtomic(statePath(runDir), state);
   };
+  // For progress only; a fact calls persist() or emit() and is written at once.
+  const persistProgress = () => { if (performance.now() - persistedAt >= PROGRESS_PERSIST_MS) persist(); };
   // Price this run's finished attempts that reported no usage, in memory.
   // Pricing never fails, pauses or ends a run; the caller persists.
   const priceFinishedAttempts = () => {
@@ -530,13 +540,8 @@ async function runV2Kernel({
     let currentAttemptId = null;
     // Set when this act step's checks were stopped (F14): it goes to the caller.
     let actStoppedWhy = null;
-    let lastProgressPersist = 0;
     const workerAttempt = () => state.attempts.find((item) => item.id === currentAttemptId);
     const answerHooks = programV3 ? stepAnswerHooks(action, { attempt: workerAttempt }) : null;
-    const persistWorkerProgress = () => {
-      const time = Date.now();
-      if (time - lastProgressPersist >= 1000) { lastProgressPersist = time; persist(); }
-    };
     let result;
     if (!receipt) await syncPools();
     // Composed once, so the byte ledger below measures exactly the text this
@@ -805,7 +810,7 @@ async function runV2Kernel({
             attempt.outputSamples.push([atMs, attempt.outputBytesObserved]);
           }
         }
-        persistWorkerProgress();
+        persistProgress();
       },
       onAgentProgress: ({ at, providerType, model }) => {
         const attempt = workerAttempt();
@@ -813,14 +818,14 @@ async function runV2Kernel({
         attempt.lastEventAt = at;
         attempt.lastAgentEvent = { at, providerType: providerType ?? null, model: model ?? attempt.model ?? null };
         if (model) attempt.model = model;
-        persistWorkerProgress();
+        persistProgress();
       },
       onAgentEvent: (event) => {
         const attempt = workerAttempt();
         if (!attempt) return;
         attempt.lastEventAt = event.at ?? now();
         attempt.lastAgentEvent = clone(event);
-        persistWorkerProgress();
+        persistProgress();
       },
       // Each check's start, 30 s heartbeat and end count as activity (E18), so
       // a long silent check never reads as a stale attempt.
@@ -836,7 +841,7 @@ async function runV2Kernel({
             attempt.notes = [...(attempt.notes ?? []), { at: attempt.lastActivityAt, kind: EVIDENCE_RUNNING_NOTE, text: 'the worker finished; Bullswarm is running the step\'s checks' }];
           }
         }
-        persistWorkerProgress();
+        persistProgress();
         if (event?.stage !== 'started' && event?.stage !== 'finished') return;
         emit('attempt.evidence_item', {
           actionId: action.id, attemptId: currentAttemptId, stage: event.stage,

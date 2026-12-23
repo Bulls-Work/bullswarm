@@ -518,21 +518,18 @@ test('onEvidence refreshes lastActivityAt on each heartbeat and persists it; no 
   const runId = 'wf-evbeat-abcdef';
   let clock = Date.parse('2026-09-24T10:00:00.000Z');
   const now = () => new Date(clock).toISOString();
+  t.mock.method(performance, 'now', () => clock); // the clock progress is written by
   let onDisk = null;
   let score = null;
   const stubRunner = async (items, { onEvidence }) => {
     const position = { index: 1, of: 1, type: 'command', label: items[0].cmd };
     clock += 60_000;
     onEvidence({ stage: 'started', ...position });
-    // Eleven silent minutes of check, one heartbeat every 30 s.
+    // Eleven silent minutes of check, one heartbeat every 30 s; each is on disk.
     for (let beat = 0; beat < 22; beat += 1) {
       clock += 30_000;
       onEvidence({ stage: 'running', ...position });
     }
-    // Past the one-second persist throttle, one more heartbeat reaches disk.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
-    clock += 30_000;
-    onEvidence({ stage: 'running', ...position });
     const state = JSON.parse(readFileSync(join(f.bullswarmDir, 'workflows', runId, 'state.json'), 'utf8'));
     onDisk = state.attempts[0];
     score = staleScore({ attempt: onDisk, nowMs: clock + 15_000 });

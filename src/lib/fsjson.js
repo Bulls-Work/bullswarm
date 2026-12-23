@@ -16,15 +16,21 @@
 //       retry once (rename-atomic writes make the second read succeed) and
 //       then throw a clear error instead of dropping the user's command.
 
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 export function atomicWriteFileSync(path, content) {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${randomBytes(3).toString('hex')}`;
-  writeFileSync(tmp, content);
-  renameSync(tmp, path);
+  try {
+    writeFileSync(tmp, content);
+    renameSync(tmp, path);
+  } catch (error) {
+    // Each try has its own name: left behind, they would pile up on a full disk.
+    try { rmSync(tmp, { force: true }); } catch { /* the write's own error matters */ }
+    throw error;
+  }
 }
 
 export function writeJsonAtomic(path, value) {

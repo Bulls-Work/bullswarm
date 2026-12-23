@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A running workflow writes its two busiest files less often. `state.json`, often about 1 MB, was written up to once a second for every running step only to note new output; now all steps together write it at most once every five seconds for that, and a fact (a step started, finished or failed, a check, a pause, a cancel) is still written at once. The `.tail` file beside a long worker stream is written at most once every two seconds, and no longer also after every 32 events.
+
 ## 0.43.22 — A running worker no longer rewrites up to 32 MB at every step
 
 - While a worker runs, the preview in its `out-*.md` file is written at most once every two seconds. Before the first answer, and for a CLI without an event stream, it holds only the last 64,000 characters the worker printed. It was everything the worker had printed, up to 32 MB, written again at every event: a worker that reads photos wrote about 20 MB a second. The final answer is not changed.

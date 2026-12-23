@@ -40,7 +40,7 @@ The JSONL file is bounded as a head, one
 `{"truncated":true,"dropped":<n>}` marker line, and a tail. The plain stdout
 fallback is a marker-free bounded tail, because it has no JSON event structure.
 The sink appends the head synchronously, then flushes the in-memory tail to a
-sibling `.tail` segment every 32 events or 2 seconds, whichever comes first;
+sibling `.tail` segment at most once every 2 seconds, however many events arrive;
 `close()` folds it into the final file. After a kernel `SIGKILL` the head is on
 disk, the flushed `.tail` sibling is left as an orphan that nothing folds back
 in, and the still-unflushed events are lost.
