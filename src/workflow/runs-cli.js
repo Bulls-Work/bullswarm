@@ -19,9 +19,10 @@ import { withV2Cancellation } from './v2-cancellation.js';
 // one row marked `legacy`, `show`/`result` print the short summary their own
 // files support (legacyRunSummary), and `delete` still removes the directory.
 
-import { existsSync, rmSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, rmSync, readFileSync } from 'node:fs';
+import { terminalText } from '../lib/terminal-text.js';
 import { readJsonSafe } from '../lib/fsjson.js';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { listRuns, resolveRunId, isOngoing, isLegacyRunDir, v2RunnerLiveness, readKernelStderrTail, runStartingFacts, startingRunLine } from './short-id.js';
 import { BULLSWARM_DIR, legacyRunSummary, legacySummaryLines, workerSteerRefusal } from './cli-run-lookup.js';
 import { appendRollupIndex, readRollup, rollupIndexPath, writeLegacyRollup, writeRunRollup } from './rollup.js';
@@ -41,6 +42,9 @@ import { isProgramV3 } from './program-v3.js';
 import { resultAnswerLines } from './answers.js';
 import { writeCache } from '../lib/pools-cache.js';
 import { formatDeadline, isResetHeld } from './reset-wait.js';
+
+// Run text (goals, reasons, notes) is printed without control characters or keys.
+const say = (...parts) => console.log(...parts.map((part) => (typeof part === 'string' ? terminalText(part) : part)));
 
 // A v3 run reports facts per step, so its printed result leaves out the v2
 // fields the stored envelope still carries: `verified`, the implicit goal
@@ -62,7 +66,7 @@ function err(msg, code = 1) { console.error(msg); return code; }
 function showLegacy(resolved, opts) {
   const summary = legacyRunSummary(resolved);
   if (opts.json || opts.summary) jsonOut(summary, opts);
-  else console.log(legacySummaryLines(summary).join('\n'));
+  else say(legacySummaryLines(summary).join('\n'));
   return 0;
 }
 
@@ -81,7 +85,7 @@ function showStarting(resolved, facts, opts, { result = false } = {}) {
   } else {
     const lines = [message];
     if (kernelStderrTail.length) lines.push('kernel log:', ...kernelStderrTail.map((line) => `  ${line}`));
-    (result ? console.error : console.log)(lines.join('\n'));
+    (result ? console.error : console.log)(terminalText(lines.join('\n')));
   }
   return !result && facts.alive ? 0 : 1;
 }
@@ -273,23 +277,23 @@ function runsList(opts, { ensureHome } = {}) {
 
   if (filtered.length === 0) {
     if (opts.historical) {
-      console.log('no historical runs');
+      say('no historical runs');
     } else if (opts.all) {
-      console.log('no runs');
+      say('no runs');
     } else {
-      console.log('no ongoing runs (try --all to see historical)');
+      say('no ongoing runs (try --all to see historical)');
     }
     return 0;
   }
   for (const r of filtered) {
     if (r.invalid) {
-      console.log(`✗  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} invalid state: ${r.invalid.message} (${invalidStateWhere(r.invalid)})`);
+      say(`✗  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} invalid state: ${r.invalid.message} (${invalidStateWhere(r.invalid)})`);
       continue;
     }
     if (r.legacy) {
       // One read-only row: no step or action progress is claimed, because
       // 0.27.0 never reads far enough into a legacy state.json to know it.
-      console.log(
+      say(
         `○  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} ` +
         `${String(legacyRunName(r)).slice(0, 28).padEnd(28)} ${String(r.state?.status ?? 'unknown').padEnd(10)} ` +
         `${humanAge(runStartedAt(r))}  legacy`,
@@ -299,7 +303,7 @@ function runsList(opts, { ensureHome } = {}) {
     if (r.starting) {
       // No state.json yet: nothing to count, only that it is starting.
       const status = r.starting.alive ? 'starting' : 'interrupted';
-      console.log(`${r.ongoing ? '●' : '○'}  ${'------'.padEnd(8)} ${r.runId.padEnd(28)} ${'(no state.json yet)'.padEnd(28)} ${status.padEnd(10)}`);
+      say(`${r.ongoing ? '●' : '○'}  ${'------'.padEnd(8)} ${r.runId.padEnd(28)} ${'(no state.json yet)'.padEnd(28)} ${status.padEnd(10)}`);
       continue;
     }
     // lifecycle.status is what the kernel last wrote; if the kernel is gone
@@ -310,7 +314,7 @@ function runsList(opts, { ensureHome } = {}) {
     const completed = r.state.actions?.filter((action) => ['succeeded', 'failed', 'blocked', 'cancelled'].includes(action.status)).length ?? 0;
     // Steps a plan revision removed are history, not part of the plan's size.
     const total = r.state.actions?.filter((action) => action.status !== 'removed').length ?? 0;
-    console.log(`${r.ongoing ? '●' : '○'}  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} ${goalColumnText(r.state.intent?.goal).slice(0, 28).padEnd(28)} ${status.padEnd(10)} ${`${completed}/${total}`.padStart(5)} actions  ${humanAge(runStartedAt(r))}`);
+    say(`${r.ongoing ? '●' : '○'}  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} ${goalColumnText(r.state.intent?.goal).slice(0, 28).padEnd(28)} ${status.padEnd(10)} ${`${completed}/${total}`.padStart(5)} actions  ${humanAge(runStartedAt(r))}`);
   }
   return 0;
 }
@@ -338,7 +342,7 @@ export function printV2ProgramRouting(state, now = new Date()) {
       ? 'accepted' : runtime?.status === 'succeeded' && runtime.skipped ? 'skipped (nothing to fix)' : runtime?.status ?? 'unknown';
     const shown = isResetHeld(runtime) ? `pending (waiting for usage reset until ${formatDeadline(runtime.resetWait.notBefore, now)})` : status;
     const route = routeSummary(action.route);
-    console.log(`  ${String(action.id).padEnd(24)} ${action.lane ?? '?'}/${action.effort ?? '?'}${kind}${role}  ${shown}${route ? `  route ${route}` : ''}`);
+    say(`  ${String(action.id).padEnd(24)} ${action.lane ?? '?'}/${action.effort ?? '?'}${kind}${role}  ${shown}${route ? `  route ${route}` : ''}`);
   }
 }
 
@@ -347,9 +351,9 @@ export function printV2ProgramRouting(state, now = new Date()) {
 function printV2Advisories(state) {
   const advisories = Array.isArray(state?.advisories) ? state.advisories : [];
   if (!advisories.length) return;
-  console.log(`# advisories  ${advisories.length}`);
+  say(`# advisories  ${advisories.length}`);
   for (const advisory of advisories) {
-    console.log(`  advisory: ${advisory.code}${advisory.actionId ? ` ${advisory.actionId}` : ''} — ${advisory.message}`);
+    say(`  advisory: ${advisory.code}${advisory.actionId ? ` ${advisory.actionId}` : ''} — ${advisory.message}`);
   }
 }
 
@@ -371,11 +375,11 @@ function runsShow(idToken, opts, { ensureHome } = {}) {
   if (invalid) {
     if (opts.json) jsonOut({ runId, shortId: resolved.shortId, runDir, ongoing: false, invalidState: invalid }, opts);
     else {
-      console.log(`# run  ${runId}  (${resolved.shortId ?? 'no shortId'})`);
-      console.log(`# dir  ${runDir}`);
-      console.log('# status  invalid state  (not ongoing)');
-      console.log(`# ${invalid.message} (${invalidStateWhere(invalid)})`);
-      console.log('# nothing can drive this run; its state is not repaired here');
+      say(`# run  ${runId}  (${resolved.shortId ?? 'no shortId'})`);
+      say(`# dir  ${runDir}`);
+      say('# status  invalid state  (not ongoing)');
+      say(`# ${invalid.message} (${invalidStateWhere(invalid)})`);
+      say('# nothing can drive this run; its state is not repaired here');
     }
     return 0;
   }
@@ -392,31 +396,31 @@ function runsShow(idToken, opts, { ensureHome } = {}) {
     jsonOut({ runId, shortId: resolved.shortId, runDir, ongoing, caller, state, report, ...(kernelStderrTail.length ? { kernelStderrTail } : {}) }, opts);
     return 0;
   }
-  console.log(`# run  ${runId}  (${resolved.shortId ?? 'no shortId'})`);
-  console.log(`# dir  ${runDir}`);
-  console.log(`# goal  ${state.intent?.goal ?? '?'}`);
-  if (caller) console.log(`# caller  pane ${caller.herdrPane ?? '—'} · session ${caller.claudeSession ?? '—'} · cwd ${caller.cwd ?? '—'}`);
+  say(`# run  ${runId}  (${resolved.shortId ?? 'no shortId'})`);
+  say(`# dir  ${runDir}`);
+  say(`# goal  ${state.intent?.goal ?? '?'}`);
+  if (caller) say(`# caller  pane ${caller.herdrPane ?? '—'} · session ${caller.claudeSession ?? '—'} · cwd ${caller.cwd ?? '—'}`);
   // A run whose kernel died still says "running" on disk. Report what is
   // true: it stopped, why, and how to continue it.
   const terminal = ['completed', 'partial', 'cancelled', 'failed'].includes(state.lifecycle?.status);
   const stopped = !terminal && liveness.checked && !liveness.alive;
-  console.log(`# status  ${stopped ? 'interrupted' : state.lifecycle?.status ?? 'unknown'}  ${ongoing ? '(ongoing)' : terminal ? '(terminal)' : '(stopped)'}`);
-  if (stopped) console.log(`# kernel  ${liveness.reason}; continue with bullswarm workflow resume ${resolved.shortId ?? runId}`);
+  say(`# status  ${stopped ? 'interrupted' : state.lifecycle?.status ?? 'unknown'}  ${ongoing ? '(ongoing)' : terminal ? '(terminal)' : '(stopped)'}`);
+  if (stopped) say(`# kernel  ${liveness.reason}; continue with bullswarm workflow resume ${resolved.shortId ?? runId}`);
   // A v3 run parked at a gate or loop (gates-loops.js).
-  for (const line of waitingOutcomeLines(resolved.shortId ?? runId, parkedWaitingFor(state) ?? [], parkedFailures(state)).slice(1)) console.log(`# ${line}`);
-  console.log(`# started  ${state.lifecycle?.startedAt ?? '?'}`);
-  console.log(`# finished ${state.lifecycle?.finishedAt ?? '—'}`);
+  for (const line of waitingOutcomeLines(resolved.shortId ?? runId, parkedWaitingFor(state) ?? [], parkedFailures(state)).slice(1)) say(`# ${line}`);
+  say(`# started  ${state.lifecycle?.startedAt ?? '?'}`);
+  say(`# finished ${state.lifecycle?.finishedAt ?? '—'}`);
   // A v3 run has only its implicit requirement: it reports steps, never requirements.
-  if (!isProgramV3(state?.program)) console.log(`# requirements  ${Object.values(state.ledger?.requirements ?? {}).filter((requirement) => requirement.status === 'passed').length}/${Object.keys(state.ledger?.requirements ?? {}).length} passed`);
+  if (!isProgramV3(state?.program)) say(`# requirements  ${Object.values(state.ledger?.requirements ?? {}).filter((requirement) => requirement.status === 'passed').length}/${Object.keys(state.ledger?.requirements ?? {}).length} passed`);
   const skippedSteps = (state.actions ?? []).filter((action) => action.status === 'succeeded' && action.skipped && !(action.acceptance && !Array.isArray(action.acceptance.requirements)));
-  console.log(`# actions  ${state.actions?.filter((action) => action.status === 'succeeded').length ?? 0}/${state.actions?.length ?? 0} succeeded${skippedSteps.length ? ` (${skippedSteps.length} skipped, nothing to fix: ${skippedSteps.map((action) => action.id).join(', ')})` : ''}`);
+  say(`# actions  ${state.actions?.filter((action) => action.status === 'succeeded').length ?? 0}/${state.actions?.length ?? 0} succeeded${skippedSteps.length ? ` (${skippedSteps.length} skipped, nothing to fix: ${skippedSteps.map((action) => action.id).join(', ')})` : ''}`);
   printV2ProgramRouting(state);
   // One line per attempt, so the pool, model and the reasoning level it
   // actually ran at are visible in text mode too — --json already carries
   // the whole record. Older runs have no reasoning and print none.
   const attempts = Array.isArray(state.attempts) ? state.attempts : [];
   if (attempts.length) {
-    console.log(`# attempts  ${attempts.length}`);
+    say(`# attempts  ${attempts.length}`);
     for (const attempt of attempts) {
       const applied = attempt.reasoning?.applied;
       const reasoning = applied
@@ -424,13 +428,13 @@ function runsShow(idToken, opts, { ensureHome } = {}) {
         : '';
       // D8: a read-only attempt says how its worker was started.
       const locked = attempt.readOnly?.text ? `  ${attempt.readOnly.text}` : '';
-      console.log(`  ${attempt.actionId ?? '?'} #${attempt.ordinal ?? '?'}  ${attempt.status ?? '?'}  ${attempt.pool ? poolLabel(attempt.pool, BULLSWARM_DIR()) : '—'}  ${attempt.model ?? 'connector model'}${reasoning}${locked}${attemptBytesText(attempt.bytes)}`);
+      say(`  ${attempt.actionId ?? '?'} #${attempt.ordinal ?? '?'}  ${attempt.status ?? '?'}  ${attempt.pool ? poolLabel(attempt.pool, BULLSWARM_DIR()) : '—'}  ${attempt.model ?? 'connector model'}${reasoning}${locked}${attemptBytesText(attempt.bytes)}`);
     }
   }
   printV2Advisories(state);
   if (kernelStderrTail.length) {
-    console.log('kernel log:');
-    for (const line of kernelStderrTail) console.log(`  ${line}`);
+    say('kernel log:');
+    for (const line of kernelStderrTail) say(`  ${line}`);
   }
   return 0;
 }
@@ -483,7 +487,7 @@ function runsResult(idToken, opts, { ensureHome } = {}) {
     if (waitingFor) {
       const failed = parkedFailures(state);
       if (opts.json || opts.summary) jsonOut(waitingDocument({ runId, shortId: resolved.shortId, waitingFor, failed }), opts);
-      else console.log(waitingOutcomeLines(resolved.shortId ?? runId, waitingFor, failed).join('\n'));
+      else say(waitingOutcomeLines(resolved.shortId ?? runId, waitingFor, failed).join('\n'));
       return 0;
     }
     if (state.planner?.awaiting) {
@@ -520,27 +524,27 @@ function runsResult(idToken, opts, { ensureHome } = {}) {
     jsonOut(kernelStderrTail.length ? { ...shown, kernelStderrTail } : shown, opts);
     return 0;
   }
-  console.log(`# workflow result  ${stable.runId}  (${stable.shortId ?? 'no shortId'})`);
+  say(`# workflow result  ${stable.runId}  (${stable.shortId ?? 'no shortId'})`);
   // Only a completed run has its result ready; a partial one says how much is unfinished.
   const outcomeText = endedOutcomeText(stable.status, state);
-  console.log(`# status  ${stable.status}${outcomeText ? `  ${outcomeText}` : ''}`);
+  say(`# status  ${stable.status}${outcomeText ? `  ${outcomeText}` : ''}`);
   const v3 = isProgramV3(state?.program);
-  if (!v3) console.log(`# verified  ${stable.verified ? 'yes' : 'no'}`);
-  console.log(`# outcome  ${stable.reason}`);
+  if (!v3) say(`# verified  ${stable.verified ? 'yes' : 'no'}`);
+  say(`# outcome  ${stable.reason}`);
   const summary = summarizeV2Result(stable, state, { runDir });
   const proofLine = formatV2ProofLine(summary);
-  if (proofLine) console.log(`# proof  ${proofLine.replace(/^proof: /, '')}`);
-  if (!v3) console.log(`# requirements  ${stable.requirements.filter((requirement) => requirement.status === 'passed').length}/${stable.requirements.length} passed`);
+  if (proofLine) say(`# proof  ${proofLine.replace(/^proof: /, '')}`);
+  if (!v3) say(`# requirements  ${stable.requirements.filter((requirement) => requirement.status === 'passed').length}/${stable.requirements.length} passed`);
   // A v3 run reports facts per step, not requirements: its steps' answers instead of gaps.
-  if (!v3 && stable.gaps?.summary) console.log(`# gaps  ${stable.gaps.summary}`);
-  if (v3) for (const line of resultAnswerLines(stable.actions, resolved.shortId ?? runId)) console.log(line);
-  if (v3) for (const action of stable.actions ?? []) if (action.readOnly) console.log(`# ${action.readOnly}  (step ${action.id})`);
-  for (const line of formatV2HandbackLines(summary)) console.log(line);
+  if (!v3 && stable.gaps?.summary) say(`# gaps  ${stable.gaps.summary}`);
+  if (v3) for (const line of resultAnswerLines(stable.actions, resolved.shortId ?? runId)) say(line);
+  if (v3) for (const action of stable.actions ?? []) if (action.readOnly) say(`# ${action.readOnly}  (step ${action.id})`);
+  for (const line of formatV2HandbackLines(summary)) say(line);
   // The stable envelope records outcomes, not routing. The durable state
   // next to it holds the accepted program, so the routing each action ran
   // on — including its `kind` — is reported from there.
   if (Array.isArray(state?.program?.actions) && state.program.actions.length) {
-    console.log(`# actions  ${state.program.actions.length}`);
+    say(`# actions  ${state.program.actions.length}`);
     printV2ProgramRouting(state);
   }
   printV2Advisories(state);
@@ -577,9 +581,33 @@ function runsDelete(idToken, opts, rest, { ensureHome } = {}) {
     );
   }
   rmSync(runDir, { recursive: true, force: true });
+  const goalDir = runGoalDir(BULLSWARM_DIR(), runId);
+  if (goalDir) rmSync(goalDir, { recursive: true, force: true });
   if (opts.json) jsonOut({ ok: true, runId, shortId, runDir, deleted: true }, opts);
-  else console.log(`✓ deleted run ${runId} (${shortId ?? 'no shortId'})`);
+  else {
+    say(`✓ deleted run ${runId} (${shortId ?? 'no shortId'})${goalDir ? ' and its goal folder' : ''}`);
+    say('  kept     its counts in the history and the decision log');
+  }
   return 0;
+}
+
+/**
+ * goals/<runId> of a run (its goal text and result copy), or null. Only a
+ * real folder, not a link, whose parent is the home's own goals folder.
+ */
+export function runGoalDir(home, runId) {
+  if (typeof runId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(runId) || runId.includes('..')) return null;
+  const goalsRoot = join(home, 'goals');
+  const target = join(goalsRoot, runId);
+  try {
+    if (lstatSync(goalsRoot).isSymbolicLink()) return null;
+    const stat = lstatSync(target);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+    if (realpathSync(dirname(target)) !== realpathSync(goalsRoot)) return null;
+    return target;
+  } catch {
+    return null;
+  }
 }
 
 // bullswarm workflow reindex — backfill the rollup history index.
@@ -685,7 +713,7 @@ export function cmdReindex(args = [], { bullswarmDir = BULLSWARM_DIR(), silent =
   if (opts.json && !silent) {
     jsonOut({ ok: counts.failed === 0, indexPath, ...counts, failures }, { json: true });
   } else if (!silent) {
-    console.log(
+    say(
       `✓ reindex: wrote ${counts.written}, skipped ${counts.skipped} `
       + `(${counts.legacy} legacy, ${counts.unfinished} unfinished, ${counts.present} already indexed`
       + `${counts.failed ? `, ${counts.failed} failed` : ''}) of ${counts.scanned} run directories → ${indexPath}`,

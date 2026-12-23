@@ -538,7 +538,8 @@ export function declaredResetPacing(snapshot, { pacingWindow = null, resetsAt = 
 // --- snapshot cache ---------------------------------------------------------
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { makeOwnerOnlyDir } from '../lib/private-dir.js';
 
 /** How old a cached reading may be before we re-poll (project-n cadence). */
 export const FRESH_MS = 5 * 60_000;
@@ -578,6 +579,8 @@ export function retryAfterMsFromHeaders(headers, nowMs = Date.now()) {
 export class MeterCache {
   constructor(dir) {
     this.dir = dir;
+    // `dir` is <home>/meters: a home made here is owner-only.
+    makeOwnerOnlyDir(dirname(dir));
     mkdirSync(dir, { recursive: true });
   }
 

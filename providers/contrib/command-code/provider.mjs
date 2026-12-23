@@ -27,6 +27,7 @@ import {
   buildTranscriptIndex as buildCommandCodeTranscriptIndex,
   readTranscriptUsage as readCommandCodeTranscriptUsage,
 } from '../../../src/lib/transcripts/command-code.js';
+import { BAD_SIGN_IN_KEY, badSignInKey } from '../../../src/lib/sign-in-key.js';
 
 export const name = 'command-code';
 export const displayName = 'Command Code';
@@ -292,6 +293,7 @@ export function computeMonthly({ credits, subscription }) {
 // --- live fetch -----------------------------------------------------------------
 
 async function fetchJson(url, key) {
+  if (badSignInKey(key)) throw new MeterError(BAD_SIGN_IN_KEY, 'no_auth');
   let res;
   try {
     res = await fetch(url, {

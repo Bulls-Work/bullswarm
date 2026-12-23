@@ -16,6 +16,7 @@ import {
 } from './provider-errors.js';
 import { MAX_CAPTURED_STREAM_BYTES, BoundedCapture } from './bounded-capture.js';
 import { argvWithModel, workerEnv } from './worker-argv.js';
+import { hideKeys } from './terminal-text.js';
 
 const TOOL_KINDS = new Set(['command', 'read', 'edit', 'search', 'other']);
 
@@ -326,7 +327,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
       // transport failure. The full bounded capture is intentionally retained
       // for existing consumers, while this small field crosses verdict
       // boundaries without requiring callers to know the capture internals.
-      stderrTail: stderrCapture.tail(4000),
+      stderrTail: hideKeys(stderrCapture.tail(4000)),
       captureTruncated: { stdout: stdoutCapture.dropped, stderr: stderrCapture.dropped },
     });
     const finishStream = () => {

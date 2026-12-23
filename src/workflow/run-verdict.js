@@ -13,6 +13,7 @@
 // `## Not done` (the attempt's `returnedEarly`): what the worker says it
 // left, shown beside `ok` and never changing it.
 
+import { terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
 import { notDoneSummary } from './time-box.js';
@@ -188,7 +189,8 @@ export function runVerdictLines(verdict, bullswarmDir) {
   // Last, so a caller that reads the tail finds the run (QA37 rerun, N2).
   const id = verdict.shortId ?? verdict.runId;
   if (id) lines.push(`run: ${id} · details: bullswarm workflow runs result ${id}`);
-  return lines;
+  // Worker, provider and check text is printed without control characters or keys.
+  return lines.map(terminalText);
 }
 
 // JSON with two-space indent, but an array of plain values on one line, so

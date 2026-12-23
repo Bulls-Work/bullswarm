@@ -22,6 +22,7 @@ import {
   buildTranscriptIndex as buildClaudeTranscriptIndex,
   readTranscriptUsage as readClaudeTranscriptUsage,
 } from '../../lib/transcripts/claude-code.js';
+import { BAD_SIGN_IN_KEY, badSignInKey } from '../../lib/sign-in-key.js';
 
 export const name = 'claude-code';
 export const displayName = 'Claude';
@@ -706,6 +707,7 @@ export async function fetchClaudeUsageWithCredentials(creds, pool = 'claude-code
     );
   }
 
+  if (badSignInKey(creds.accessToken)) throw new ClaudeMeterError(BAD_SIGN_IN_KEY, 'no_token');
   let res;
   try {
     res = await fetch(USAGE_ENDPOINT, {

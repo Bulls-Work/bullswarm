@@ -1,3 +1,4 @@
+import { terminalText } from '../lib/terminal-text.js';
 import { withV2Cancellation } from './v2-cancellation.js';
 import { formatDeadline } from './reset-wait.js';
 // Low-noise, non-interactive workflow progress watcher.
@@ -1304,7 +1305,8 @@ export async function runWorkflowWatch(bullswarmDir, token, {
 } = {}) {
   if (!jsonl) {
     const sink = output;
-    output = { write: (chunk) => sink.write(withPoolLabels(chunk, bullswarmDir)) };
+    // Run text (reasons, notes, tails) is printed without control characters or keys.
+    output = { write: (chunk) => sink.write(terminalText(withPoolLabels(chunk, bullswarmDir))) };
   }
   const watchBeganMs = now();
   const resolved = await resolveRunWithGrace(bullswarmDir, token, waitForRunMs, intervalMs, {

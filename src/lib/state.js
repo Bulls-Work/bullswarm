@@ -24,6 +24,7 @@ import {
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteFileSync } from './fsjson.js';
+import { makeOwnerOnlyDir } from './private-dir.js';
 
 export const RENAMED_POOL_FROM = 'opencode2';
 export const RENAMED_POOL_TO = 'opencode';
@@ -517,7 +518,7 @@ function tagCombinedLog(combined, archived) {
 
 export function writeArchivedDecisionLog(bullswarmDir, rows) {
   const p = decisionLogArchivePath(bullswarmDir);
-  mkdirSync(bullswarmDir, { recursive: true });
+  makeOwnerOnlyDir(bullswarmDir);
   const body = Array.isArray(rows) && rows.length
     ? `${rows.map((row) => JSON.stringify(row) ?? 'null').join('\n')}\n`
     : '';
@@ -830,7 +831,7 @@ export function loadState(bullswarmDir, opts = {}) {
 
 /** Save a non-array decisionLog next to state.json, never overwriting; warn once. */
 function setAsideDecisionLog(bullswarmDir, value) {
-  mkdirSync(bullswarmDir, { recursive: true });
+  makeOwnerOnlyDir(bullswarmDir);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   for (let n = 0; ; n += 1) {
     const name = `state.decisionLog-${stamp}${n ? `-${n}` : ''}.json`;
@@ -856,7 +857,7 @@ export function serializeState(state) {
 }
 
 export function saveState(bullswarmDir, state) {
-  mkdirSync(bullswarmDir, { recursive: true });
+  makeOwnerOnlyDir(bullswarmDir);
   const serialized = serializeState(state);
   // Temp file + rename (S5): a reader mid-write sees the previous complete
   // file, never a truncated one.
@@ -959,7 +960,7 @@ export function acquireStateLock(bullswarmDir, {
   pollMs = STATE_LOCK_POLL_MS,
   sleep = sleepSync,
 } = {}) {
-  mkdirSync(bullswarmDir, { recursive: true });
+  makeOwnerOnlyDir(bullswarmDir);
   const path = stateLockPath(bullswarmDir);
   const deadline = Date.now() + waitMs;
   for (;;) {
@@ -1006,7 +1007,7 @@ function archiveDecisionLogOverflowLocked(bullswarmDir, state, limit = DECISION_
   // or the refused save would leave the overflow in both files.
   for (const row of state.decisionLog) if (typeof row?.toJSON === 'function') row.toJSON();
   const overflow = state.decisionLog.splice(0, state.decisionLog.length - limit);
-  mkdirSync(bullswarmDir, { recursive: true });
+  makeOwnerOnlyDir(bullswarmDir);
   const archivePath = decisionLogArchivePath(bullswarmDir);
   appendFileSync(archivePath, `${overflow.map((row) => JSON.stringify(row) ?? 'null').join('\n')}\n`);
   // The cache entry is kept: the next read sees the same inode and a larger

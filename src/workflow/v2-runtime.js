@@ -66,6 +66,8 @@ import { acceptCallerPlannerResponse } from './caller-planner.js';
 import { clearRejectedRerunIntent } from './run-control.js';
 import { earlierWorkFor } from './earlier-work.js';
 import { STALE_RECORD_EVERY_MS, createStaleRecorder } from './stale-recorder.js';
+import { hideKeys } from '../lib/terminal-text.js';
+import { makeOwnerOnlyDir } from '../lib/private-dir.js';
 
 const ACTIVE_RUNS = new Set();
 const DEFAULTS = Object.freeze({
@@ -150,7 +152,7 @@ async function runV2Kernel({
   if (!/^wf-[a-z0-9]+-[a-f0-9]{6}$/.test(id)) throw new TypeError(`invalid V2 runId "${id}"`);
   const runDir = join(runsRoot, id);
   if (ACTIVE_RUNS.has(runDir)) throw new Error(`run ${id} already has an active kernel`);
-  mkdirSync(runDir, { recursive: true });
+  makeOwnerOnlyDir(runDir);
 
   let state;
   let actStepsToCaller = [];
@@ -693,7 +695,7 @@ async function runV2Kernel({
             failureKind: record.failureKind ?? attempt?.failureKind ?? null,
             pool: record.pool ?? attempt?.pool ?? null,
             model: record.model ?? attempt?.model ?? null,
-            why: record.why ?? null,
+            why: hideKeys(record.why ?? null),
             willRetry: false,
             outputFile: attempt?.outputFile ?? record.outputFile ?? record.outFile ?? null,
             ...evidenceOutcomePayload(record),
@@ -895,7 +897,8 @@ async function runV2Kernel({
         ? { kind: 'interrupted', message: 'kernel interrupted; work retained for resume' }
         : stop ? { kind: stop.kind, message: stop.message }
           : {
-            kind: result.failureKind, message: result.verdict?.why ?? 'dispatch failed',
+            // A key in the reason is hidden before it is stored.
+            kind: result.failureKind, message: hideKeys(result.verdict?.why ?? 'dispatch failed'),
             // The dispatcher's time to try again, when it names one: the
             // earliest return among the held pools that can run it, or in
             // marked runs the failed pool's own reset after a usage limit or
@@ -906,7 +909,7 @@ async function runV2Kernel({
           };
       persist();
       emit('action.finished', {
-        actionId: action.id, status: runtime.status, failureKind: stop?.kind ?? result.failureKind, why: stop?.message ?? result.verdict?.why ?? null,
+        actionId: action.id, status: runtime.status, failureKind: stop?.kind ?? result.failureKind, why: hideKeys(stop?.message ?? result.verdict?.why ?? null),
         ...(!stop && !interrupted && result.retryAfter ? { retryAfter: result.retryAfter } : {}),
         ...(runtime.status === 'failed' ? failedFacts(action.id) : {}),
       });
@@ -1039,7 +1042,7 @@ async function runV2Kernel({
       const stop = interrupted ? null : stopRequested.get(action.id) ?? null;
       runtime.status = interrupted ? 'interrupted' : stop || refreshCancellation() ? 'cancelled' : 'failed';
       runtime.finishedAt = finishedAt;
-      runtime.lastFailure = stop ? { kind: stop.kind, message: stop.message } : { kind: 'runtime', message: error?.message || String(error) };
+      runtime.lastFailure = stop ? { kind: stop.kind, message: stop.message } : { kind: 'runtime', message: hideKeys(error?.message || String(error)) };
       for (const attempt of state.attempts) if (attempt.actionId === action.id && attempt.status === 'running') {
         Object.assign(attempt, { status: runtime.status, finishedAt, failureKind: runtime.lastFailure.kind, why: runtime.lastFailure.message });
         runtime.outputFile ??= attempt.outputFile;
@@ -1484,7 +1487,7 @@ export async function runV2AutonomousWorkflow(options = {}) {
   if (!resumeRunId && options.dependencies?.savedRunTwin !== true && !isProgramV3(options.initialPlannerResponse)) {
     throw new ProgramV2RefusedError(PROGRAM_V2_REFUSAL);
   }
-  mkdirSync(runDir, { recursive: true });
+  makeOwnerOnlyDir(runDir);
   const lease = acquireKernelLease(runDir);
   try { return await runV2Kernel({ ...options, runId: id, lease }); }
   catch (error) {

@@ -32,6 +32,7 @@ import {
 import { watchOnce } from './lib/watch.js';
 import { argvWithModel } from './lib/worker-argv.js';
 import { atomicWriteFileSync } from './lib/fsjson.js';
+import { terminalText } from './lib/terminal-text.js';
 import { loadState } from './lib/state.js';
 import { REASONING_LEVELS } from './lib/reasoning.js';
 import { helpText, usageLine } from './help.js';
@@ -914,7 +915,7 @@ export async function cmdProvider(args, {
 
     if (sub === 'list') {
       const report = listReport(bullswarmDir, loaderOpts);
-      log(opts.json ? JSON.stringify(report, null, 2) : withPoolLabels(renderList(report), bullswarmDir));
+      log(opts.json ? JSON.stringify(report, null, 2) : terminalText(withPoolLabels(renderList(report), bullswarmDir)));
       return 0;
     }
     if (sub === 'enable' || sub === 'disable') {
@@ -933,7 +934,7 @@ export async function cmdProvider(args, {
       if (!operand) throw usage(sub, 'missing <dir|name>');
       const dir = resolveProviderTarget(bullswarmDir, operand, loaderOpts);
       const report = validateProvider(bullswarmDir, dir, loaderOpts);
-      log(opts.json ? JSON.stringify(report, null, 2) : withPoolLabels(renderValidate(report), bullswarmDir));
+      log(opts.json ? JSON.stringify(report, null, 2) : terminalText(withPoolLabels(renderValidate(report), bullswarmDir)));
       return report.ok ? 0 : 2;
     }
     if (sub === 'scaffold') {
@@ -960,10 +961,10 @@ export async function cmdProvider(args, {
     ensureHome?.();
     const pool = resolvePoolId(operand, bullswarmDir);
     const result = await probePool(bullswarmDir, pool, { loaderOpts, timeoutSec });
-    log(opts.json ? JSON.stringify(result, null, 2) : withPoolLabels(renderProbe(result), bullswarmDir));
+    log(opts.json ? JSON.stringify(result, null, 2) : terminalText(withPoolLabels(renderProbe(result), bullswarmDir)));
     return result.ok ? 0 : 1;
   } catch (err) {
-    error(`✗ ${err.message}`);
+    error(`✗ ${terminalText(err.message)}`);
     if (err instanceof UsageFault) reportUsageError({ message: err.reason, usage: err.usage });
     else if (err?.usageError === true) reportUsageError({ message: err.message, usage: usageLine(['provider', sub]) });
     return err.exitCode ?? 1;

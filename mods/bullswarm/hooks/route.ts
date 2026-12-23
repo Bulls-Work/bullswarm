@@ -90,14 +90,31 @@ export function decide(args: AgentArgs, pools: readonly BullswarmPool[]): RouteD
 }
 
 /**
- * The argv `$.process.run` spawns; no shell, the task inline. `--no-retry`:
- * the mod's process budget holds one attempt, and a failed run already
- * falls back to running the subagent in-session.
+ * Writes the task to a new owner-only temporary file (mktemp makes it 0600
+ * and umask 077 keeps it so) and prints its path. The task arrives on
+ * standard input, so it never stands on a command line.
+ */
+export const TASK_FILE_ARGV: readonly string[] = [
+  'sh',
+  '-c',
+  'umask 077 && f=$(mktemp "${TMPDIR:-/tmp}/bullswarm-task.XXXXXX") && cat > "$f" && printf %s "$f"',
+]
+
+/** Deletes the task file once the run is over, also after a failure. */
+export function removeTaskFileArgv(path: string): string[] {
+  return ['rm', '-f', '--', path]
+}
+
+/**
+ * The argv `$.process.run` spawns; no shell, the task in an owner-only file
+ * (`--task-file`), never on the command line. `--no-retry`: the mod's process
+ * budget holds one attempt, and a failed run already falls back to running
+ * the subagent in-session.
  */
 export function argvOf(input: {
   lane: BullswarmLane
   cwd: string
-  task: string
+  taskFile: string
   timeoutSec: number
 }): string[] {
   return [
@@ -111,7 +128,7 @@ export function argvOf(input: {
     '--no-retry',
     '--timeout',
     String(input.timeoutSec),
-    '--prompt',
-    input.task,
+    '--task-file',
+    input.taskFile,
   ]
 }
