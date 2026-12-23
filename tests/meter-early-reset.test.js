@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendMeterHistory, getMeterReading, refreshMeterAfterQuota } from '../src/meters/registry.js';
+import { appendMeterHistory, getMeterReading, readMeterHistory, refreshMeterAfterQuota } from '../src/meters/registry.js';
 import { MeterCache, windowSpent } from '../src/meters/framework.js';
 import { buildPools } from '../src/lib/config.js';
+import { limitWindowsNamed, meterReadingOf } from '../src/lib/quota.js';
 import { watchOnce } from '../src/lib/watch.js';
 import { meterSourceLabel, poolStatusText } from '../src/cli.js';
 import { budgetModel } from '../src/workflow/budget-model.js';
@@ -459,4 +460,88 @@ test('the reading history gives an old marker the usage from before the refusal'
       assert.equal((await f.live(NOW + 10 * MIN, { week })).source, source, JSON.stringify([history, marker.window]));
     }
   }
+});
+
+test('an old marker whose kept week was over at the refusal is not judged by it', async (t) => {
+  // The meter had been silent since before that week ended. 43% is the new
+  // week, and a model's week named to end a day before it still runs.
+  const marker = oldMarker("You've hit your Opus weekly limit · resets Dec 25 at 2am", { resets_at: iso(WEEK_RESET - DAY) });
+  const old = oldSnapshot(NOW, { marker });
+  old.seven_day = win(99, NOW - H);
+  const f = fixture(t, old);
+  assert.equal((await f.live(NOW + MIN, { week: 43 })).quotaRefusal?.window, 'weekly');
+  assert.equal((await f.live(NOW + 5 * MIN, { week: 1 })).source, 'live');
+});
+
+test('an old guessed marker leaves a full week that was really read in place', async (t) => {
+  const marker = oldMarker("Weekly limit reached", { reset_source: 'guessed', resets_at: iso(NOW + 5 * H) });
+  const f = fixture(t, oldSnapshot(NOW, { week: 100, marker }));
+  const at = NOW + MIN;
+  const pool = f.poolOf(await getMeterReading(POOL, { bullswarmDir: f.home, nowMs: at }), at);
+  assert.equal(windowSpent(pool, at)?.window, 'weekly');
+});
+
+// --- second review ------------------------------------------------------------
+
+test("the whole week ending on its date and read as 0% with no date does not lift a model's later week", async (t) => {
+  const wholeReset = NOW + 6 * H;
+  const fresh = fixture(t, reading(NOW - MIN, { week: 43, weekReset: wholeReset }));
+  await fresh.refuse({ reason: "You've hit your Opus weekly limit · resets Dec 26 at 2am" });
+  const old = oldSnapshot(NOW, { reason: "You've hit your Opus weekly limit · resets Dec 26 at 2am" });
+  old.seven_day = win(43, wholeReset);
+  for (const f of [fresh, fixture(t, old)]) {
+    assert.equal((await f.live(wholeReset + MIN, { week: 0, weekReset: null })).quotaRefusal?.resetsAt, iso(WEEK_RESET));
+  }
+  // Before its date, 0% without a date is a week reset by hand.
+  const early = fixture(t);
+  await early.refuse();
+  assert.equal((await early.live(NOW + 5 * MIN, { week: 0, weekReset: null })).source, 'live');
+});
+
+test('a second weekly notice with an earlier reset does not shorten the block', async (t) => {
+  const f = fixture(t, reading(NOW - MIN, { week: 43 }));
+  await f.refuse();
+  await f.refuse({ reason: "You've hit your Opus weekly limit · resets Dec 25 at 2am", resetAtMs: WEEK_RESET - DAY, nowMs: NOW + MIN });
+  const r = await f.live(WEEK_RESET - DAY + H, { week: 43, fiveReset: WEEK_RESET });
+  assert.equal(r.quotaRefusal?.resetsAt, iso(WEEK_RESET));
+});
+
+test('the reading history keeps what the meter read, not the 100% of the marker', async (t) => {
+  const f = fixture(t, reading(NOW - MIN, { week: 43 }));
+  await f.refuse();
+  await f.live(NOW + 5 * MIN, { week: 43 });
+  await f.live(NOW + 10 * MIN, { week: 44 });
+  await f.live(NOW + 15 * MIN, { week: 1 });
+  assert.deepEqual(readMeterHistory(POOL, { dir: f.cache.dir }).map((e) => e.weekly?.utilization), [43, 44, 1]);
+});
+
+test('behind a running weekly block, the meter still shows the full week to a later refusal', async (t) => {
+  const f = fixture(t);
+  await f.refuse();
+  const windowsOf = () => meterReadingOf(f.cache.get(POOL), { now: NOW + 6 * MIN }).windows.map((w) => [w.window, w.usedPct]);
+  assert.deepEqual(windowsOf(), [['5h', 12], ['weekly', 99]]);
+  await f.live(NOW + 5 * MIN, { week: 99.4 });
+  assert.deepEqual(windowsOf(), [['5h', 12], ['weekly', 99.4]]);
+});
+
+for (const reason of ['Weekly usage limits reached', 'You have exceeded your weekly limits', 'weekly quotas exceeded']) {
+  test(`"${reason}" names the week`, async (t) => {
+    const f = fixture(t);
+    assert.equal((await f.refuse({ reason, resetAtMs: null })).quotaRefusal.window, 'weekly');
+  });
+}
+
+test('words that only stand near each other name no window', () => {
+  for (const text of ['weekly build on Windows failed', 'You hit the limit. Monthly billing. Rate limits apply', 'See weekly docs. Limits apply']) {
+    assert.deepEqual(limitWindowsNamed(text), [], text);
+  }
+  assert.deepEqual(limitWindowsNamed('weekly Sonnet 4.5 limit reached'), ['seven_day']);
+});
+
+test('a weekly notice without a reset behind a session block keeps the pool out while the meter is silent', async (t) => {
+  const f = fixture(t, reading(NOW - MIN, { week: 96 }));
+  await f.refuse({ reason: "You've hit your session limit · resets 2pm", resetAtMs: FIVE_RESET });
+  await f.refuse({ reason: "You've hit your weekly limit", resetAtMs: WEEK_RESET, resetSource: 'measured', nowMs: NOW + MIN });
+  const at = FIVE_RESET + MIN;
+  assert.equal(windowSpent(f.poolOf(await getMeterReading(POOL, { bullswarmDir: f.home, nowMs: at }), at), at)?.window, 'weekly');
 });

@@ -572,9 +572,9 @@ export function parseQuotaResetAt(text, { now = Date.now(), timeZone = null } = 
 export const QUOTA_METER_SPENT_PCT = 95;
 
 const NAMED_WINDOWS = Object.freeze([
-  ['five_hour', /\b(?:session|(?:5|five)[- ]?h(?:ours?|rs?)?)\s+(?:usage\s+)?(?:limit|quota|cap|window)\b/i],
-  ['seven_day', /\b(?:weekly|(?:7|seven)[- ]day)\s+(?:[\w.-]+\s+){0,3}?(?:limit|quota|cap|window)\b/i],
-  ['monthly', /(?<!\/)\bmonthly\s+(?:[\w.-]+\s+){0,3}?(?:limit|quota|cap|window)\b/i],
+  ['five_hour', /\b(?:session|(?:5|five)[- ]?h(?:ours?|rs?)?)\s+(?:usage\s+)?(?:limits?|quotas?|caps?|window)\b/i],
+  ['seven_day', /\b(?:weekly|(?:7|seven)[- ]day)\s+(?:[\w-]+(?:\.[\w-]+)*\s+){0,3}?(?:limits?|quotas?|caps?|window)\b/i],
+  ['monthly', /(?<!\/)\bmonthly\s+(?:[\w-]+(?:\.[\w-]+)*\s+){0,3}?(?:limits?|quotas?|caps?|window)\b/i],
 ]);
 
 /**
@@ -582,7 +582,8 @@ const NAMED_WINDOWS = Object.freeze([
  * it names them: `hit your session limit`, `5-hour limit`, `weekly limit`,
  * `Opus weekly limit`, `weekly Sonnet 4.5 limit`, `monthly usage limit`. The
  * one named first is normally the one that was hit. Empty when the notice
- * names none, or two as one (`Weekly/Monthly Limit Exhausted`).
+ * names none, or two as one (`Weekly/Monthly Limit Exhausted`),
+ * or when a sentence ends in between.
  */
 export function limitWindowsNamed(text) {
   return NAMED_WINDOWS
@@ -619,7 +620,8 @@ function isoOf(ms) {
  * The provider-measured windows of a meter snapshot that describe the window
  * running now. A window the refusal marker synthesised (`source:
  * 'quota-refusal'`, written BECAUSE a limit notice arrived) is not a
- * measurement and never counts; neither is a window whose reset has passed
+ * measurement and never counts; what the meter read there itself
+ * (the marker's `window_seen`) does. Nor does a window whose reset has passed
  * (that reading belongs to a window already over). Usage only grows inside a
  * window, so an older reading of the current window is a lower bound.
  *
@@ -631,8 +633,12 @@ export function meterReadingOf(snapshot, { now = Date.now() } = {}) {
   const nowMs = toMs(now) ?? Date.now();
   const windows = [];
   for (const [key, label] of METER_WINDOWS) {
-    const entry = snapshot[key];
-    if (!entry || typeof entry !== 'object' || entry.source === 'quota-refusal') continue;
+    let entry = snapshot[key];
+    if (entry?.source === 'quota-refusal') {
+      const seen = snapshot.quota_refusal?.window === label ? snapshot.quota_refusal.window_seen : null;
+      entry = seen && { utilization: seen.used_pct, resets_at: seen.resets_at };
+    }
+    if (!entry || typeof entry !== 'object') continue;
     const usedPct = usedPctOf(entry.utilization);
     const resetMs = toMs(entry.resets_at ?? null);
     if (usedPct == null) continue;

@@ -351,7 +351,8 @@ usage fell by at least 10 points, or to 2% or less, from what was read before
 (a window reset early by hand keeps its reset date). The refusal is shown on
 the window the notice names, and a second notice that says less does not
 replace it. A refusal whose reset was measured or guessed is replaced by the
-next live read.
+next live read. Readings from a sampler folder (`BULLSWARM_METER_SNAPSHOT_DIR`)
+are taken as they are: one newer than the refusal lifts it.
 
 A limit notice that says a usage window, a quota or a balance is spent is a
 usage limit, with or without a reset named. In a workflow started by this

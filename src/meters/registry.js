@@ -367,14 +367,15 @@ function windowBeganAgain(marker, reading, nowMs) {
   const namedMs = finiteMs(marker.resets_at);
   const readMs = finiteMs(window.resets_at);
   let seen = marker.window_seen ?? null;
-  if (resetLater(namedMs, finiteMs(seen?.resets_at)) && resetLater(readMs, finiteMs(seen.resets_at))) {
+  const seenEndMs = finiteMs(seen?.resets_at);
+  if (resetLater(namedMs, seenEndMs) && (readMs == null ? nowMs >= seenEndMs : resetLater(readMs, seenEndMs))) {
     // The window read before ended ahead of the named reset. If the reading is
     // now of the window the notice named, the old usage says nothing about it.
     // If the old window was not full and ended on its own date, the refused
     // one is another that the meter does not show (one model's week), and it
-    // still runs.
-    if (!resetLater(readMs, namedMs)) seen = null;
-    else if (nowMs >= finiteMs(seen.resets_at) && seen.used_pct < QUOTA_METER_SPENT_PCT) return false;
+    // still runs. An unused window can read 0% with no date at all.
+    if (readMs != null && !resetLater(readMs, namedMs)) seen = null;
+    else if (nowMs >= seenEndMs && seen.used_pct < QUOTA_METER_SPENT_PCT) return false;
   }
   const seenMs = finiteMs(seen?.resets_at);
   const lengthMs = declaredWindowMs(window) ?? QUOTA_WINDOWS[key].ms ?? monthlyWindowMs(readMs);
@@ -435,13 +436,14 @@ function windowSeenInHistory(pool, dir, key, refusedMs) {
 }
 
 /**
- * The pool's cached snapshot, with a marker of 0.43.17 or older put right.
- * That code wrote every refusal onto the 5h window when the pool had one, and
- * kept no `window_seen`. The notice's text, or a reset further away than the
- * window is long, shows the wrong window; the usage before the refusal comes
- * from the reading history. The week the old snapshot kept is either from
- * before the refusal (`captured_at` is then the refusal's own time) or from a
- * live read after it, which can already show that the login is free.
+ * The pool's cached snapshot, with a named marker of 0.43.17 or older put
+ * right (the next live read replaces any other). That code wrote every refusal
+ * onto the 5h window when the pool had one, and kept no `window_seen`. The
+ * notice's text, or a reset further away than the window is long, shows the
+ * wrong window; the usage before the refusal comes from the reading history.
+ * The week the old snapshot kept is either from before the refusal
+ * (`captured_at` is then the refusal's own time) or from a live read after it,
+ * which can already show that the login is free.
  */
 function readCached(cache, pool) {
   const cached = cache.get(pool);
@@ -449,7 +451,7 @@ function readCached(cache, pool) {
   const from = MARKER_WINDOW_KEYS[marker?.window];
   const refusedMs = finiteMs(marker?.refused_at);
   const resetMs = finiteMs(marker?.resets_at);
-  if (!from || refusedMs == null || resetMs == null || marker.window_seen !== undefined) return cached;
+  if (!from || refusedMs == null || resetMs == null || marker.reset_source !== 'named' || marker.window_seen !== undefined) return cached;
   const { reason } = marker;
   const key = limitWindowsNamed(reason).length || !windowFits(cached, from, resetMs - refusedMs)
     ? quotaWindowFor(cached, null, null, { reason, resetMs, nowMs: refusedMs })
@@ -464,7 +466,8 @@ function readCached(cache, pool) {
       delete moved.source;
       return moved;
     }
-    fixed.window_seen = windowSeenAfter(fixed.window_seen, cached[key]);
+    // A week that was over at the refusal says nothing about the refused one.
+    if (windowUsable(cached[key], refusedMs)) fixed.window_seen = windowSeenAfter(fixed.window_seen, cached[key]);
   }
   return {
     ...moved,
@@ -628,6 +631,7 @@ export async function getMeterReading(pool, opts = {}) {
       let snapshot = rawSnapshot && typeof rawSnapshot === 'object'
         ? { ...rawSnapshot }
         : rawSnapshot;
+      let measured = snapshot;
       const heldMarker = snapshot && typeof snapshot === 'object'
         ? namedRefusalHolds(cached, snapshot, nowMs)
         : false;
@@ -636,12 +640,14 @@ export async function getMeterReading(pool, opts = {}) {
       } else if (snapshot && typeof snapshot === 'object' && quotaRefusalOf(snapshot)) {
         delete snapshot.quota_refusal;
         if (snapshot.source === 'quota-refusal') delete snapshot.source;
+        measured = snapshot;
       }
       cache.put(pool, snapshot);
       try { cache.clearHold(pool); } catch { /* a later live read can retry cleanup */ }
       // The cache keeps only the latest reading; the spend model needs the
-      // series, so every LIVE reading is also appended to the history log.
-      appendMeterHistory(pool, snapshot, {
+      // series, so every LIVE reading is also appended to the history log, as
+      // the provider gave it: a held marker's 100% was never measured.
+      appendMeterHistory(pool, measured, {
         dir: cache.dir,
         source: force ? 'forced' : 'live',
       });
@@ -870,13 +876,12 @@ function quotaRefusalSnapshot(pool, {
   snapshot.captured_at = refusedAt;
   snapshot.source = 'quota-refusal';
   // There is one marker. A running one whose reset was named gives way only to
-  // a named reset that is later, or to a new notice about the same window.
-  // Attempts in flight together are refused together, and the second notice
-  // can say no more than "You've hit your limit".
+  // a named reset that is later. Attempts in flight together are refused
+  // together, and the second notice can say no more than "You've hit your
+  // limit", or name a model's week that ends sooner.
   const running = runningNamedMarker(cached, nowMs);
   const runningKey = MARKER_WINDOW_KEYS[running?.window];
-  const replaces = !running || (next.resetSource === 'named'
-    && ((windowKey === runningKey && named.includes(windowKey)) || resetLater(next.resetsAtMs, finiteMs(running.resets_at))));
+  const replaces = !running || (next.resetSource === 'named' && resetLater(next.resetsAtMs, finiteMs(running.resets_at)));
   snapshot.quota_refusal = replaces
     ? {
       source: 'quota-refusal',
