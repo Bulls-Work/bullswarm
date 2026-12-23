@@ -174,12 +174,27 @@ test('what the worker left is said once: not beside a report printed whole, stil
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the pick reads in plain words in the text only: surplus and an unknown price', () => {
-  const said = (surplus) => runVerdictLines({ ok: true, why: 'done', routeWhy: `most-behind capable pool with 5h headroom (surplus ${surplus}, 5h used 3%)`,
+test('the pick reads in plain words in the text only, and claims no more than the number says', () => {
+  const said = (routeWhy) => runVerdictLines({ ok: true, why: 'done', routeWhy,
     usage: { attempts: 1, minutes: 1, tokens: { total: 5 }, tokenSource: 'unknown', money: 'api unknown' } });
-  assert.equal(said('-42.5')[1], 'route: most-behind capable pool with 5h headroom (used 42.5 points more than an even pace, 5h used 3%)');
-  assert.equal(said('11')[1], 'route: most-behind capable pool with 5h headroom (used 11 points less than an even pace, 5h used 3%)');
-  assert.equal(said('0')[1], 'route: most-behind capable pool with 5h headroom (used exactly at an even pace, 5h used 3%)');
-  assert.match(said('0').at(-1), /price at API rates unknown$/);
-  assert.match(runVerdictLines({ ok: true, dryRun: true, pick: { pool: 'acme' }, why: 'most-behind capable pool (surplus -2.1)' })[0], /used 2\.1 points more than an even pace/);
+  assert.equal(said('most-behind capable pool with 5h headroom (surplus -42.5, 5h used 3%)')[1],
+    'route: most-behind capable pool with 5h headroom (quota score -42.5, higher goes first, 5h used 3%)');
+  assert.equal(said('only acme is eligible · surplus -100')[1], 'route: only acme is eligible · quota score -100, higher goes first');
+  assert.equal(said('expiring soon: acme resets in 2h02m, surplus 7.8 over 1.2% of the week left → urgency 650')[1],
+    'route: expiring soon: acme resets in 2h02m, quota score 7.8 over 1.2% of the week left → urgency 650');
+  assert.match(said('x').at(-1), /price at API rates unknown$/);
+  assert.match(runVerdictLines({ ok: true, dryRun: true, pick: { pool: 'acme' }, why: 'most-behind capable pool (surplus -2.1)' })[0], /quota score -2\.1, higher goes first/);
+});
+
+test('failed checks: no key in the JSON either, and none on a job that ended for another reason', () => {
+  const key = `sk-ant-api03-${'FAKE1'.repeat(8)}`;
+  const run = runWith(null);
+  Object.assign(run.state.actions[0], { status: 'failed', lastFailure: { kind: 'failed-evidence', message: 'x' } });
+  // As an older version saved it: nothing hidden. The cut of the label falls into the key.
+  run.state.attempts[0].evidenceResults = [{ type: 'command', cmd: `curl -H "x-api-key: ${'a'.repeat(35)} ${key}" acme.test`, status: 'failed', why: `exit 1 ${key}`, tail: `got ${key}` }];
+  const text = JSON.stringify(runVerdict({ run, stepId: 'task' }).failedChecks);
+  assert.doesNotMatch(text, /FAKE1/);
+  assert.equal(text.match(/hidden key/g).length, 3, text);
+  run.state.actions[0].lastFailure = { kind: 'cancelled', message: 'cancelled' };
+  assert.equal(Object.hasOwn(runVerdict({ run, stepId: 'task' }), 'failedChecks'), false);
 });

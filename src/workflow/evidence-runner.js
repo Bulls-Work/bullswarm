@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { BoundedCapture } from '../lib/bounded-capture.js';
 import { clipUtf8 } from '../lib/attempt-stream.js';
 import { WORKER_ENV, workerId } from '../lib/caller.js';
-import { hideKeys } from '../lib/terminal-text.js';
+import { hideKeys, terminalText } from '../lib/terminal-text.js';
 
 export const EVIDENCE_MAX_ITEMS = 5;
 export const EVIDENCE_DEFAULT_TIMEOUT_SEC = 120;
@@ -44,6 +44,9 @@ const MAX_STORED_NOTES = 3;
 const LABEL_CHARS = 80;
 const WHY_LINE_CHARS = 100;
 const WHY_CHARS = 240;
+// What the check and how it ended may take of it beside a quote of the worker.
+const LEAD_CHARS = 180;
+const LEAD_LABEL_CHARS = 90;
 const ITEM_WHY_CHARS = 1000;
 const DEPTH_ENV = 'BULLSWARM_DEPTH';
 const GIT_OPTS = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, maxBuffer: 64 * 1024 * 1024 };
@@ -315,7 +318,7 @@ export function runEvidenceItem(item, {
       const raw = capture.text();
       const log = writeLog(logFile, { header, body: raw, footer: `${footer} after ${seconds(durationMs)}` });
       // A key in the output is hidden before the tail is stored or handed on.
-      const tail = hideKeys(tailLines(stripAnsi(capture.tail(EVIDENCE_TAIL_BYTES * 4)), EVIDENCE_TAIL_BYTES).replace(/\s+$/, ''));
+      const tail = tailLines(hideKeys(stripAnsi(capture.tail(EVIDENCE_TAIL_BYTES * 4))), EVIDENCE_TAIL_BYTES).replace(/\s+$/, '');
       resolvePromise({ ...result, durationMs, tail, log });
     };
 
@@ -858,6 +861,10 @@ function lastTailLine(tail) {
   return lines.length ? cutChars(lines[lines.length - 1], WHY_LINE_CHARS) : null;
 }
 
+// The label with its keys hidden first: a cut could leave a part of one that
+// no longer looks like a key.
+const failedLabel = (result) => evidenceItemLabel(result.cmd == null ? result : { ...result, cmd: terminalText(String(result.cmd)) });
+
 const SHOWN_FAILED = 3;
 const SHOWN_TAIL_LINES = 12;
 
@@ -870,9 +877,9 @@ export function failedCheckFacts(results) {
   const failed = (results ?? []).filter((result) => result?.status === 'failed').slice(0, SHOWN_FAILED);
   if (!failed.length) return null;
   return failed.map((result) => ({
-    check: evidenceItemLabel(result),
-    why: String(result.why ?? 'failed'),
-    tail: String(result.tail ?? '').split(/[\n\u2028\u2029]/).map((line) => line.trimEnd()).filter(Boolean).slice(-SHOWN_TAIL_LINES),
+    check: failedLabel(result),
+    why: terminalText(String(result.why ?? 'failed')),
+    tail: terminalText(String(result.tail ?? '')).split(/[\n\u2028\u2029]/).map((line) => line.trimEnd()).filter(Boolean).slice(-SHOWN_TAIL_LINES),
     log: result.log ?? null,
   }));
 }
@@ -907,13 +914,16 @@ export function evidenceFailureWhy(results, { suffix = '', cutSuffix = false } =
   } else if (/^not valid:/.test(itemWhy) && first.errors?.length) {
     detail = `: ${first.errors[0]}`;
   }
-  const lead = `${first.fault === 'check' ? 'check could not run: ' : ''}${evidenceItemLabel(first)} → ${itemWhy}`;
-  const body = `${lead}${detail}`;
+  const fault = first.fault === 'check' ? 'check could not run: ' : '';
+  const label = failedLabel(first);
+  const body = `${fault}${label} → ${itemWhy}${detail}`;
   const more = failures.length > 1 ? ` (+${failures.length - 1} more failed)` : '';
-  if (cutSuffix && lead.length <= WHY_CHARS / 2) {
+  if (cutSuffix) {
+    let lead = `${fault}${label} → ${itemWhy}`;
+    if (lead.length > LEAD_CHARS) lead = cutChars(`${fault}${cutAtWord(label, LEAD_LABEL_CHARS)} → ${itemWhy}`, LEAD_CHARS);
     const quoted = cutChars(suffix, WHY_CHARS - lead.length - more.length);
     const room = WHY_CHARS - more.length - quoted.length;
-    return `${room > lead.length + 3 ? cutChars(body, room) : lead}${more}${quoted}`;
+    return `${body.startsWith(lead) && room > lead.length + 3 ? cutChars(body, room) : lead}${more}${quoted}`;
   }
   const kept = `${more}${suffix ?? ''}`;
   const room = Math.max(1, WHY_CHARS - kept.length);

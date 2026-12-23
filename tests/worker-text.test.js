@@ -221,3 +221,12 @@ test('runs list cleans a goal before cutting it, so the columns stay in line', (
     assert.equal(rows[0].indexOf('completed'), rows[1].indexOf('completed'), rows.join('\n'));
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test('the end of a private key alone is hidden with the key above it; a sentence that names the mark stays', () => {
+  const end = '-----END OPENSSH PRIVATE KEY-----';
+  const row = 'b3BlbnNzaC1rZXktdjEA'.repeat(3);
+  assert.equal(hideKeys(`${row.slice(0, 9)}\n${row}\n| ${row}\nabc=\n${end}\ndone`), '[hidden key]\ndone');
+  assert.equal(hideKeys(`note\n${row}\\n${row}\\n${end}", next`), 'note\n[hidden key]", next');
+  const sentence = `The file has no ${end} line.`;
+  assert.equal(hideKeys(sentence), sentence);
+});

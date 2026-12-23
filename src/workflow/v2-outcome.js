@@ -800,6 +800,7 @@ const KEPT_WHY_SUFFIX = /(?: \(\+\d+ more failed\))?(?: · (?:act steps are not 
 // A handback reason cut to `limit`: when it ends with a kept suffix, the
 // middle goes (marked with an ellipsis) so the suffix survives (F17).
 function clipWhy(value, limit) {
+  if (limit <= 0) return null; // the size limit asks for no reason at all
   const line = firstLine(value, Infinity);
   if (!line || line.length <= limit) return line;
   const suffix = line.match(KEPT_WHY_SUFFIX)[0];

@@ -793,4 +793,25 @@ test('a suffix that quotes the worker gives way, never the check and how it ende
   assert.ok(why.length <= 240, String(why.length));
   const short = evidenceFailureWhy(results, { suffix: ' · retry skipped: no', cutSuffix: true });
   assert.equal(short, 'npm run lint → exit 1: Missing script · retry skipped: no');
+  // A long check, a long ending and a second failure: the check stays, the length holds.
+  const long = [{ type: 'command', cmd: `node --test tests/${'deep/'.repeat(12)}a.test.js`, status: 'failed', why: 'timed out after 1800s (check 600s + slot wait 1200s), and again on a rerun' },
+    { type: 'schema', schema: `schemas/${'s'.repeat(90)}.json`, file: `out/${'f'.repeat(90)}.json`, status: 'failed', why: 'not valid: 3 errors', errors: ['a'] }];
+  for (const results of [long, long.toReversed(), long.map((item) => ({ ...item, fault: 'check' }))]) {
+    const said = evidenceFailureWhy(results, { suffix: ` · retry skipped: ${'x '.repeat(200)}`, cutSuffix: true });
+    assert.match(said, /^(check could not run: )?(node --test tests|schema schemas)\S*.* → (timed out after 1800s|not valid: 3 errors).* \(\+1 more failed\) · retry skipped: x/);
+    assert.ok(said.length <= 240, `${said.length}: ${said}`);
+  }
+});
+
+test('a private key longer than the kept tail is hidden, also when only its end is there', async (t) => {
+  const f = mkdtempSync(join(tmpdir(), 'bs-key-tail-'));
+  t.after(() => rmSync(f, { recursive: true, force: true }));
+  const kind = 'RSA PRIVATE KEY';
+  for (const lines of [50, 400]) {
+    writeFileSync(join(f, 'key.txt'), `start\n-----BEGIN ${kind}-----\n${`${'MIIEfake'.repeat(8)}\n`.repeat(lines)}MIIEend=\n-----END ${kind}-----\nkey printed\n`);
+    const { results } = await runStepEvidence([{ type: 'command', cmd: 'cat key.txt; exit 1' }], { cwd: f });
+    assert.equal(results[0].status, 'failed', JSON.stringify(results[0]));
+    assert.doesNotMatch(results[0].tail, /MIIE/);
+    assert.match(results[0].tail, /\[hidden key\]\nkey printed$/);
+  }
 });

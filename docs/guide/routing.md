@@ -301,10 +301,10 @@ grok             cost=2 lanes=analyze/build/chore weekly used 74% elapsed 72.5% 
 
 `claude-code` has used more of its week than the week has run, so its surplus is negative; `claude-code:acme` is 65.6% through the week having spent 30%, so it holds +35.6 points of expiring quota. `codex` has no reader, so it is `unmetered` (`surplus=-`) rather than assumed idle, and it does not dispatch while disabled.
 
-A dry run against this state picked grok and said why:
+A dry run against this state picked grok and said why. `quota score` is how `bullswarm run` prints the surplus, less what running work is expected to use:
 
 ```text
-OK [grok] most-behind capable pool (used 2.1 points more than an even pace)
+OK [grok] most-behind capable pool (quota score -2.1, higher goes first)
 forecast: inflight=0 5h ?%->?% expected=5.67m rate=unmeasured basis=bootstrap
 ```
 

@@ -19,6 +19,33 @@ const KEY_PATTERNS = [
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/g,
 ];
 
+const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;
+const KEY_BODY = /[A-Za-z0-9+/=]{40}/;
+const KEY_LAST_LINE = /^[\s|>]*[A-Za-z0-9+/=]+\s*$/;
+
+// A private key of which only the end is here, because the text is the tail of
+// a longer one: its END mark and the lines of the key above it.
+function hideKeyEnds(text) {
+  if (!KEY_END.test(text)) return text;
+  const out = [];
+  for (const line of text.split('\n')) {
+    const end = KEY_END.exec(line);
+    if (!end) { out.push(line); continue; }
+    const before = line.slice(0, end.index);
+    // A key on one line (its breaks written as \\n) has nothing above it.
+    const alone = !KEY_BODY.test(before);
+    let first = out.length;
+    if (alone && first && KEY_LAST_LINE.test(out[first - 1])) first -= 1;
+    while (alone && first && KEY_BODY.test(out[first - 1])) first -= 1;
+    // The very first line may be what a cut left of one.
+    if (first === 1 && first < out.length && KEY_LAST_LINE.test(out[0])) first = 0;
+    if (alone && first === out.length) { out.push(line); continue; }
+    out.length = first;
+    out.push(`${HIDDEN}${line.slice(end.index + end[0].length)}`);
+  }
+  return out.join('\n');
+}
+
 /** `text` with keys of well-known shape replaced by `[hidden key]`. */
 export function hideKeys(text) {
   if (text == null) return text;
@@ -26,7 +53,7 @@ export function hideKeys(text) {
   for (const pattern of KEY_PATTERNS) out = out.replace(pattern, (match) => (
     match.startsWith('Bearer') ? `Bearer ${HIDDEN}` : HIDDEN
   ));
-  return out;
+  return hideKeyEnds(out);
 }
 
 // Escape sequences: CSI, OSC / DCS / SOS / PM / APC strings ended by BEL or

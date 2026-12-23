@@ -329,8 +329,9 @@ test('run: the verdict carries the worker\'s `## Not done` items; ok stays as th
   assert.equal(text.status, 0, text.stderr || text.stdout);
   const lines = text.stdout.trimEnd().split('\n');
   assert.match(lines[0], /^OK \[echo\] all 1 step succeeded$/);
-  assert.equal(lines.filter((line) => line.startsWith('worker left')).length, 1, text.stdout);
-  assert.ok(lines.includes('worker left 2 items not done: the changelog entry; the second report'), text.stdout);
+  // Said once: the worker's whole answer below lists the items itself.
+  assert.equal(lines.filter((line) => line.startsWith('worker left')).length, 0, text.stdout);
+  assert.ok(lines.includes('| ## Not done') && lines.includes('| - the second report'), text.stdout);
   // A worker that left nothing: null in JSON, no line in text.
   const clean = JSON.parse(bullswarm(f, ['run', '--lane', 'analyze', '--json', '--add-dir', f.repo, '--prompt', 'Summarise the acme readme']).stdout);
   assert.equal(clean.notDone, null);

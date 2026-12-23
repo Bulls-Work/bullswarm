@@ -81,8 +81,8 @@ function proofFacts(state, stepId) {
 }
 
 // 0.43.20: the last attempt's failed checks, only on a job that failed by them.
-function failedChecks(ok, last) {
-  const facts = ok ? null : failedCheckFacts(last?.evidenceResults);
+function failedChecks(failureKind, last) {
+  const facts = failureKind === 'failed-evidence' ? failedCheckFacts(last?.evidenceResults) : null;
   return facts ? { failedChecks: facts } : {};
 }
 
@@ -100,13 +100,14 @@ export function runVerdict({ run, dispatched = null, stepId }) {
   const worker = dispatched?.verdict ?? {};
   const ok = runtime?.status === 'succeeded';
   const failure = ok ? null : runtime?.lastFailure ?? null;
+  const failureKind = ok ? null : failure?.kind ?? dispatched?.failureKind ?? runtime?.status ?? 'unknown';
   const core = {
     ok,
     // The kernel's facts, never the worker's report or the validator's wording.
     why: ok
       ? run.result?.reason ?? 'the step succeeded'
       : failure?.message ?? worker.why ?? run.result?.reason ?? `the step is ${runtime?.status ?? 'not run'}`,
-    failureKind: ok ? null : failure?.kind ?? dispatched?.failureKind ?? runtime?.status ?? 'unknown',
+    failureKind,
     retryAfter: ok ? null : failure?.retryAfter ?? dispatched?.retryAfter ?? null,
     runId: run.runId,
     shortId: run.shortId ?? state.shortId ?? null,
@@ -120,7 +121,7 @@ export function runVerdict({ run, dispatched = null, stepId }) {
     // change to it (QA-REPORT-3, B1).
     notDone: notDoneSummary(last),
     ...proofFacts(state, stepId),
-    ...failedChecks(ok, last),
+    ...failedChecks(failureKind, last),
     // D8: how a read-only worker was started; only on such a run.
     ...(last?.readOnly?.text ? { readOnly: last.readOnly.text } : {}),
   };
@@ -183,11 +184,13 @@ function reportLines(report) {
     ...(cut ? ['… cut here; the whole answer is in the output file'] : []), ''];
 }
 
-// The pick's reason as a person reads it. `surplus` is the share of the quota
-// window that has passed minus the share that is used; the record and --json
-// keep the word.
-const plainRoute = (text) => text.replace(/\bsurplus (-?)(\d+(?:\.\d+)?)/g, (_, minus, points) => (
-  Number(points) === 0 ? 'used exactly at an even pace' : `used ${points} points ${minus ? 'more' : 'less'} than an even pace`));
+// The pick's reason as a person reads it. `surplus` is the number the pools
+// are ranked by (route.js): the quota left over beside the calendar, less what
+// running work is expected to use; 0 also stands for a pool without a meter.
+// So the words claim no more than its use. The record and --json keep it.
+const plainRoute = (text) => text
+  .replace(/\bsurplus (-?\d+(?:\.\d+)?)(?= over )/g, 'quota score $1')
+  .replace(/\bsurplus (-?\d+(?:\.\d+)?)/g, 'quota score $1, higher goes first');
 
 /** The human lines for a verdict (without --json). */
 export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
