@@ -46,21 +46,54 @@ function keyRows(rowLength, count) {
 // the middle of a row.
 function inlineKeyStart(text, cut) {
   const parts = text.split(/((?:\\{1,4}[rn]){1,2})/); // row, break, row, break, …
-  if (parts.length < 3 || parts.at(-1) !== '') return null;
-  const count = (parts.length - 1) / 2;
-  // The first row may follow the quote that opens its value.
-  const opening = /^.*["']/.exec(parts[0])?.[0] ?? '';
-  const row = (index) => (index < 0 ? '' : index ? parts[index * 2] : parts[0].slice(opening.length));
+  if (parts.length < 3) return null;
+  // The last row may stand right before the mark, without a break.
+  const count = (parts.length - 1) / 2 + (parts.at(-1) === '' ? 0 : 1);
+  // The first row may follow the quote that opens its value; nothing above
+  // such a row belongs to the key.
+  let opened = -1;
+  const row = (index) => {
+    if (index < 0 || index < opened) return '';
+    const part = parts[index * 2];
+    const quote = Math.max(part.lastIndexOf('"'), part.lastIndexOf("'"));
+    if (quote >= 0) opened = index;
+    return part.slice(quote + 1);
+  };
   let first = count - keyRows((index) => keyLength(row(index)), count);
   if (first === count) return null;
   // What a cut left of the row before; after a quote it is a word.
-  if (cut && first === 1 && !opening && KEY_ONLY.test(row(0)) && mixed(row(0))) first = 0;
-  return first ? parts.slice(0, first * 2).join('').length : opening.length;
+  if (cut && first === 1 && opened < 0) {
+    const rest = row(0);
+    if (opened < 0 && KEY_ONLY.test(rest) && mixed(rest)) first = 0;
+  }
+  const above = parts.slice(0, first * 2).join('').length;
+  return above + parts[first * 2].length - row(first).length;
 }
 
-// What stands before a key's row in a log, with every digit alike, so that a
-// time of day in it may change from row to row.
-const shape = (prefix) => prefix.replace(/\d/g, '0');
+const isDigit = (char) => char >= '0' && char <= '9';
+
+// Where `line` goes on after a log prefix like `prefix`, -1 when it starts in
+// another way. A number in it may be another one, of another length too (a
+// time of day, a counter); one at its very end keeps its length, since a row
+// may begin with a digit.
+function afterPrefix(line, prefix) {
+  let at = 0;
+  for (let i = 0; i < prefix.length;) {
+    if (!isDigit(prefix[i])) {
+      if (line[at] !== prefix[i]) return -1;
+      at += 1; i += 1;
+      continue;
+    }
+    let end = i;
+    while (end < prefix.length && isDigit(prefix[end])) end += 1;
+    const most = end === prefix.length ? end - i : Infinity;
+    let digits = 0;
+    while (digits < most && at < line.length && isDigit(line[at])) { digits += 1; at += 1; }
+    if (!digits || (most !== Infinity && digits < most)) return -1;
+    i = end;
+  }
+  return at;
+}
 
 // A private key of which only the end is here, because the text is the tail of
 // a longer one: its END mark and the rows of the key above it. A row is a line
@@ -71,19 +104,44 @@ function hideKeyEnds(text) {
   if (!KEY_END.test(text)) return text;
   const out = [];
   for (const line of text.split('\n')) {
-    const end = KEY_END.exec(line);
-    if (!end) { out.push(line); continue; }
-    const before = line.slice(0, end.index);
-    const after = line.slice(end.index + end[0].length).trimEnd();
-    const inline = inlineKeyStart(before, out.length === 0);
-    if (inline != null) { out.push(`${line.slice(0, inline)}${HIDDEN}${after}`); continue; }
-    const start = shape(before);
-    const first = out.length - keyRows((index) => (
-      index >= 0 && shape(out[index].slice(0, before.length)) === start ? keyLength(out[index].slice(before.length).trimEnd()) : 0
-    ), out.length);
-    if (first === out.length) { out.push(line); continue; }
-    out.length = first;
-    out.push(`${before}${HIDDEN}${after}`);
+    // Keys written on one line; more than one may stand on it.
+    let shown = '';
+    let rest = line;
+    let hidden = false;
+    let end = KEY_END.exec(rest);
+    const mark = end;
+    while (end) {
+      const next = end.index + end[0].length;
+      const start = inlineKeyStart(rest.slice(0, end.index), out.length === 0 && shown === '');
+      hidden ||= start != null;
+      shown += start == null ? rest.slice(0, next) : `${rest.slice(0, start)}${HIDDEN}`;
+      rest = rest.slice(next);
+      end = KEY_END.exec(rest);
+    }
+    if (hidden) { out.push(shown + rest); continue; }
+    if (!mark) { out.push(line); continue; }
+    // A key on lines of its own.
+    const before = line.slice(0, mark.index);
+    const after = line.slice(mark.index + mark[0].length).trimEnd();
+    const rowsAbove = (prefix, last) => keyRows((index) => {
+      if (index === out.length) return keyLength(last);
+      const from = index < 0 ? -1 : afterPrefix(out[index], prefix);
+      return from < 0 ? 0 : keyLength(out[index].slice(from).trimEnd());
+    }, out.length + (last ? 1 : 0));
+    let prefix = before;
+    let rows = rowsAbove(prefix, '');
+    if (!rows) {
+      // The last row may stand right before the mark.
+      let at = before.length;
+      while (at && KEY_ONLY.test(before[at - 1])) at -= 1;
+      if (at < before.length) {
+        prefix = before.slice(0, at);
+        rows = rowsAbove(prefix, before.slice(at)) - 1;
+      }
+    }
+    if (rows < 0 || (rows === 0 && prefix === before)) { out.push(line); continue; }
+    out.length -= rows;
+    out.push(`${prefix}${HIDDEN}${after}`);
   }
   return out.join('\n');
 }

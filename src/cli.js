@@ -787,6 +787,14 @@ async function cmdSetup(opts, { wasConfigured = false } = {}) {
       if (r.repaired.length) console.log(`retired older connector copies (the packaged connectors load instead): ${r.repaired.join(', ')}`);
       console.log(`optional: ${r.strategyCommand} looks up which models each agent offers; jobs run without it`);
       console.log('next: bullswarm doctor');
+      if (wasConfigured) {
+        // A machine already set up has nothing left to configure: name the
+        // commands one starts with instead (all four exist; see --help).
+        console.log('one job: bullswarm run --lane analyze --add-dir . "<task>"');
+        console.log('its result: bullswarm runs result <shortId>');
+        console.log('the pools: bullswarm pools');
+        console.log('every command: bullswarm --help');
+      }
       if (strategy) {
         const { applySummaryLines } = await import('./strategy-cli.js');
         for (const line of applySummaryLines(strategy)) console.log(withPoolLabels(line, getBullswarmDir()));

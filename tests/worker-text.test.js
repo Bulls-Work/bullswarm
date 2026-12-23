@@ -282,3 +282,25 @@ test('a cut tail starts at a whole line and keeps one that begins at the cut', (
   one.push('x'.repeat(30));
   assert.equal(one.tailFromLine(10), 'x'.repeat(10));
 });
+
+test('the end of a key is hidden also as a second key on the line, glued to its mark, and behind numbers that grow', () => {
+  const end = '-----END RSA PRIVATE KEY-----';
+  const row = 'MIIEfak3'.repeat(8);
+  const key = `${row}\\n${row}\\nabc=\\n${end}\\n`;
+  assert.equal(hideKeys(`{"a":"${key}","b":"${key}","c":1}`), '{"a":"[hidden key]\\n","b":"[hidden key]\\n","c":1}');
+  assert.equal(hideKeys(`no ${end} here; "b":"${key}"`), `no ${end} here; "b":"[hidden key]\\n"`);
+  assert.equal(hideKeys(`up\n${row}\n${row}\nabc=${end}\ndone`), 'up\n[hidden key]\ndone');
+  assert.equal(hideKeys(`up\n| ${row}\n| ${row}${end}\ndone`), 'up\n| [hidden key]\ndone');
+  assert.equal(hideKeys(`"k":"${row}\\n${row}\\nabc=${end}"`), '"k":"[hidden key]"');
+  assert.equal(hideKeys(`9:59:58 up\n9:59:59 ${row}\n10:00:00 ${row}\n10:00:00 abc=\n10:00:01 ${end}`), '9:59:58 up\n10:00:01 [hidden key]');
+  assert.equal(hideKeys(`[web-9] ${row}\n[web-10] ${row}\n[web-10] ${end}`), '[web-10] [hidden key]');
+  assert.equal(hideKeys(`[a] ${row}\n[b] ${end}`), `[a] ${row}\n[b] ${end}`);
+  for (const text of [
+    `done${end}`,
+    `/opt/homebrew/bin/openssl${end}`,
+    `Results\nabc=${end}`,
+    `0123456789abcdef0123456789abcdef01234567${end}`,
+    `"a":"x\\nword${end}","b":"y\\nStep2${end}"`,
+    `9:59:59 ready\n10:00:00 ${end}`,
+  ]) assert.equal(hideKeys(text), text);
+});
