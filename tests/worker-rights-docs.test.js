@@ -90,3 +90,11 @@ test('cancel and runs delete are listed with the commands a worker may use only 
 test('the sentence an analyze worker gets is unchanged', () => {
   assert.ok(read('src/workflow/step-prompts.js').includes("'This action is read-only. Do not modify workspace files.'"));
 });
+
+test('the guides say what the read-only mode does not stop', () => {
+  const guide = read('docs/guide/run.md');
+  assert.match(guide, /## Read code you do not trust/);
+  assert.match(guide, /What it does not stop: sending/);
+  assert.match(guide, /its own rules, not the operating system/);
+  assert.match(read('README.md'), /could send out what it has read: keep secrets out of the folder/);
+});

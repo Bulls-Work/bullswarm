@@ -31,6 +31,7 @@ bullswarm run --lane analyze --add-dir ~/some-repo --prompt "Explain the parser"
 | `--timeout <seconds>` | Hard wall-clock limit per attempt, a plain number of seconds from 1 to 604800 (7 days; anything else exits 2). The worker is killed after that many seconds and the verdict reads `timeout after <N>s`, failure kind `interrupted`, so the one retry runs unless `--no-retry`. | none — the delegate may run to completion |
 | `--heartbeat <seconds>` | Print one compact progress heartbeat to stderr per interval, without streaming delegate output. A plain number of seconds from 1 to 604800; anything else exits 2. | off |
 | `--answer-schema <file>` | A JSON schema for a typed answer: the worker writes JSON to a file Bullswarm names; the verdict carries `answer` and `answerCheck`. A mismatch is failure kind `schema`. | none |
+| `--read-only` | Start the worker so that it cannot change files on this computer: `analyze` only, on macOS, on a Claude login with Claude Code 2.1.355 or newer. With no such pool the run comes back unstarted. See [Read code you do not trust](#read-code-you-do-not-trust). | off: an analyze worker is only asked not to change files |
 | `--check <cmd>` | A command Bullswarm runs in `--add-dir` after the worker finishes. It must not change files: it runs with your account's rights, and a change to the step's files fails the step. Exit 0 proves the step (`proof: proven by command`); a non-zero exit is failure kind `failed-evidence` and gets the one same-pool retry. Up to 5, run in the order given. A command that starts with `--` is given as `--check=--x`. | none |
 | `--check-timeout <seconds>` | Time limit for each `--check` command, a whole number of seconds from 1 to 600. Needs `--check`. | 120 s (the evidence default) |
 | `--no-retry` | One attempt only. Without it the step gets its one automatic retry; a usage limit is never retried. When the pool's connector names a stronger model for the one that failed (`escalation`, see [Providers](/reference/providers)), a retry after a task-caused failure runs that model. | off — one retry |
@@ -51,6 +52,26 @@ Give a build run a command that shows the work is right. Bullswarm runs it after
 ```bash
 bullswarm run --lane build --add-dir . --check 'npm test' "Fix the CSV quoting bug"
 ```
+
+## Read code you do not trust
+
+```bash
+bullswarm run --lane analyze --read-only --add-dir ~/downloads/unknown-project "What does this project do, and what in it is dangerous?"
+```
+
+The worker gets tools to read, search and use the web, and nothing else. Claude Code enforces this with its own rules, not the operating system.
+
+| | with `--read-only` | without |
+|---|---|---|
+| Create, change or delete files | no | yes |
+| Run commands | no | yes |
+| Read files outside the project, also through a link in it | no | yes |
+| Run what the project itself brings: start hooks and the key helper in its `.claude/settings.json` | no | yes, as soon as the worker starts |
+| Open web pages | **yes** | yes |
+
+- **What it does not stop: sending.** A web address can carry text. A worker that follows a misleading instruction could put something it has read into an address and open it. Take keys and private data out of the folder first (`.env` files, exports, logs).
+- **An answer can still be wrong.** Text in the project can try to talk the worker into a false report. Treat the answer as a claim.
+- The worker does not see the project's `CLAUDE.md` rules or your personal settings.
 
 ## Long prompts
 

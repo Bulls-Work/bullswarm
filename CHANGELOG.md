@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The README and the guide explain the read-only mode: what it stops, and that it does not stop a worker from sending what it has read to a web address.
+
 ## 0.43.17 — A read-only mode for analyze steps; the Claude add-on starts switched off
 
 - **Read-only analyze steps, first for Claude Code.** `"readOnly": true` on an analyze step, or `bullswarm run --read-only`, starts the worker so it cannot change files on this computer: it reads files in its folders and uses the web, with no commands and no git. Claude Code enforces this with its own rules, not the operating system. It does not see the project's CLAUDE.md or your personal settings. macOS only for now, Claude Code 2.1.355 or newer; with no such pool the step comes back unstarted, never unlocked, also not on a retry.
