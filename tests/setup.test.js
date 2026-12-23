@@ -721,11 +721,26 @@ test('bare bullswarm still auto-initializes for a non-TTY caller, configured or 
     assert.equal(configured.status, 0, configured.stderr);
     assert.match(configured.stdout, /^already set up; checked again: enabled /m);
     assert.doesNotMatch(configured.stdout, /dashboard/);
+    // A machine already set up names the commands one starts with.
+    assert.match(configured.stdout, /^one job: bullswarm run --lane analyze --add-dir \. "<task>"$/m);
+    assert.match(configured.stdout, /^its result: bullswarm runs result <shortId>$/m);
+    assert.match(configured.stdout, /^the pools: bullswarm pools$/m);
+    assert.match(configured.stdout, /^every command: bullswarm --help$/m);
+    // A first setup does not, and nothing is said twice.
+    assert.doesNotMatch(fresh.stdout, /^one job:/m);
+    const lines = configured.stdout.trim().split('\n');
+    assert.equal(new Set(lines).size, lines.length, configured.stdout);
 
     // The setup verb says the same.
     const setupVerb = bare(['setup'], home);
     assert.equal(setupVerb.status, 0, setupVerb.stderr);
     assert.match(setupVerb.stdout, /^already set up; checked again: enabled /m);
+    assert.match(setupVerb.stdout, /^every command: bullswarm --help$/m);
+
+    // --json is unchanged: one JSON document, no hint lines.
+    const asJson = bare(['--json'], home);
+    assert.equal(asJson.status, 0, asJson.stderr);
+    assert.equal(JSON.parse(asJson.stdout).mode, 'auto');
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 

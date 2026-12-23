@@ -219,7 +219,7 @@ objects and money-pair basis, are available through `workflow action show`.
 
 ## Compact summary
 
-`--summary` implies `--json` and prints `schemaVersion: "bullswarm.workflow.result-summary.v1"` as a single `JSON.stringify` line, fitted under a 4,096-byte budget.
+`--summary` implies `--json` and prints `schemaVersion: "bullswarm.workflow.result-summary.v1"` as a single `JSON.stringify` line, meant to stay under 4,096 bytes. A run with many steps or open requirements can go over: a step that failed is always named, whatever the size.
 
 | Field | Meaning |
 |---|---|

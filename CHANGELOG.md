@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A bare `bullswarm` (or `bullswarm setup`) on a machine that is already set up, called without a terminal or with `--yes`, now names the commands to start with: one job, its result, the pools, and `bullswarm --help`.
+- The end of a private key in printed output is hidden also when a second key stands on the same line, when its last row stands right before the END mark, and when a number in the log prefix grows from one row to the next.
+
 ## 0.43.20 — A failed check says why in full, and a failed job names the files it changed
 
 - A job whose check failed says why in full: the check, how it ended, the last lines it printed and the file with all of its output, in `bullswarm run`, in its `--json` (`failedChecks`) and in `workflow runs result`. The reason could end in the middle of a word.
