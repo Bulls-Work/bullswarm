@@ -28,14 +28,19 @@ function emptyRunRefusal(state, ids) {
   return `withdrawing ${ids.join(', ')} would leave run ${id} with no step; to stop the whole run: bullswarm workflow cancel ${id}`;
 }
 
-// Why `stepId` alone cannot be withdrawn, or null.
-export function withdrawRefusal(state, stepId) {
+// Why `stepId` alone cannot be withdrawn, or null. `alive`: whether a kernel
+// runs the state; without one a step stored as running was interrupted.
+export function withdrawRefusal(state, stepId, { alive = true } = {}) {
   const id = state.shortId ?? state.runId;
   const runtime = (state.actions ?? []).find((action) => action.id === stepId);
   const definition = state.program.actions.find((action) => action.id === stepId);
   if (!runtime || !definition || runtime.status === 'removed') return `run ${id} has no step "${stepId}"`;
   const running = (state.attempts ?? []).some((attempt) => attempt.actionId === stepId && attempt.status === 'running');
-  if (running || runtime.status === 'running' || runtime.status === 'waiting') {
+  const active = running || runtime.status === 'running' || runtime.status === 'waiting';
+  if (runtime.status === 'interrupted' || (active && !alive)) {
+    return `step ${stepId} was interrupted and runs again when the run resumes: bullswarm workflow resume ${id}; to stop the whole run: bullswarm workflow cancel ${id}`;
+  }
+  if (active) {
     return `step ${stepId} is running; to stop it and run it again: bullswarm workflow step restart ${id} ${stepId}; to stop the whole run: bullswarm workflow cancel ${id}`;
   }
   if (!NOT_STARTED.has(runtime.status)) return `step ${stepId} has already run (${runtime.status}) and cannot be withdrawn`;
@@ -80,9 +85,9 @@ export function withdrawDependents(state, ids) {
 }
 
 // Why a dependent cannot go with the step, or null.
-function dependentRefusal(state, dependent) {
+function dependentRefusal(state, dependent, options) {
   if (dependent.kind !== 'step') return `${dependent.id} is a ${dependent.kind}, and a ${dependent.kind} never changes`;
-  const why = withdrawRefusal(state, dependent.id);
+  const why = withdrawRefusal(state, dependent.id, options);
   return why ? `${dependent.id}: ${why}` : null;
 }
 
@@ -90,11 +95,11 @@ function dependentRefusal(state, dependent) {
  * The steps to withdraw for `stepId` (with its dependents when asked), or the
  * refusal: {ok, withdraw, dependents} or {ok: false, why, dependents}.
  */
-export function planStepWithdrawal(state, stepId, { withDependents = false } = {}) {
+export function planStepWithdrawal(state, stepId, { withDependents = false, alive = true } = {}) {
   const id = state.shortId ?? state.runId;
   const status = state.lifecycle?.status;
   if (V2_TERMINAL_STATUSES.has(status)) return { ok: false, why: `run ${id} is already ${status}; nothing to withdraw`, dependents: [] };
-  const own = withdrawRefusal(state, stepId);
+  const own = withdrawRefusal(state, stepId, { alive });
   if (own) return { ok: false, why: own, dependents: [] };
   const dependents = withdrawDependents(state, [stepId]);
   if (!dependents.length) {
@@ -102,7 +107,7 @@ export function planStepWithdrawal(state, stepId, { withDependents = false } = {
     return empty ? { ok: false, why: empty, dependents: [] } : { ok: true, withdraw: [stepId], dependents: [] };
   }
   const names = dependents.map((entry) => `${entry.id} (${entry.kind === 'step' ? entry.status : entry.kind})`).join(', ');
-  const blocking = dependents.map((entry) => dependentRefusal(state, entry)).filter(Boolean);
+  const blocking = dependents.map((entry) => dependentRefusal(state, entry, { alive })).filter(Boolean);
   if (!withDependents) {
     const how = blocking.length
       ? `; ${blocking.join('; ')}`

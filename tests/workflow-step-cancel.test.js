@@ -13,6 +13,7 @@ import { runV2AutonomousWorkflow } from '../src/workflow/v2-runtime.js';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
 import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 import { createRevisionRequest, exportV2Plan, planV2Revision } from '../src/workflow/v2-revision.js';
+import { planStepWithdrawal } from '../src/workflow/step-withdraw.js';
 import { acceptV2Step, cancelV2Step, rerunV2Step } from '../src/workflow/cli-step-verbs.js';
 import { addV3Steps, continueV2Run, waitV3Nodes } from '../src/workflow/cli-steps.js';
 import { FINDINGS_ANSWER } from '../src/workflow/dry-loops.js';
@@ -500,4 +501,44 @@ test('an added review whose area steps would take a withdrawn id is refused, and
   assert.deepEqual(readState(run).actions, before.actions);
   const other = await add('second');
   assert.equal(other.status, 'applied', JSON.stringify(other));
+});
+
+test('a step whose kernel is gone, or that is stored as interrupted, is refused with the resume command', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, parkedProgram(), fakeDispatch());
+  const file = join(run.runDir, 'state.json');
+  const parked = readState(run);
+  for (const status of ['running', 'interrupted']) {
+    const state = JSON.parse(JSON.stringify(parked));
+    state.actions.find((action) => action.id === 'extra').status = status;
+    const plan = planStepWithdrawal(state, 'extra', { alive: false });
+    assert.equal(plan.ok, false);
+    assert.equal(plan.why, `step extra was interrupted and runs again when the run resumes: bullswarm workflow resume ${run.shortId}; to stop the whole run: bullswarm workflow cancel ${run.shortId}`);
+  }
+  const live = JSON.parse(JSON.stringify(parked));
+  live.actions.find((action) => action.id === 'extra').status = 'running';
+  assert.match(planStepWithdrawal(live, 'extra', { alive: true }).why, /^step extra is running; .*step restart/);
+  // The command itself asks whether the run's kernel lives: this one was killed.
+  const dead = spawnSync(process.execPath, ['-e', '0']).pid;
+  live.lifecycle = { ...live.lifecycle, status: 'running' };
+  delete live.lifecycle.waitingFor;
+  live.runner = { ...live.runner, pid: dead, lastHeartbeatAt: new Date().toISOString() };
+  writeFileSync(file, JSON.stringify(live));
+  const refused = await cancel(f, run.shortId, 'extra');
+  assert.equal(refused.code, 1);
+  assert.match(refused.why, /^step extra was interrupted and runs again when the run resumes: bullswarm workflow resume /);
+});
+
+test('the group id of a review with areas is refused at once, without pointing at its reviewers', async (t) => {
+  const f = fixture(t);
+  const program = parkedProgram();
+  program.steps.push(
+    { id: 'rev', dependsOn: ['review'], prompt: 'Review the acme notes.', answer: JSON.parse(JSON.stringify(FINDINGS_ANSWER)), areas: ['grammar', 'types'] },
+    { id: 'fix', dependsOn: ['rev'], prompt: 'Fix the acme notes.' },
+  );
+  program.loops = [{ id: 'harden', steps: ['rev', 'fix'], until: { step: 'rev', dry: 1, nonFunctional: false, yield: false }, maxRounds: 2 }];
+  const run = await launch(f, program, fakeDispatch());
+  const refused = await cancel(f, run.shortId, 'rev');
+  assert.equal(refused.code, 1);
+  assert.equal(refused.why, 'rev is a group of area reviewers (rev-area-1 to rev-area-2); they never change, so none can be withdrawn');
 });

@@ -150,7 +150,7 @@ function loadStepRun(bullswarmDir, token, stepId, verb) {
   // A dry loop's review group (0.38.12) is no step: its area reviewers are.
   const reviewers = state.program.actions.filter((action) => action.areaOf?.step === stepId).map((action) => action.id);
   if (!runtime && reviewers.length) {
-    return { refusal: { code: 1, why: `${stepId} is a group of area reviewers (${reviewers[0]} to ${reviewers.at(-1)}); name one of them`, state } };
+    return { refusal: { code: 1, why: `${stepId} is a group of area reviewers (${reviewers[0]} to ${reviewers.at(-1)}); ${verb === 'cancel' ? 'they never change, so none can be withdrawn' : 'name one of them'}`, state } };
   }
   if (!runtime || runtime.status === 'removed' || !state.program.actions.some((action) => action.id === stepId)) {
     return { refusal: { code: 1, why: `run ${id} has no step "${stepId}"`, state } };
@@ -397,7 +397,7 @@ export async function cancelV2Step({
   const { resolved, state, id } = loaded;
   const base = { runId: state.runId, shortId: state.shortId ?? null, step: stepId };
   if (!isProgramV3(state.program)) return stepError(1, `run ${id} is not a v3 run; step cancel withdraws steps of a v3 run only`, { ...base, withdrawn: [], dependents: [] });
-  const plan = planStepWithdrawal(state, stepId, { withDependents });
+  const plan = planStepWithdrawal(state, stepId, { withDependents, alive: v2RunnerLiveness(state, { runDir: resolved.runDir }).alive });
   if (!plan.ok) return stepError(1, plan.why, { ...base, withdrawn: [], dependents: plan.dependents });
   const body = {
     summary: `step cancel ${plan.withdraw.join(', ')}`,
