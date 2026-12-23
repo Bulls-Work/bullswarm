@@ -85,8 +85,8 @@ Install and set up Bullswarm for me:
 1. Run `npm i -g bullswarm`.
 2. Run `bullswarm setup --yes --strategy --integrate` to find my agent CLIs,
    pick models, and install the /bullswarm skill for each agent.
-3. Run `bullswarm doctor` and tell me which agents are ready and how much
-   quota each one has left.
+3. Run `bullswarm doctor` and `bullswarm pools`, and tell me which agents are
+   ready and how much quota each one has left.
 4. Read the installed /bullswarm skill so you know when to use
    `bullswarm run` and when to write a workflow.
 ```

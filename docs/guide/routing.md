@@ -260,9 +260,10 @@ workflow records refer to them. To shorten only what people see, set a unique
 per-home label:
 
 ```bash
-bullswarm pools label claude-code:acme claude-code:a
+# claude-code is a pool id from `bullswarm pools`; use one of yours
+bullswarm pools label claude-code main
 bullswarm pools label --list
-bullswarm pools label claude-code:acme --clear
+bullswarm pools label claude-code --clear
 ```
 
 Labels contain no spaces, cannot equal another pool id, and are stored in

@@ -42,6 +42,7 @@ same quota pace, spent-window, load, and model-rung rules
 that a single `bullswarm run` uses.
 
 ```bash
+# plan.json is the program your main agent wrote and validated
 bullswarm workflow goal \
   "Implement the change, document it, and verify the result" \
   --cwd . --program plan.json --watch
@@ -71,10 +72,26 @@ running, and a completed process is not automatically a verified outcome.
 ## 5. Steer or extend deliberately
 
 Steering queues guidance on a running run: `watch` prints it, and you act on
-it. No planner reads it. To change what the run does, add steps to it, or run
-a finished step again:
+it. No planner reads it. To change what the run does, also after it finished,
+add steps to it, or run a finished step again. New steps go in a file, here
+`compat-fix.json`; write your own prompt, and name your own step ids in place of
+`implementation` and `acceptance`:
+
+```json
+{
+  "steps": [
+    {
+      "id": "compat-fix",
+      "dependsOn": ["implementation"],
+      "lane": "build",
+      "prompt": "In this repository, make the new command accept the old flag names too, and add a test for each."
+    }
+  ]
+}
+```
 
 ```bash
+# steer needs a run that is still going; add and rerun also take a finished one
 bullswarm workflow steer <runId> --message "Keep the public output backward compatible"
 bullswarm workflow add <runId> --steps compat-fix.json
 bullswarm workflow step rerun <runId> acceptance
@@ -89,16 +106,18 @@ the same unchecked program. (`plan export` and `plan revise` were removed in
 
 ## 6. Sign off from evidence
 
-Open the compact result and inspect every action, unfinished requirement, and
-verification record:
+Open the compact result and read every step (`actions`), its answer, and
+`proof`:
 
 ```bash
 bullswarm workflow runs result <runId> --json --summary
 ```
 
-Sign off only when the required actions succeeded **and** the requirement
-ledger is verified. Read the underlying output for consequential changes; a
-worker report is evidence to assess, not authority.
+Sign off only when every step succeeded **and** `proof` shows the checks you
+need: a step is proven when its command or schema check passed. An `answer` in
+the right shape is still the worker's claim. Read the output of every unproven
+step yourself (`unprovenSteps` names the first four). A worker report is
+evidence to assess, not authority.
 
 ## 7. Run several goals in parallel
 

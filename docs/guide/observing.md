@@ -834,7 +834,7 @@ bullswarm workflow runs --all --name audit-code
 # runs initiated in the last week
 bullswarm workflow runs --all --since 7d
 
-# one run's durable state: status, requirements, actions, and attempts
+# one run's durable state: status, steps and attempts
 bullswarm workflow runs show ab12cd
 ```
 
@@ -843,7 +843,7 @@ Every run has a 6-character shortId (no `0`, `1`, `i`, `l`, or `o`); the full `w
 ## Read the result
 
 ```bash
-# the compact status-loop envelope: status, verified, reason, actions, usage, next
+# the compact envelope: status, reason, steps (actions) with answers, proof, usage, next
 bullswarm workflow runs result ab12cd --json --summary
 
 # the full versioned document, for a failed or partial run or before judging evidence
@@ -855,7 +855,7 @@ bullswarm workflow runs result ab12cd --json
 ## Inspect one action
 
 ```bash
-# one action's ledger entry, every attempt, its output, and its events
+# one step's entry, every attempt, its output, and its events; write-a is a step id
 bullswarm workflow action show ab12cd write-a
 
 # replay the durable event log after a sequence cursor

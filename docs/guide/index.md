@@ -52,10 +52,10 @@ There are exactly two entry points, and you choose the shape yourself — there 
 
 ```bash
 # one bounded outcome: route, dispatch, verify, print one verdict
-bullswarm run --lane analyze --add-dir ~/some-repo --prompt "Explain the parser" --json
+bullswarm run --lane analyze --add-dir . --prompt "Explain what this project does" --json
 
 # several dependent steps: you author plan.json, the kernel executes it
-bullswarm workflow goal "Fix the failing tests and verify the change" --cwd ~/some-repo --program plan.json
+bullswarm workflow goal "Fix the failing tests and verify the change" --cwd . --program plan.json
 ```
 
 Use `run` when the work ends in one answer you could describe in a paragraph.

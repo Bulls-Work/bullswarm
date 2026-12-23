@@ -30,7 +30,8 @@ model, and reasoning level. They are separate from the work lanes `analyze`,
 says which model rung it needs.
 
 ```bash
-# open the interactive provider/model control center
+# open the interactive provider/model control center; it first asks whether to
+# analyze your agents and recommend models, or to let you choose by hand
 bullswarm setup
 
 # agent or CI setup: discover and accept deterministic defaults
@@ -46,6 +47,8 @@ bullswarm setup --yes
 bullswarm doctor
 # the same facts as { version, configured, ok, checks[], nextActions[] }
 bullswarm doctor --json
+# how much of its quota each pool has used, and which are ready
+bullswarm pools
 ```
 
 The exit code is 0 when every check passes and 1 when one fails, so `doctor` works as a gate in a script.
@@ -69,13 +72,13 @@ bullswarm integrate status
 
 ## Your first run
 
-Use `bullswarm run` for one bounded outcome. This `analyze` example asks for a
-machine-checkable answer, routes it to one eligible pool, and prints the full
+Use `bullswarm run` for one bounded outcome. Run this `analyze` example in any
+project folder. It asks for a machine-checkable answer, routes it to one eligible pool, and prints the full
 verdict. The `analyze` lane asks the worker not to change files; it does not stop it. Every worker runs with your account's rights, see [What a worker can do](https://github.com/Bulls-Work/bullswarm#what-a-worker-can-do).
 
 ```bash
 # one analysis task, routed to the best pool and verified
-bullswarm run --lane analyze --add-dir . --prompt "Print a JSON array of the file names in src/lib that start with route or verify, and nothing else." --json
+bullswarm run --lane analyze --add-dir . --prompt "Print a JSON array of the file names in the top folder of this project, and nothing else." --json
 ```
 
 The command prints exactly one verdict document when the delegate finishes, trimmed here to the fields this page explains:
@@ -111,7 +114,7 @@ The command prints exactly one verdict document when the delegate finishes, trim
 | `runId`, `shortId` | The run's record: a run is a one-step workflow, listed by `bullswarm workflow runs --all`. |
 | `answer`, `answerCheck` | With `--answer-schema`: the JSON answer the worker wrote and whether it matched the schema. |
 | `notDone` | What the worker's report listed under `## Not done` (`count` and the first five `items`), or `null`. `ok` can be `true` beside it: read the items before calling the work finished. |
-| `pick` | The pool and model that ran it, and the argv template that was spawned (`{taskFile}` is filled with the task file path). |
+| `pick` | The pool and model that ran it (`model` is `null` when the CLI used its own default), and the argv template that was spawned (`{taskFile}` is filled with the task file path). |
 | `contentUsableDespiteExit` | `true` when the process exited non-zero but its content still passed; read the output before re-running. |
 | `outFile` | The saved delegate output; `taskFile` is the prompt that produced it. |
 | `meta` | Exit code, wall time, output bytes, and the reasoning level actually applied. |
@@ -119,8 +122,8 @@ The command prints exactly one verdict document when the delegate finishes, trim
 | `details` | Always the last field: the command for the run's full record, with per-attempt cost. |
 
 ```bash
-# read the output the verdict points at
-cat ~/.bullswarm/runs/out-<stamp>.md
+# read the output: the path is the verdict's outFile
+cat ~/.bullswarm/workflows/<runId>/out-task-attempt-1.md
 ```
 
 ::: warning
@@ -129,22 +132,50 @@ A delegate exiting 0 is not success. One real run answered a two-line request wi
 
 ## Your first workflow
 
-A workflow starts from a program you author. Ask for the contract, create a
-`plan.json` that divides the goal into actions and evidence, validate it, then
-launch it. The workflow guide includes a complete program you can copy.
+A workflow starts from a program you author: steps, what each waits for, and how
+each is checked. In a git repository, save this one as `plan.json`. The first
+step writes a script and Bullswarm runs it; the second step checks the result:
 
-```bash
-# get the exact program schema for this goal
-bullswarm workflow plan contract "Add a status command, document it, and verify both" --cwd . --json
-
-# after writing plan.json, reject structural or requirement gaps before launch
-bullswarm workflow plan validate "Add a status command, document it, and verify both" --cwd . --program plan.json --json
-
-# run ready actions across the fleet and follow low-noise progress
-bullswarm workflow goal "Add a status command, document it, and verify both" --cwd . --program plan.json --watch
+```json
+{
+  "schemaVersion": "bullswarm.workflow.program.v3",
+  "steps": [
+    {
+      "id": "build",
+      "lane": "build",
+      "files": ["scripts/status.sh", "README.md"],
+      "prompt": "In this repository, write scripts/status.sh: it prints the current git branch and the number of changed files. Describe it in README.md with one example. Change no other file.",
+      "evidence": [{ "type": "command", "cmd": "sh scripts/status.sh && grep -q status.sh README.md" }]
+    },
+    {
+      "id": "verify",
+      "dependsOn": ["build"],
+      "prompt": "In this repository, run `sh scripts/status.sh` and compare what it prints with `git status` and with README.md. List every difference as a problem; passed is true only when there is none. Change no file.",
+      "answer": {
+        "type": "object",
+        "required": ["passed", "problems"],
+        "properties": {
+          "passed": { "type": "boolean" },
+          "problems": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  ]
+}
 ```
 
-Start with [the worked workflow program](/guide/workflows), then use the
+```bash
+# check the program before launch; nothing starts
+bullswarm workflow plan validate "Add a status command, document it, and verify both" --cwd . --program plan.json --json
+
+# run the steps across the fleet and follow low-noise progress
+bullswarm workflow goal "Add a status command, document it, and verify both" --cwd . --program plan.json --watch
+
+# every field a program can have, with two larger examples
+bullswarm workflow plan contract --json
+```
+
+Next, read [Workflows](/guide/workflows) for parallel steps, gates and loops, then use the
 [playbook](/guide/playbook) to decide what belongs with your main agent and
 what should fan out.
 

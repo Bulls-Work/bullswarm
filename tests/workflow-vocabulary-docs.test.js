@@ -143,8 +143,9 @@ function examplePrograms(path) {
     .filter((value) => value?.schemaVersion === 'bullswarm.workflow.program.v2');
 }
 
-test('the example programs in both program references validate in program mode', () => {
-  for (const path of [...PROGRAM_REFERENCES, 'docs/guide/workflows.md']) {
+test('the example programs in the program reference validate in program mode', () => {
+  // The guide's complete program is v3 (tests/guide-commands.test.js).
+  for (const path of PROGRAM_REFERENCES) {
     const programs = examplePrograms(path);
     assert.ok(programs.length >= 1, `${path}: no example program`);
     for (const program of programs) {
@@ -591,7 +592,7 @@ test('every JSON example with evidence in the docs validates on a program step',
       }
     }
   }
-  assert.equal(checked, 5, 'two evidence steps in the program example, two in the guide, and the design doc fragment');
+  assert.equal(checked, 3, 'two evidence steps in the program example, and the design doc fragment');
 });
 
 test('the docs carry the fix round: no-record JSONL, $ref targets, on-disk schema messages, act-step stops, restored by-products, the check heartbeat', () => {
@@ -701,6 +702,7 @@ test('the workflows guide shows the needs-you block exactly as renderNeedsYou pr
     stillRunning: ['copy'], waitingOnThis: ['pick'],
     options: {
       rerunElsewhere: 'bullswarm workflow step rerun <id> variants --avoid pool-a',
+      addSteps: 'bullswarm workflow add <id> --steps part.json, then bullswarm workflow wait <id> <added ids>',
       takeOver: 'output: <absolute output path>',
       acceptAnyway: 'bullswarm workflow step accept <id> variants --reason "…"',
     },
@@ -805,7 +807,7 @@ test('the workflows guide shows a usage limit\'s block exactly as renderNeedsYou
   const from = guide.indexOf('A usage limit ends the step');
   assert.ok(from > guide.indexOf('## The failure rule and needs-you block'), 'the usage-limit paragraph is in the failure-rule section');
   const example = guide.slice(from).match(/```text\n([\s\S]*?)\n```/)[1];
-  const facts = limitFacts({ stepId: 'build', token: '<id>' });
+  const facts = limitFacts({ stepId: 'build', token: '<id>', v3: true });
   assert.equal(example, renderNeedsYou(facts, { next: 'bullswarm workflow watch <id> --until trouble --after <sequence> --since <iso>' }).join('\n'));
   const text = flat('docs/guide/workflows.md');
   assert.ok(text.includes('`bullswarm workflow step rerun <id> <step> --avoid <pool>`'));
@@ -1061,8 +1063,8 @@ test('the pages give the limit rules the code applies: the last-mile reason, any
   for (const path of ['skill/references/recovery.md', 'docs/guide/workflows.md']) {
     assert.ok(flat(path).includes('After a sign-in failure that retry skips every pool that shares the credential; nothing is stored, so a later step can pick that pool again.'), path);
   }
-  // A single run writes three files: task, out, and one raw capture.
-  assert.ok(concepts.includes('Each `bullswarm run` writes three files under `~/.bullswarm/runs/`'));
+  // A single run is a one-step workflow: its files are in the run's own folder.
+  assert.ok(concepts.includes('Each `bullswarm run` has its own folder, `~/.bullswarm/workflows/<runId>/`'));
 });
 
 // A marked program run with one failed retryable step, one failed gate step,

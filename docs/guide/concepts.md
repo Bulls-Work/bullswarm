@@ -59,7 +59,7 @@ A **sign-in failure** (failure kind `auth`) gets the step's one automatic retry 
 
 ## The run directory
 
-Each `bullswarm run` writes three files under `~/.bullswarm/runs/`: `task-<stamp>.md`, the prompt handed to the delegate; `out-<stamp>.md`, the output it produced; and the CLI's raw capture — `stream-<stamp>.jsonl` for a CLI that streams JSON events, `stdout-<stamp>.log` for any other. The verdict's `taskFile` and `outFile` are the first two paths, and `bullswarm health` re-judges every saved `out-*` file against the verify gate later.
+Each `bullswarm run` has its own folder, `~/.bullswarm/workflows/<runId>/`. Every attempt leaves there `task-task-attempt-<n>.md`, the prompt handed to the delegate; `out-task-attempt-<n>.md`, the output it produced; and the CLI's raw capture — `stream-task-attempt-<n>.jsonl` for a CLI that streams JSON events, `stdout-task-attempt-<n>.log` for any other. The verdict's `taskFile` and `outFile` are the first two paths. In a workflow the step's id stands in place of the second `task`.
 
 ## Next steps
 
