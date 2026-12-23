@@ -3,6 +3,7 @@ import { markOutsideFalseFailures } from './workflow/outside-writes.js';
 import { loadState, readArchivedDecisionLog, readDecisionLog, updateState, writeArchivedDecisionLog } from './lib/state.js';
 import { latestPoolToggle, setPoolEnabled } from './lib/pool-toggle.js';
 import { loadConnectors, loadPoolProviders, buildPools, buildPoolsLive, poolEnabled } from './lib/config.js';
+import { authHoldOwners, clearAuthHolds } from './lib/auth-hold.js';
 import { providerFor } from './lib/providers.js';
 import { getAllMeterReadings } from './meters/registry.js';
 import { PACING_WINDOWS } from './meters/framework.js';
@@ -846,16 +847,23 @@ export async function loadStrategyInventory(bullswarmDir, {
 function setPoolHold(bullswarmDir, pool, hold) {
   const connectors = loadConnectors(bullswarmDir, PACKAGED);
   if (!connectors[pool]) throw new Error(`unknown pool "${pool}"`);
+  const ended = [];
   updateState(bullswarmDir, (state) => {
+    ended.length = 0;
     state.pools[pool] ??= {};
     if (hold) state.pools[pool].hold = { ...hold, setAt: new Date().toISOString() };
     else {
+      // unhold also ends a hold after provider errors in a row
+      // (error-hold.js) and one after a failed sign-in (auth-hold.js), which
+      // may stand on another pool of the same sign-in.
+      if (state.pools[pool].hold) ended.push('hold');
+      if (state.pools[pool].errorHold) ended.push('provider errors');
+      if (clearAuthHolds(state, authHoldOwners(state.pools, connectors, pool))) ended.push('failed sign-in');
       delete state.pools[pool].hold;
-      // unhold also ends a hold after provider errors in a row (error-hold.js).
       delete state.pools[pool].errorHold;
     }
   });
-  return hold ? { action: 'pool-held', pool, ...hold } : { action: 'pool-unheld', pool };
+  return hold ? { action: 'pool-held', pool, ...hold } : { action: 'pool-unheld', pool, ended };
 }
 
 // An opt-in reserve (pool-limits.js): routing never takes the pool's window

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After a failed sign-in, `strategy unhold <pool> --yes` brings the login back at once, and `doctor` and the failed run name that command. It said `pool-unheld` and changed nothing, so a login stayed out for up to an hour after a good sign-in.
+- `bullswarm run --lane analyze` prints the worker's answer (up to 60 lines) after its `output:` line. It printed only where the file was. `--json` is unchanged.
 - `workflow wait` ends with exit 1 (`status` `deleted`) and says so when its run is deleted, as `workflow watch` does. It waited forever without a word.
 - `workflow watch` no longer takes a run folder it cannot read for a deleted one, and with a long `--interval` it notices a deleted run within about a second of its next look.
 

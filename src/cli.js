@@ -30,10 +30,11 @@ import {
 import { hidePool, loadHiddenPools, unhidePool } from './lib/pool-display.js';
 import { NO_CALLER_NOTICE, runCheckHint, runReadOnlyHint, runStepProgram, resolveAvoidPoolLabels, resolveUseLists, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
 import { normaliseProgramV3 } from './workflow/program-v3.js';
-import { meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
+import { authHoldActive, meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
+import { signedInAgain } from './lib/auth-hold.js';
 import { previewStepPick } from './workflow/pick-preview.js';
 import { runOneStep } from './workflow/run-one-step.js';
-import { runVerdictJson, runVerdictLines } from './workflow/run-verdict.js';
+import { runVerdictJson, runVerdictLines, workerReport } from './workflow/run-verdict.js';
 import { poolLanesText } from './lib/pool-lanes.js';
 import { callerIdentity } from './lib/caller.js';
 import { applyCallerFlag, noWaitRefusal } from './lib/caps.js';
@@ -670,7 +671,7 @@ function withAvoidLabelsResolved(request, pools, home) {
 
 function emitRun(verdict, opts) {
   if (opts.json) console.log(runVerdictJson(verdict, getBullswarmDir()));
-  else for (const line of runVerdictLines(verdict, getBullswarmDir())) console.log(line);
+  else for (const line of runVerdictLines(verdict, getBullswarmDir(), { report: workerReport(verdict, opts.lane) })) console.log(line);
 }
 
 // --- health -----------------------------------------------------------------
@@ -880,6 +881,7 @@ async function cmdDoctor(opts) {
     const enabled = pools.filter((p) => p.enabled);
     const delegates = enabled.filter((p) => !p.testFixture && !meterSignInDead(p));
     const signedOut = enabled.filter((p) => !p.testFixture && meterSignInDead(p));
+    const heldOut = signedOut.filter((p) => authHoldActive(p, Date.now()));
     checks.push({
       id: 'meters',
       ok: enabled.length > 0,
@@ -898,6 +900,7 @@ async function cmdDoctor(opts) {
         + (signedOut.length ? ` · not usable: ${signedOut.map((p) => `${p.name} ${meterSignInText(p)}`).join(', ')}` : ''),
       fix: delegates.length ? null
         : signedOut.length ? `sign in: ${signedOut.map((p) => p.connector?.profile?.command ?? p.name).join(' ; ')}`
+          + (heldOut.length ? ` ; then: ${heldOut.map((p) => signedInAgain(p.name)).join(' ; ')}` : '')
           : 'install an agent CLI and run bullswarm setup --yes',
     });
   } catch (err) {

@@ -7,7 +7,10 @@ import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { runVerdict, runVerdictLines } from '../src/workflow/run-verdict.js';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runVerdict, runVerdictLines, workerReport } from '../src/workflow/run-verdict.js';
 
 function runWith(returnedEarly) {
   return {
@@ -59,4 +62,29 @@ test('runVerdict: top-level pool and model are the last attempt\'s; a never-disp
   const idle = runVerdict({ run, stepId: 'task' });
   assert.equal(idle.pool, null);
   assert.equal(idle.model, null);
+});
+
+test('a finished reading job prints its answer after the output line; a build, a failure and a checked answer do not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-run-answer-'));
+  try {
+    const run = runWith(null);
+    const file = join(dir, 'out.md');
+    run.state.attempts[0].outputFile = file;
+    writeFileSync(file, 'It tidies logs.\n\x1b[2JIt is not safe.\n');
+    const verdict = runVerdict({ run, stepId: 'task' });
+    const lines = runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
+    const at = lines.indexOf(`output: ${file}`);
+    assert.deepEqual(lines.slice(at + 1, at + 5), ['', 'It tidies logs.', 'It is not safe.', '']);
+    assert.match(lines.at(-1), /^run: wtzq2s/, 'the run stays the last line');
+    assert.equal(workerReport(verdict, 'build'), null);
+    assert.equal(workerReport({ ...verdict, ok: false }, 'analyze'), null);
+    assert.equal(workerReport({ ...verdict, answerCheck: { ok: true } }, 'analyze'), null);
+    assert.equal(workerReport({ ...verdict, outFile: join(dir, 'gone.md') }, 'analyze'), null);
+    assert.deepEqual(runVerdictLines(verdict), lines.toSpliced(at + 1, 4), 'without a report nothing else changes');
+
+    writeFileSync(file, Array.from({ length: 75 }, (_, i) => `line ${i + 1}`).join('\n'));
+    const long = runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
+    assert.ok(long.includes('line 60') && !long.includes('line 61'));
+    assert.ok(long.includes('… 15 more lines in the output file'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

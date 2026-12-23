@@ -4,6 +4,7 @@
 import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,5 +158,43 @@ test('a pinned pool is still dispatched, and its route reason names the hold', a
     assert.equal(pinned.ok, true);
     assert.deepEqual(picked(pinned), ['a']);
     assert.match(pinned.attempts[0].routeWhy, /a pinned, dispatched despite sign-in failed at dispatch 2m ago/);
+  } finally { f.cleanup(); }
+});
+
+const cli = (home, ...args) => {
+  const env = { ...process.env, BULLSWARM_HOME: home };
+  delete env.BULLSWARM_DEPTH;
+  return spawnSync(process.execPath, [join(import.meta.dirname, '..', 'bin', 'bullswarm.js'), ...args], { encoding: 'utf8', env });
+};
+
+test('strategy unhold brings a pool back after a failed sign-in, and the failed run names it', async () => {
+  const f = fixture({ a: {} });
+  try {
+    f.signOut('a');
+    await f.go(T0);
+    f.signOut('a', false); // somebody signed in again
+    const out = await f.go(T0 + MIN);
+    assert.equal(out.ok, false, 'still held');
+    assert.match(out.verdict.why, /sign-in failed at dispatch 1m ago until \S+ · once signed in again: bullswarm strategy unhold a --yes$/);
+    const unhold = cli(f.home, 'strategy', 'unhold', 'a', '--yes');
+    assert.equal(unhold.status, 0, unhold.stderr);
+    assert.deepEqual(JSON.parse(unhold.stdout), { action: 'pool-unheld', pool: 'a', ended: ['failed sign-in'] });
+    assert.equal(f.hold('a'), null);
+    assert.equal((await f.go(T0 + 2 * MIN)).ok, true);
+    assert.deepEqual(JSON.parse(cli(f.home, 'strategy', 'unhold', 'a', '--yes').stdout).ended, []);
+  } finally { f.cleanup(); }
+});
+
+test('unhold on a pool also ends the failed sign-in of a mate in its credential group, and no other', async () => {
+  const f = fixture({ a: { credentialGroup: 'relay' }, a2: { credentialGroup: 'relay' }, c: {} });
+  try {
+    f.signOut('a'); f.signOut('c');
+    await f.go(T0, { strictPool: 'a' });
+    await f.go(T0, { strictPool: 'c' });
+    assert.ok(f.view('a2', T0 + MIN).authHold);
+    assert.equal(cli(f.home, 'strategy', 'unhold', 'a2', '--yes').status, 0);
+    assert.equal(f.view('a2', T0 + MIN).authHold, undefined);
+    assert.equal(f.view('a', T0 + MIN).authHold, undefined);
+    assert.ok(f.view('c', T0 + MIN).authHold);
   } finally { f.cleanup(); }
 });

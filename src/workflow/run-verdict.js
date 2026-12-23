@@ -13,6 +13,7 @@
 // `## Not done` (the attempt's `returnedEarly`): what the worker says it
 // left, shown beside `ok` and never changing it.
 
+import { readFileSync } from 'node:fs';
 import { terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
@@ -133,8 +134,22 @@ export function runVerdict({ run, dispatched = null, stepId }) {
   return { ...core, ...facts, ...extra, ...(id ? { details: detailsCommand(id) } : {}) };
 }
 
+const REPORT_LINES = 60;
+
+/** What the worker of a reading job answered, to print with its verdict, or null. */
+export function workerReport(verdict, lane) {
+  if (lane !== 'analyze' || !verdict.ok || !verdict.outFile || verdict.answerCheck || verdict.dryRun) return null;
+  try { return readFileSync(verdict.outFile, 'utf8').trim() || null; } catch { return null; }
+}
+
+function reportLines(report) {
+  const all = report.split(/\r?\n/);
+  const rest = all.length - REPORT_LINES;
+  return ['', ...all.slice(0, REPORT_LINES), ...(rest > 0 ? [`… ${rest} more line${rest === 1 ? '' : 's'} in the output file`] : []), ''];
+}
+
 /** The human lines for a verdict (without --json). */
-export function runVerdictLines(verdict, bullswarmDir) {
+export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   const lines = [];
   const say = (line) => lines.push(withPoolLabels(line, bullswarmDir));
   say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.why ?? ''].filter(Boolean).join(' '));
@@ -177,6 +192,7 @@ export function runVerdictLines(verdict, bullswarmDir) {
         : `citations: ${cited.resolved} of ${cited.total} resolved`);
   }
   if (verdict.outFile) lines.push(`output: ${verdict.outFile}`);
+  if (report) lines.push(...reportLines(report));
   const usage = verdict.usage;
   if (usage) {
     const t = usage.tokens ?? {};
