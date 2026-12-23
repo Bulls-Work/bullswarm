@@ -16,6 +16,7 @@ import { MAX_TIMEOUT_SEC } from './run-delegate.js';
 import { modelFamilyOf } from './route.js';
 import { isReasoningLevel, REASONING_DEFAULT, REASONING_LEVELS } from './reasoning.js';
 import { DEFAULT_EFFORT_BY_LANE } from '../workflow/action-validator.js';
+import { readOnlyWordsHint } from '../workflow/read-only.js';
 import { poolPassesRoute } from '../workflow/step-route.js';
 import { implicitV3Requirements, normaliseProgramV3, PROGRAM_V3_SCHEMA_VERSION } from '../workflow/program-v3.js';
 import { createV2GoalDocument } from '../workflow/v2-state.js';
@@ -302,6 +303,12 @@ export function runStepRequest(opts, { cwd = process.cwd(), answerSchema } = {})
 export function runCheckHint(request) {
   if (request.lane !== 'build' || request.checks?.length) return null;
   return "hint: no --check, so this build can only finish unproven; add --check '<command>' (for example your test command) to prove it";
+}
+
+/** The stderr line of a run whose task begins with "read-only" without --read-only, or null. */
+export function runReadOnlyHint(request, runtime) {
+  const hint = readOnlyWordsHint(request.taskText, request, runtime);
+  return hint && `hint: the task ${hint}; add --read-only to lock it (no commands, no git)`;
 }
 
 /** The one-step v3 program a run request stands for. */

@@ -172,7 +172,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventSequence += 1;
         if (event?.kind === 'response') lastResponseSequence = eventSequence;
         if (toolOrCommandEvent(event)) lastToolSequence = eventSequence;
-        if ((toolOrCommandEvent(event) || TOOL_KINDS.has(event?.kind) || event?.toolCallId != null)
+        if ((toolOrCommandEvent(event) || TOOL_KINDS.has(event?.kind) || event?.toolCallId != null || event?.toolName != null)
           && !(event.toolCallId != null && toolCallsSeen.has(event.toolCallId))) {
           lastAnyToolSequence = eventSequence;
           if (event.toolCallId != null) toolCallsSeen.add(event.toolCallId);

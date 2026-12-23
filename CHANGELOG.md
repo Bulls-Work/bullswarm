@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A task that begins with "read-only" but is not locked says so: `run` prints a hint that names `--read-only`, and `workflow plan validate` lists an advisory (`read-only-not-locked`). The words alone never lock a worker, since the locked mode has no commands and no git.
+- A read-only worker that stops on a tool call without an ID counts as cut off too.
 - The Claude add-on passes its type check again (`ui.open` answers whether the pane got a place), and its README says where the types come from. The full tests also run on macOS, every night and by hand before a release.
 - The README and the guide explain the read-only mode: what it stops, and that it does not stop a worker from sending what it has read to a web address.
 - Text from a worker, a provider or a check (reasons, notes, finding titles, output tails) is printed without escape sequences, other control characters or direction marks, and keys of well-known shape show as `[hidden key]`; failure reasons and check tails are stored with keys hidden. JSON output, files on disk and the worker's own answer and report are unchanged.

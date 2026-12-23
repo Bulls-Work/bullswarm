@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runStepRequest, runStepProgram } from '../src/lib/run-step.js';
+import { runReadOnlyHint, runStepRequest, runStepProgram } from '../src/lib/run-step.js';
 import { normaliseProgramV3, stepV3Facts, storedProgramV3, PROGRAM_V3_SCHEMA_VERSION } from '../src/workflow/program-v3.js';
 import { argvWithModel, connectorForStep, followUpArgv } from '../src/lib/worker-argv.js';
 import { preparePools } from '../src/workflow/dispatch-pools.js';
 import { noPoolCandidates, tierOffReasons } from '../src/workflow/dispatch-no-pool.js';
 import { previewStepPick } from '../src/workflow/pick-preview.js';
-import { pinnedPoolIssues } from '../src/workflow/cli-pool-checks.js';
+import { pinnedPoolIssues, readOnlyWordsAdvisories } from '../src/workflow/cli-pool-checks.js';
 import { readOnlyPreviewLine, readOnlyRefusal, readOnlyStepIssues } from '../src/workflow/read-only.js';
 import { cachedToolVersion, toolVersionsFile } from '../src/lib/tool-version.js';
 import { buildV3Contract } from '../src/workflow/contract-v3.js';
@@ -143,6 +143,32 @@ test('D8: validate and preview say which tools offer the mode', () => {
   const pools = [locked('claude-code', '2.1.356'), locked('claude-code:work', '2.1.356'), pool('codex'), pool('grok'), { ...pool('agy'), enabled: false }];
   assert.equal(readOnlyPreviewLine([step], pools), 'read-only: claude-code (its own rules; no commands, no git); not offered: codex, grok');
   assert.equal(readOnlyPreviewLine([{ id: 'b' }], pools), null, 'nothing new without the setting');
+});
+
+test('a task that begins with "read-only" and is not locked gets a hint; the words alone lock nothing', () => {
+  const ask = (taskText, more = {}) => runReadOnlyHint({ lane: 'analyze', taskText, ...more }, MAC);
+  for (const text of ['Read-only: look at the diff.', 'read only review of src', '  **READ-ONLY** task', '# Read-only\nLook.']) {
+    assert.equal(ask(text), 'hint: the task begins with "read-only", but its worker is not locked and could change files; add --read-only to lock it (no commands, no git)', text);
+  }
+  for (const text of ['Explain the read-only mode.', 'Read-onlyish words', 'Read the only file', 'Review; read-only please']) assert.equal(ask(text), null, text);
+  assert.equal(ask('Read-only: look.', { readOnly: true }), null, 'already locked');
+  assert.equal(ask('Read-only: look.', { lane: 'build' }), null, 'a build step cannot be locked');
+  assert.equal(runReadOnlyHint({ lane: 'analyze', taskText: 'Read-only: look.' }, { platform: 'linux' }), null, 'no lock to offer off macOS');
+  const { request } = runStepRequest({ lane: 'analyze', 'add-dir': '.', prompt: 'Read-only: look.' });
+  assert.equal(request.readOnly, undefined);
+});
+
+test('validate lists the steps whose text or goal begins with "read-only" and that are not locked', () => {
+  const actions = [
+    { id: 'a', lane: 'analyze', prompt: 'Read-only: look.' }, { id: 'b', lane: 'analyze', prompt: 'Look.' },
+    { id: 'c', lane: 'analyze', prompt: 'Read-only: look.', readOnly: true }, { id: 'd', lane: 'build', prompt: 'Read-only text on the page.' },
+  ];
+  const own = readOnlyWordsAdvisories('Check the parser', actions, MAC);
+  assert.deepEqual(own.map((item) => [item.code, item.actionId]), [['read-only-not-locked', 'a']]);
+  assert.match(own[0].message, /^step a begins with "read-only", .*add "readOnly": true to the step/);
+  const all = readOnlyWordsAdvisories('Read-only check of the parser', actions, MAC);
+  assert.deepEqual(all.map((item) => item.actionId), ['a', 'b']);
+  assert.match(all[1].message, /^the goal of step b begins with "read-only"/);
 });
 
 test('D3: the tool version is a cached read; a stale or missing entry is unknown under a test', () => {

@@ -162,6 +162,18 @@ test('D6: a long reply cut off on a tool call still fails; length has no bearing
   assert.equal(f.calls().length, 1, 'no follow-up turn');
 });
 
+test('D6: a turn cut off on a tool call without an ID is seen, whatever the tool is called', { timeout: 30_000 }, async (t) => {
+  for (const name of ['Read', 'WebFetch', 'SomethingNew']) {
+    const f = fixture(t, [{ stream: [
+      { type: 'assistant', uuid: 'a1', message: { id: 'm1', content: [{ type: 'text', text: `${TEXT} `.repeat(9) }] } },
+      { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'tool_use', name, input: { file_path: 'a.js' } }] } },
+    ] }]);
+    const result = await run(f, { retries: 0 });
+    assert.equal(result.ok, false, name);
+    assert.equal(result.attempts[0].outputSource, 'cut-off', name);
+  }
+});
+
 test('D6: a long reply that ends with text after its last tool call passes', { timeout: 30_000 }, async (t) => {
   const f = fixture(t, [{ text: `${TEXT} `.repeat(9), toolResult: true, preText: `${TEXT} `.repeat(9) }]);
   const result = await run(f, { retries: 0 });

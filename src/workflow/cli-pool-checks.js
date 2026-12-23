@@ -6,7 +6,7 @@ import { buildPools, buildPoolsLive } from '../lib/config.js';
 import { getAllMeterReadings } from '../meters/registry.js';
 import { prepareV2DispatchPools } from './v2-dispatch.js';
 import { buildCheckRefusal, connectedToolsRefusal } from './dispatch-pools.js';
-import { readOnlyBlock, readOnlyRefusal } from './read-only.js';
+import { readOnlyBlock, readOnlyRefusal, readOnlyWordsHint } from './read-only.js';
 import { resolveRouteFilter, routeIssuesForPools } from './step-route.js';
 import { maybeRefreshStrategy } from '../strategy-cli.js';
 import { loadPoolLabels } from '../lib/pool-labels.js';
@@ -160,6 +160,20 @@ export function readOnlyAdvisories(actions, pools) {
     actionId: action.id,
     message: `step ${action.id} is read-only (readOnly: true), and no enabled pool can start it locked${reasons.length ? `: ${reasons.join('; ')}` : ': no enabled tool has a read-only mode (in this version only claude-code has one)'}; as it stands the step comes back unstarted`,
   }));
+}
+
+// An analyze step whose own text, or the goal, begins with "read-only" and
+// that is not locked. Advice only: the words alone change nothing.
+export function readOnlyWordsAdvisories(goal, actions, runtime) {
+  return (actions ?? []).flatMap((action) => {
+    const own = readOnlyWordsHint(action.prompt, action, runtime);
+    const hint = own ?? readOnlyWordsHint(goal, action, runtime);
+    return hint ? [{
+      code: 'read-only-not-locked',
+      actionId: action.id,
+      message: `${own ? `step ${action.id}` : `the goal of step ${action.id}`} ${hint}; add "readOnly": true to the step to lock it (no commands, no git)`,
+    }] : [];
+  });
 }
 
 // A step that asks for connected tools (`connectedTools: true`) when no
