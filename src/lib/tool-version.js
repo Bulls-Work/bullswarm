@@ -7,9 +7,10 @@
 // nothing is started: a test primes the file or passes `read`.
 
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { accessSync, constants, readFileSync, realpathSync, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
+import { writeJsonAtomic } from './fsjson.js';
 import { underNodeTest } from './login-access.js';
 
 export const CACHE_MS = 6 * 60 * 60 * 1000;
@@ -65,16 +66,17 @@ export function cachedToolVersion(bullswarmDir, bin, { now = Date.now(), read = 
   const file = toolVersionsFile(bullswarmDir);
   const key = `${file}\n${bin}`;
   const kept = read ? null : memo.get(key);
-  if (kept && now - kept.at < MEMO_MS) return kept.version;
-  const version = readThrough(file, bin, { now, read });
-  memo.set(key, { version, at: now });
+  const identity = toolIdentity(bin);
+  // The tool file is looked at on every ask, so a swapped tool is noticed at once.
+  if (kept && now - kept.at < MEMO_MS && kept.identity === identity) return kept.version;
+  const version = readThrough(file, bin, { now, read, identity });
+  memo.set(key, { version, at: now, identity });
   return version;
 }
 
-function readThrough(file, bin, { now, read }) {
+function readThrough(file, bin, { now, read, identity }) {
   const cache = readCache(file);
   const entry = cache[bin];
-  const identity = toolIdentity(bin);
   if (entry && typeof entry === 'object' && Number.isFinite(entry.at)) {
     const known = typeof entry.version === 'string';
     const fresh = now - entry.at < (known ? CACHE_MS : UNKNOWN_CACHE_MS);
@@ -85,10 +87,7 @@ function readThrough(file, bin, { now, read }) {
   let version = null;
   try { version = (read ?? defaultRead)(bin); } catch { version = null; }
   cache[bin] = { version, at: now, ...(identity ? { tool: identity } : {}) };
-  try {
-    if (!existsSync(dirname(file))) mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(cache, null, 2)}\n`);
-  } catch { /* an unwritable home reads again next time */ }
+  try { writeJsonAtomic(file, cache); } catch { /* an unwritable home reads again next time */ }
   return version;
 }
 
@@ -97,9 +96,9 @@ function defaultHome() {
   return home || join(homedir(), '.bullswarm');
 }
 
-/** The version for a pool that carries none: its connector's bin, through the cache. */
+/** The version for a pool that carries none: of the program its locked command starts, through the cache. */
 export function readOnlyToolVersion(pool, { bullswarmDir = defaultHome(), ...opts } = {}) {
   const connector = pool?.connector ?? pool;
-  const bin = connector?.bin ?? connector?.spawn?.cmd?.[0] ?? null;
+  const bin = connector?.readOnly?.cmd?.[0] ?? connector?.bin ?? connector?.spawn?.cmd?.[0] ?? null;
   return cachedToolVersion(bullswarmDir, bin, opts);
 }

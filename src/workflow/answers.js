@@ -88,7 +88,7 @@ function readOnlyAnswerInstruction(schemaText, { citations }) {
 }
 
 const ANSWER_BLOCK_OPEN = new RegExp('^[ \\t]*```' + ANSWER_BLOCK_LABEL + '[ \\t]*\\r?$', 'gm');
-const FENCE_CLOSE = /^[ \t]*```[ \t]*\r?$/m;
+const FENCE_CLOSE = /^[ \t]*`{3,}[ \t]*\r?$/m;
 const UNCLOSED_ANSWER_BLOCK = `the reply ends inside a \`\`\`${ANSWER_BLOCK_LABEL} block that is not closed (the reply was cut off)`;
 
 /**

@@ -487,6 +487,7 @@ export function readOnlyBlockErrors(block) {
   for (const key of ['limits', 'started']) {
     if (block[key] !== undefined && typeof block[key] !== 'string') errors.push(`readOnly.${key}: must be a string`);
   }
+  if (block.cutOff !== undefined && !(Array.isArray(block.cutOff) && block.cutOff.every((rule) => rule?.match && typeof rule.path === 'string' && Array.isArray(rule.values)))) errors.push('readOnly.cutOff: must be an array of {match, path, values} rules');
   if (!isStringArray(block.cmd) || !block.cmd.length) errors.push('readOnly.cmd: required non-empty array of strings (the whole locked start command)');
   else {
     if (!block.cmd.some((a) => a.includes('{taskFile}'))) errors.push('readOnly.cmd: must contain {taskFile}');

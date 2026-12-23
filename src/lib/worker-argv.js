@@ -71,7 +71,10 @@ function lockedConnector(connector) {
   }
   const conversation = connector.conversation ? { ...connector.conversation } : connector.conversation;
   if (conversation) delete conversation.followUp;
-  return { ...connector, spawn: { ...(connector.spawn ?? {}), cmd: [...cmd] }, conversation, readOnlyStarted: true };
+  // The block's own rules for a reply that hit the output limit (watch.js, D6).
+  const cutOff = connector.readOnly.cutOff;
+  const eventStream = cutOff ? { ...(connector.eventStream ?? {}), stopReason: cutOff } : connector.eventStream;
+  return { ...connector, spawn: { ...(connector.spawn ?? {}), cmd: [...cmd] }, conversation, eventStream, readOnlyStarted: true };
 }
 
 export function argvWithModel(connector, paths, model = null, conversation = null, reasoning = null) {

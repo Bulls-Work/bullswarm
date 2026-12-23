@@ -196,9 +196,10 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
   let outputSource = null;
   // D6: a read-only worker's cut-off reply is a failed attempt: it is never
   // asked again (that would start it unlocked) and gets no derived report.
-  // A turn that ended at the provider's output cap (stopReason length), or on
-  // a tool call with no reply after it, is cut off whatever its length.
-  const readOnlyCutOff = connector.readOnlyStarted === true && (outputTruncated || obs.stopReason === 'length'
+  // A turn that ended at the provider's output cap (the block's `cutOff`
+  // rules), or on a tool call with no reply after it, is cut off whatever its
+  // length.
+  const readOnlyCutOff = connector.readOnlyStarted === true && (outputTruncated || obs.stopReason != null
     || Number(obs.eventTimeline?.lastAnyToolSequence ?? 0) > Number(obs.eventTimeline?.lastResponseSequence ?? 0));
   if (readOnlyCutOff) {
     outputSource = 'cut-off';

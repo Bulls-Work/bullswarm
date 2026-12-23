@@ -32,6 +32,7 @@ appendFileSync(dir + '/calls.jsonl', JSON.stringify(process.argv.slice(2)) + '\\
 const n = readFileSync(dir + '/calls.jsonl', 'utf8').trim().split('\\n').length;
 const plan = JSON.parse(readFileSync(dir + '/replies.json', 'utf8'))[n - 1] ?? { text: 'done' };
 const say = (event) => console.log(JSON.stringify(event));
+if (plan.stream) { for (const event of plan.stream) say(event); process.exit(plan.exit ?? 0); }
 say({ type: 'assistant', uuid: 'u1', message: { id: 'm1', content: [{ type: 'text', text: plan.preText ?? 'Looking at the files.' }] } });
 say({ type: 'assistant', uuid: 'u2', message: { id: 'm2', content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.js' } }] } });
 if (plan.toolResult) say({ type: 'user', uuid: 'u2r', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'x', is_error: false }] } });
@@ -165,6 +166,35 @@ test('D6: a long reply that ends with text after its last tool call passes', { t
   const f = fixture(t, [{ text: `${TEXT} `.repeat(9), toolResult: true, preText: `${TEXT} `.repeat(9) }]);
   const result = await run(f, { retries: 0 });
   assert.equal(result.ok, true, result.attempts.at(-1)?.why);
+});
+
+test('D6: a complete reply followed only by a late tool result is not cut off', { timeout: 30_000 }, async (t) => {
+  const use = (id) => ({ type: 'tool_use', id, name: 'Read', input: { file_path: `${id}.js` } });
+  const back = (id) => ({ type: 'user', uuid: `r${id}`, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x', is_error: false }] } });
+  const f = fixture(t, [{ stream: [
+    { type: 'assistant', uuid: 'a1', message: { id: 'm1', content: [use('t1')] } },
+    { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [use('t2')] } },
+    back('t1'),
+    { type: 'assistant', uuid: 'a3', message: { id: 'm3', content: [{ type: 'text', text: TEXT.repeat(6) }] } },
+    back('t2'),
+    { type: 'result', result: TEXT.repeat(6), stop_reason: 'end_turn' },
+  ] }]);
+  const result = await run(f, { retries: 0 });
+  assert.equal(result.ok, true, result.attempts.at(-1)?.why);
+});
+
+test('D6: a reply that hit the output limit fails, however long it is', { timeout: 30_000 }, async (t) => {
+  const long = `${TEXT} `.repeat(9);
+  const reply = (text, more = {}) => ({ type: 'assistant', uuid: `u${text.length}`, message: { id: `m${text.length}`, content: [{ type: 'text', text }] }, ...more });
+  const endings = [
+    // As Claude Code 2.1.356 ended it live (2026-12-23), and the same with exit 0.
+    ...[1, 0].map((exit) => ({ exit, stream: [reply(long), reply("API Error: Claude's response exceeded the 120 output token maximum.", { error: 'max_output_tokens' }), { type: 'result', subtype: 'success', is_error: true, stop_reason: 'stop_sequence', result: "API Error: Claude's response exceeded the 120 output token maximum." }] })),
+    { stream: [reply(long), { type: 'result', subtype: 'success', is_error: false, stop_reason: 'max_tokens', result: long }] },
+  ];
+  for (const ending of endings) {
+    const result = await run(fixture(t, [ending]), { retries: 0 });
+    assert.equal(result.ok, false, JSON.stringify(ending).slice(-160));
+  }
 });
 
 test('D9: a sign-in failure of a locked worker is named and puts no hold on the pool', { timeout: 30_000 }, async (t) => {

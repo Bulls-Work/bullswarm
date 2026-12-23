@@ -192,6 +192,28 @@ test('D3: the tool version is read again when the tool file changes; an unknown 
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test('D3: a swapped tool is noticed at once, also by a process that asked a moment ago', async () => {
+  const { chmodSync, symlinkSync, unlinkSync } = await import('node:fs');
+  const { execFileSync } = await import('node:child_process');
+  const home = mkdtempSync(join(tmpdir(), 'bs-tool-version-memo-'));
+  try {
+    const make = (name, version) => { const file = join(home, name); writeFileSync(file, `#!/bin/sh\necho ${version}\n`); chmodSync(file, 0o755); return file; };
+    const bin = join(home, 'claude');
+    symlinkSync(make('v-new', '2.1.400'), bin);
+    // A process of its own, not under a node test: it really runs the stub.
+    const script = `
+      import { cachedToolVersion } from ${JSON.stringify(new URL('../src/lib/tool-version.js', import.meta.url).href)};
+      import { symlinkSync, unlinkSync } from 'node:fs';
+      const ask = () => cachedToolVersion(${JSON.stringify(home)}, ${JSON.stringify(bin)});
+      const first = ask();
+      unlinkSync(${JSON.stringify(bin)}); symlinkSync(${JSON.stringify(make('v-older-tool', '2.1.300'))}, ${JSON.stringify(bin)});
+      console.log(first, ask());`;
+    const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
+    assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env, encoding: 'utf8' }).trim(), '2.1.400 2.1.300');
+    unlinkSync(bin);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test('D1: a stored program re-read (workflow add, export) keeps readOnly and its refusals', () => {
   const stored = storedProgramV3(program({ readOnly: true }), MAC);
   const again = storedProgramV3(stored, MAC);
