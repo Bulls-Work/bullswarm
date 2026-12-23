@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.22 — A running worker no longer rewrites up to 32 MB at every step
+
 - While a worker runs, the preview in its `out-*.md` file is written at most once every two seconds. Before the first answer, and for a CLI without an event stream, it holds only the last 64,000 characters the worker printed. It was everything the worker had printed, up to 32 MB, written again at every event: a worker that reads photos wrote about 20 MB a second. The final answer is not changed.
 
 ## 0.43.21 — First commands for a bare bullswarm, more forms of a printed key
