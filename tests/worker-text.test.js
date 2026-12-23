@@ -222,11 +222,31 @@ test('runs list cleans a goal before cutting it, so the columns stay in line', (
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test('the end of a private key alone is hidden with the key above it; a sentence that names the mark stays', () => {
+test('the end of a private key alone is hidden with the rows above it, also behind a log prefix', () => {
   const end = '-----END OPENSSH PRIVATE KEY-----';
   const row = 'b3BlbnNzaC1rZXktdjEA'.repeat(3);
-  assert.equal(hideKeys(`${row.slice(0, 9)}\n${row}\n| ${row}\nabc=\n${end}\ndone`), '[hidden key]\ndone');
-  assert.equal(hideKeys(`note\n${row}\\n${row}\\n${end}", next`), 'note\n[hidden key]", next');
-  const sentence = `The file has no ${end} line.`;
-  assert.equal(hideKeys(sentence), sentence);
+  assert.equal(hideKeys(`${row.slice(0, 9)}\n${row}\n${row}\nabc=\n${end}\ndone`), '[hidden key]\ndone');
+  assert.equal(hideKeys(`${row}\r\n${row}\r\nabc=\r\n${end}\r\ndone`), '[hidden key]\ndone');
+  for (const prefix of ['| ', 'web-1  | ', '[check] ', '2026-12-23T19:00:00Z ', '    ']) {
+    assert.equal(hideKeys(['up', row, row, 'abc=', end, 'done'].map((line) => prefix + line).join('\n')), `${prefix}up\n${prefix}[hidden key]\n${prefix}done`);
+  }
+  assert.equal(hideKeys(`note\n{"key":"${row}\\n${row}\\nabc=\\n${end}\\n", next`), 'note\n{"key":"[hidden key]\\n", next');
+});
+
+test('ordinary lines near the END mark of a private key stay', () => {
+  const end = '-----END RSA PRIVATE KEY-----';
+  const sha = '0123456789abcdef0123456789abcdef01234567';
+  for (const text of [
+    `The file has no ${end} line.`,
+    `PASS\nexpected ${end} at end of key.pem`,
+    `commit ${sha}\ncommit ${sha}\ngrep: no ${end} found`,
+    `commit ${sha}\n${end}`,
+    `sha ${sha} ${end}`,
+    `Results\n${end}`,
+  ]) assert.equal(hideKeys(text), text);
+  assert.equal(hideKeys(`Results\n${'A'.repeat(64)}\n${end}`), 'Results\n[hidden key]');
+  const start = Date.now();
+  hideKeys(`${`${'A'.repeat(64)}\n`.repeat(16000)}${end}\n${'A'.repeat(1_000_000)} ${end}`);
+  hideKeys(`${'AAAA\\n'.repeat(4000)}${end}`);
+  assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
 });

@@ -780,7 +780,7 @@ async function cmdSetup(opts, { wasConfigured = false } = {}) {
     }
     if (opts.json) console.log(JSON.stringify({ ok: true, mode: 'auto', ...r, strategy, integration }, null, 2));
     else {
-      console.log(withPoolLabels(`${wasConfigured ? 'already set up; checked again' : 'setup complete'} (${r.reason}): enabled ${r.enabledPools.join(', ')}`, getBullswarmDir()));
+      console.log(withPoolLabels(`${wasConfigured ? 'already set up; checked again' : 'setup complete'}: enabled ${r.enabledPools.join(', ')}`, getBullswarmDir()));
       for (const { pool, toggle } of r.leftOff) {
         console.log(withPoolLabels(`left off: ${pool}, disabled${disabledSinceText(toggle)} · turn on: bullswarm strategy set-provider ${pool} on --yes`, getBullswarmDir()));
       }

@@ -1220,7 +1220,7 @@ function summaryHandback(envelope, handback, token, { failureRule = false, actio
       // A job of `bullswarm run`: its caller has one command, not a program.
       ...(oneStep ? { again: oneStepAgain(handback.unfinished) } : {}),
       // A v3 run's steps are never edited: new work is appended, then waited on.
-      ...(envelope.executionMode === 'program' && v3
+      ...(oneStep ? {} : envelope.executionMode === 'program' && v3
         ? { add: `bullswarm workflow add ${token} --steps part.json, then bullswarm workflow wait ${token} <added ids> (appends steps, gates or loops and reopens the run)` }
         : envelope.executionMode === 'program'
           ? { continue: `bullswarm workflow plan export ${token} --out plan.json, edit it, then bullswarm workflow plan revise ${token} --program plan.json (--rerun <step ids> runs finished steps again)` }

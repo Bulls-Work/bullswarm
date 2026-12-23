@@ -6,6 +6,7 @@
 - `workflow runs result` of a job started with `bullswarm run` offers "run again" with the same command first, and no longer a new workflow program.
 - `bullswarm run` prints the number a pool was picked by as `quota score -42, higher goes first` (it said `surplus -42`) and says when no price is known. `--json`, `pools` and the records keep their words.
 - A private key that a check or a program prints is hidden also when only its end is left in the kept part of the output.
+- A job that did not succeed names the files it changed, which stay as they are, and says when its check did not run (`changedFiles` and `checkNotRun` in `--json`).
 - "worker left N items not done" is left out when the worker's whole answer, which lists them, is printed below.
 - `setup --yes` calls `strategy refresh` optional and names the next command; on a Mac already set up it says so.
 

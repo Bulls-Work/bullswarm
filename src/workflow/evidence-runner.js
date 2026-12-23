@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { BoundedCapture } from '../lib/bounded-capture.js';
 import { clipUtf8 } from '../lib/attempt-stream.js';
 import { WORKER_ENV, workerId } from '../lib/caller.js';
-import { hideKeys, terminalText } from '../lib/terminal-text.js';
+import { hideKeys, terminalLine, terminalText } from '../lib/terminal-text.js';
 
 export const EVIDENCE_MAX_ITEMS = 5;
 export const EVIDENCE_DEFAULT_TIMEOUT_SEC = 120;
@@ -861,9 +861,11 @@ function lastTailLine(tail) {
   return lines.length ? cutChars(lines[lines.length - 1], WHY_LINE_CHARS) : null;
 }
 
-// The label with its keys hidden first: a cut could leave a part of one that
-// no longer looks like a key.
-const failedLabel = (result) => evidenceItemLabel(result.cmd == null ? result : { ...result, cmd: terminalText(String(result.cmd)) });
+// The label on one line, with its keys hidden before it is cut: a cut could
+// leave a part of one that no longer looks like a key.
+const failedLabel = (result) => evidenceItemLabel({
+  ...result, ...Object.fromEntries(['cmd', 'schema', 'file'].filter((name) => result[name] != null).map((name) => [name, terminalLine(String(result[name]))])),
+});
 
 const SHOWN_FAILED = 3;
 const SHOWN_TAIL_LINES = 12;
@@ -878,9 +880,9 @@ export function failedCheckFacts(results) {
   if (!failed.length) return null;
   return failed.map((result) => ({
     check: failedLabel(result),
-    why: terminalText(String(result.why ?? 'failed')),
+    why: terminalLine(String(result.why ?? 'failed')),
     tail: terminalText(String(result.tail ?? '')).split(/[\n\u2028\u2029]/).map((line) => line.trimEnd()).filter(Boolean).slice(-SHOWN_TAIL_LINES),
-    log: result.log ?? null,
+    log: result.log == null ? null : terminalLine(result.log),
   }));
 }
 

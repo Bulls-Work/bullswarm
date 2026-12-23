@@ -14,7 +14,7 @@
 // left, shown beside `ok` and never changing it.
 
 import { closeSync, openSync, readSync } from 'node:fs';
-import { terminalText } from '../lib/terminal-text.js';
+import { terminalLine, terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
 import { failedCheckFacts, failedCheckLines } from './evidence-runner.js';
@@ -86,6 +86,19 @@ function failedChecks(failureKind, last) {
   return facts ? { failedChecks: facts } : {};
 }
 
+// 0.43.20: what a job that did not succeed leaves its caller to know: the
+// files its attempts changed, which stay as they are, and a check that never ran.
+function leftBehind(state, stepId, attempts) {
+  const changedFiles = [...new Set(attempts.flatMap((attempt) => attempt.changedFiles ?? []))].sort();
+  const declared = (state.program?.actions ?? []).find((action) => action.id === stepId)?.evidence;
+  return {
+    ...(changedFiles.length ? { changedFiles } : {}),
+    ...(attempts.length && declared?.length && !attempts.at(-1).evidenceResults ? { checkNotRun: true } : {}),
+  };
+}
+
+const SHOWN_FILES = 8;
+
 const detailsCommand = (id) => `bullswarm workflow runs result ${id} --json`;
 
 /**
@@ -122,6 +135,7 @@ export function runVerdict({ run, dispatched = null, stepId }) {
     notDone: notDoneSummary(last),
     ...proofFacts(state, stepId),
     ...failedChecks(failureKind, last),
+    ...(ok ? {} : leftBehind(state, stepId, attempts)),
     // D8: how a read-only worker was started; only on such a run.
     ...(last?.readOnly?.text ? { readOnly: last.readOnly.text } : {}),
   };
@@ -212,7 +226,11 @@ export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   if (verdict.dryRun) for (const item of verdict.checks ?? []) lines.push(`check: ${item.cmd}`);
   if (verdict.dryRun) for (const line of verdict.checkAdvice ?? []) lines.push(`advisory: ${line}`);
   if (verdict.failedChecks) lines.push(...failedCheckLines(verdict.failedChecks));
-  if (verdict.proof) lines.push(`proof: ${verdict.proof}`);
+  if (verdict.changedFiles) {
+    const more = verdict.changedFiles.length - SHOWN_FILES;
+    lines.push(`changed files, left as they are: ${verdict.changedFiles.slice(0, SHOWN_FILES).map(terminalLine).join(', ')}${more > 0 ? ` and ${more} more` : ''}`);
+  }
+  if (verdict.proof) lines.push(`proof: ${verdict.proof}${verdict.checkNotRun ? ' · the check did not run' : ''}`);
   const notDone = verdict.notDone;
   // Said once: a report printed whole below lists these items itself.
   if (notDone?.count > 0 && !(report && !reportCut(report))) {
