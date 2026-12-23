@@ -34,6 +34,22 @@ export function routingOn(stored: unknown): boolean {
   return stored === true
 }
 
+/**
+ * What the model's own `route` tool may do: turn routing off, never on. Text
+ * in a file or page could talk the model into it, so only the person turns
+ * routing on, with `/bullswarm on`.
+ */
+export function routeToolAnswer(args: { on?: unknown }, routing: boolean): { turnOff: boolean; result: string } {
+  if (args.on === false)
+    return { turnOff: true, result: 'bullswarm auto-route is now off: subagents run in-session (the person can type /bullswarm on).' }
+  return {
+    turnOff: false,
+    result: routing
+      ? 'bullswarm auto-route is already on.'
+      : 'bullswarm auto-route stays off: only the person can turn it on. Ask them to type /bullswarm on.',
+  }
+}
+
 export type RouteDecision =
   | { route: true; lane: BullswarmLane; task: string }
   | { route: false; reason: string }

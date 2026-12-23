@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **The Claude add-on (`mods/bullswarm`) no longer sends Claude's own helpers to other logins until you ask for it.** `/bullswarm on` turns it on, and your choice is kept. If you never chose, it is off after this update: a routed helper runs with your account's rights, so you decide. The meters, the run list and the pane are unchanged.
+- **The Claude add-on (`mods/bullswarm`) no longer sends Claude's own helpers to other tools and logins until you ask for it.** `/bullswarm on` turns it on, and your choice is kept. Claude itself can turn it off, never on. If you never chose, it is off after this update: a routed helper runs with your account's rights, so you decide. The meters, the run list and the pane are unchanged.
 - A Bullswarm that your own `node --test` run starts sees all your Claude logins, the AGY meter and your own provider folder again. It listed only the default Claude login there, without a word.
 - Examples in the help and guides use made-up login names.
 

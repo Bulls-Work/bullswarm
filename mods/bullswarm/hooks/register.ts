@@ -26,7 +26,7 @@ import {
   nextRefreshNote,
   rungErrorText,
 } from './pools'
-import { argvOf, decide, routingOn, type AgentArgs } from './route'
+import { argvOf, decide, routeToolAnswer, routingOn, type AgentArgs } from './route'
 import { aliasesOf, displayNames, withDisplayNames } from './names'
 import { parseOverview, type OverviewLine } from './overview'
 import { type PaneScroll, paneView } from './pane'
@@ -597,16 +597,16 @@ export function register(on: On, options: PluginOptions = {}) {
 
     ready = refresh(h).finally(() => schedule(h))
 
-    // The person may ask Claude to stop or resume routing: a tool the model
-    // can call, the same switch as `/bullswarm on|off`.
+    // The person may ask Claude to stop routing: a tool the model can call.
+    // It only turns routing off (routeToolAnswer).
     await $.tool
       .register({
         name: 'route',
         description:
-          'Switch bullswarm auto-routing of subagents on or off for this session, when the person asks. Off keeps every subagent in-session; on sends general-purpose subagents to the pool with spare quota. Report the resulting state.',
+          'Turn bullswarm auto-routing of subagents off when the person asks: every subagent then stays in-session. It cannot turn routing on; for that the person types /bullswarm on. Report the resulting state.',
         inputSchema: {
           type: 'object',
-          properties: { on: { type: 'boolean', description: 'true to route, false to keep subagents in-session' } },
+          properties: { on: { type: 'boolean', description: 'false to keep subagents in-session; true is refused' } },
           required: ['on'],
         },
       })
@@ -877,12 +877,10 @@ export function register(on: On, options: PluginOptions = {}) {
   })
 
   on('tool.call', { tool: /^mcp__bullswarm__route$/ }, async ($, e) => {
-    const wanted = (e as { on?: unknown }).on === true
-    if (host) await setAutoRoute(host, wanted)
-    else autoRoute = wanted
-    return {
-      result: `bullswarm auto-route is now ${wanted ? 'on: general-purpose subagents route to the pool with spare quota' : 'off: subagents run in-session'} (the person can also type /bullswarm ${wanted ? 'off' : 'on'}).`,
-    }
+    const { turnOff, result } = routeToolAnswer(e as { on?: unknown }, autoRoute)
+    if (turnOff && host) await setAutoRoute(host, false)
+    else if (turnOff) autoRoute = false
+    return { result }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

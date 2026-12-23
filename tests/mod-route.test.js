@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { argvOf, decide, routingOn } from '../mods/bullswarm/hooks/route.ts';
+import { argvOf, decide, routeToolAnswer, routingOn } from '../mods/bullswarm/hooks/route.ts';
 
 const pools = [
   { name: 'claude-code', enabled: true, quarantine: false },
@@ -48,5 +48,17 @@ test('routing starts off; only a saved "on" turns it on', () => {
   assert.match(source, /let autoRoute = routingOn\(undefined\)/);
   assert.match(source, /autoRoute = routingOn\(await \$\.store\.get\(STORE_AUTO_ROUTE\)/);
   assert.equal([...source.matchAll(/autoRoute = /g)].length, 4, 'start, saved choice, /bullswarm on|off, the route tool');
+  assert.match(source, /else if \(turnOff\) autoRoute = false/);
+  assert.match(source, /if \(turnOff && host\) await setAutoRoute\(host, false\)/);
   assert.match(source, /if \(!autoRoute \|\| depth \|\| !h\) return next\(e\)/);
+});
+
+// A hostile file or page could ask the model to call its `route` tool.
+test("the model's route tool turns routing off, never on", () => {
+  assert.deepEqual([false, true].map((routing) => routeToolAnswer({ on: false }, routing).turnOff), [true, true]);
+  for (const on of [true, undefined, 'false', 0]) {
+    for (const routing of [false, true]) assert.equal(routeToolAnswer({ on }, routing).turnOff, false, `${on} ${routing}`);
+  }
+  assert.match(routeToolAnswer({ on: true }, false).result, /stays off.*type \/bullswarm on/);
+  assert.match(routeToolAnswer({ on: true }, true).result, /already on/);
 });
