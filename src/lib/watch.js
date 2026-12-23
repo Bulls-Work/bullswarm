@@ -741,7 +741,7 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
   // the provider just refused this attempt, so routing must not trust the
   // low percentage that happened to be captured before it. Force one meter
   // read now; when that read is unavailable, registry.js persists a 100%
-  // quota-refusal marker for the shortest window instead, until the known
+  // quota-refusal marker for the refused window instead, until the known
   // reset when there is one (named by the provider, or measured by the
   // meter), else until a reset registry.js guesses from the last reading —
   // a guessed one keeps no pool out (framework.js windowSpent).

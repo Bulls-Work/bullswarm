@@ -571,6 +571,28 @@ export function parseQuotaResetAt(text, { now = Date.now(), timeZone = null } = 
 /** A window this full on the pool's own meter is spent: its reset is the limit's. */
 export const QUOTA_METER_SPENT_PCT = 95;
 
+const NAMED_WINDOWS = Object.freeze([
+  ['five_hour', /\b(?:session|(?:5|five)[- ]?h(?:ours?|rs?)?)\s+(?:usage\s+)?(?:limit|quota|cap|window)\b/i],
+  ['seven_day', /\b(?:weekly|(?:7|seven)[- ]day)\s+(?:[\w.-]+\s+){0,3}?(?:limit|quota|cap|window)\b/i],
+  ['monthly', /(?<!\/)\bmonthly\s+(?:[\w.-]+\s+){0,3}?(?:limit|quota|cap|window)\b/i],
+]);
+
+/**
+ * The usage window a limit notice names, by meter snapshot key: `hit your
+ * session limit`, `5-hour limit`, `weekly limit`, `Opus weekly limit`, `weekly
+ * Sonnet 4.5 limit`, `monthly usage limit`. The one named first is the one
+ * that was hit. Null when the notice names none, or two as one
+ * (`Weekly/Monthly Limit Exhausted`).
+ */
+export function limitWindowNamed(text) {
+  let first = null;
+  for (const [key, wording] of NAMED_WINDOWS) {
+    const at = String(text ?? '').search(wording);
+    if (at >= 0 && (!first || at < first.at)) first = { key, at };
+  }
+  return first?.key ?? null;
+}
+
 /** Meter snapshot keys, in the order a reading is shown. */
 const METER_WINDOWS = Object.freeze([
   ['five_hour', '5h'],
