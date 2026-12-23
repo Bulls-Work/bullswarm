@@ -897,7 +897,8 @@ async function cmdDoctor(opts) {
       id: 'offload-capable',
       ok: delegates.length > 0,
       detail: `enabled delegate pools: ${delegates.map((p) => p.name).join(', ') || 'none'}`
-        + (signedOut.length ? ` · not usable: ${signedOut.map((p) => `${p.name} ${meterSignInText(p)}`).join(', ')}` : ''),
+        + (signedOut.length ? ` · not usable: ${signedOut.map((p) => `${p.name} ${meterSignInText(p)}`).join(', ')}` : '')
+        + (delegates.length && heldOut.length ? ` · once signed in again: ${heldOut.map((p) => signedInAgain(p.name)).join(' ; ')}` : ''),
       fix: delegates.length ? null
         : signedOut.length ? `sign in: ${signedOut.map((p) => p.connector?.profile?.command ?? p.name).join(' ; ')}`
           + (heldOut.length ? ` ; then: ${heldOut.map((p) => signedInAgain(p.name)).join(' ; ')}` : '')

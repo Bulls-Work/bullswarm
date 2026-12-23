@@ -13,7 +13,7 @@
 // `## Not done` (the attempt's `returnedEarly`): what the worker says it
 // left, shown beside `ok` and never changing it.
 
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readSync } from 'node:fs';
 import { terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
@@ -135,17 +135,29 @@ export function runVerdict({ run, dispatched = null, stepId }) {
 }
 
 const REPORT_LINES = 60;
+const REPORT_CHARS = 8000;
+const REPORT_READ_BYTES = 256 * 1024;
 
 /** What the worker of a reading job answered, to print with its verdict, or null. */
 export function workerReport(verdict, lane) {
   if (lane !== 'analyze' || !verdict.ok || !verdict.outFile || verdict.answerCheck || verdict.dryRun) return null;
-  try { return readFileSync(verdict.outFile, 'utf8').trim() || null; } catch { return null; }
+  let fd;
+  try {
+    fd = openSync(verdict.outFile, 'r');
+    const start = Buffer.alloc(REPORT_READ_BYTES);
+    return start.toString('utf8', 0, readSync(fd, start, 0, REPORT_READ_BYTES, 0)).trim() || null;
+  } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
+// Cleaned as a whole, before any cut: a private key spans lines. Indented, so
+// nothing in an answer reads as a line of Bullswarm's own, or as the verdict's
+// JSON to a caller that looks for `{` at a line start (mods/ verdict.ts).
 function reportLines(report) {
-  const all = report.split(/\r?\n/);
-  const rest = all.length - REPORT_LINES;
-  return ['', ...all.slice(0, REPORT_LINES), ...(rest > 0 ? [`… ${rest} more line${rest === 1 ? '' : 's'} in the output file`] : []), ''];
+  const all = terminalText(report).trim();
+  const shown = all.slice(0, REPORT_CHARS).split('\n').slice(0, REPORT_LINES);
+  const cut = shown.join('\n').length < all.length;
+  return ['', ...shown.map((line) => (line ? `  ${line}` : '')),
+    ...(cut ? ['… cut here; the whole answer is in the output file'] : []), ''];
 }
 
 /** The human lines for a verdict (without --json). */

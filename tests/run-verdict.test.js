@@ -74,7 +74,7 @@ test('a finished reading job prints its answer after the output line; a build, a
     const verdict = runVerdict({ run, stepId: 'task' });
     const lines = runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
     const at = lines.indexOf(`output: ${file}`);
-    assert.deepEqual(lines.slice(at + 1, at + 5), ['', 'It tidies logs.', 'It is not safe.', '']);
+    assert.deepEqual(lines.slice(at + 1, at + 5), ['', '  It tidies logs.', '  It is not safe.', '']);
     assert.match(lines.at(-1), /^run: wtzq2s/, 'the run stays the last line');
     assert.equal(workerReport(verdict, 'build'), null);
     assert.equal(workerReport({ ...verdict, ok: false }, 'analyze'), null);
@@ -84,7 +84,36 @@ test('a finished reading job prints its answer after the output line; a build, a
 
     writeFileSync(file, Array.from({ length: 75 }, (_, i) => `line ${i + 1}`).join('\n'));
     const long = runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
-    assert.ok(long.includes('line 60') && !long.includes('line 61'));
-    assert.ok(long.includes('… 15 more lines in the output file'));
+    assert.ok(long.includes('  line 60') && !long.includes('  line 61'));
+    assert.ok(long.includes('… cut here; the whole answer is in the output file'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a printed answer hides a key that spans lines, holds no line that reads as a verdict, and is cut by length too', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-run-answer-'));
+  try {
+    const run = runWith(null);
+    const file = join(dir, 'out.md');
+    run.state.attempts[0].outputFile = file;
+    const verdict = runVerdict({ run, stepId: 'task' });
+    const printed = (text) => {
+      writeFileSync(file, text);
+      return runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
+    };
+    const kind = 'RSA PRIVATE KEY';
+    const key = printed(`Found:\n-----BEGIN ${kind}-----\nMIIEfakeONE\nMIIEfakeTWO\n-----END ${kind}-----\nin a.pem`).join('\n');
+    assert.ok(!key.includes('MIIE') && !key.includes('END RSA'), key);
+    assert.ok(key.includes('  Found:\n  [hidden key]\n  in a.pem'), key);
+    // The cut never brings a key back: its end lies beyond the last line shown.
+    const far = printed(`${'x\n'.repeat(55)}-----BEGIN ${kind}-----\n${'MIIEfake\n'.repeat(40)}`).join('\n');
+    assert.ok(!far.includes('MIIE'), far);
+
+    const quoted = printed('The service answers:\n{ "ok": false, "why": "database down" }\nrun: other');
+    assert.equal(quoted.some((line) => line.startsWith('{')), false);
+    assert.deepEqual(quoted.filter((line) => line.startsWith('run: ')).length, 1);
+
+    const long = printed('y'.repeat(3_000_000));
+    assert.ok(long.join('\n').length < 9000);
+    assert.ok(long.includes('… cut here; the whole answer is in the output file'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

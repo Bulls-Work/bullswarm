@@ -121,7 +121,7 @@ reasoning: medium (connector)
 bullswarm run --lane analyze --add-dir . --prompt "Summarize the verify gate"
 ```
 
-The human line is `OK`/`FAIL`, the pool, and `why`; with `--json` you also get `pick`, `meta` (exit code, wall time, token and cost usage, the reasoning level actually applied), and the file paths. A `why` of `announcement without substance` means the delegate promised work instead of doing it — ask for a checkable shape next time.
+The human line is `OK`/`FAIL`, the pool, and `why`. An `--lane analyze` run also prints the worker's answer after its `output:` line, indented and cut after 60 lines or 8,000 characters (not with `--answer-schema`; a `build` or `chore` run prints only where the file is). With `--json` you also get `pick`, `meta` (exit code, wall time, token and cost usage, the reasoning level actually applied), and the file paths. A `why` of `announcement without substance` means the delegate promised work instead of doing it — ask for a checkable shape next time.
 
 ::: tip
 A run is a one-step workflow: `runId` names it, and `bullswarm workflow runs show <shortId>` shows its step, attempts and files.

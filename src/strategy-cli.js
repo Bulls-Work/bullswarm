@@ -857,7 +857,7 @@ function setPoolHold(bullswarmDir, pool, hold) {
       // (error-hold.js) and one after a failed sign-in (auth-hold.js), which
       // may stand on another pool of the same sign-in.
       if (state.pools[pool].hold) ended.push('hold');
-      if (state.pools[pool].errorHold) ended.push('provider errors');
+      if (state.pools[pool].errorHold?.until) ended.push('provider errors');
       if (clearAuthHolds(state, authHoldOwners(state.pools, connectors, pool))) ended.push('failed sign-in');
       delete state.pools[pool].hold;
       delete state.pools[pool].errorHold;
