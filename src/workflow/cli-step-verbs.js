@@ -24,6 +24,8 @@ import { routePoolIssues, configuredPools } from './cli-pool-checks.js';
 import { launchDetachedResume } from './cli-launch.js';
 import { formatDeadline, isResetHeld } from './reset-wait.js';
 import { terminalText } from '../lib/terminal-text.js';
+import { planStepWithdrawal } from './step-withdraw.js';
+import { isProgramV3 } from './program-v3.js';
 
 // --- workflow step restart ---------------------------------------------------
 // The caller's answer to a `looks stale` line. Nothing restarts on its own:
@@ -378,6 +380,74 @@ export async function acceptV2Step({
 }
 
 /**
+ * `workflow step cancel`: withdraw a step that has not started (and, with
+ * withDependents, every dependent step that has not started) from a v3 run.
+ * Resolves {code, status: applied|queued|rejected|error, ...}: exit 1 for a
+ * step or run in the wrong state, 2 for usage.
+ */
+export async function cancelV2Step({
+  bullswarmDir, token, stepId, withDependents = false,
+  waitMs = 120_000, pollMs = 250, now = () => new Date().toISOString(), relaunch = null,
+} = {}) {
+  const loaded = loadStepRun(bullswarmDir, token, stepId, 'cancel');
+  if (loaded.refusal) return stepError(loaded.refusal.code, loaded.refusal.why);
+  const { resolved, state, id } = loaded;
+  const base = { runId: state.runId, shortId: state.shortId ?? null, step: stepId };
+  if (!isProgramV3(state.program)) return stepError(1, `run ${id} is not a v3 run; step cancel withdraws steps of a v3 run only`, { ...base, withdrawn: [], dependents: [] });
+  const plan = planStepWithdrawal(state, stepId, { withDependents });
+  if (!plan.ok) return stepError(1, plan.why, { ...base, withdrawn: [], dependents: plan.dependents });
+  const body = {
+    summary: `step cancel ${plan.withdraw.join(', ')}`,
+    baseRevision: state.program.revision,
+    program: exportV2Plan(state).program,
+    rerun: [],
+    steeringIds: [],
+    withdraw: plan.withdraw,
+  };
+  const precheck = planV2Revision(state, body, { features: runFeatureFlags(readRunFeatures(resolved.runDir)) });
+  if (!precheck.ok) return { code: 1, status: 'rejected', issues: precheck.issues, ...base, withdrawn: [], dependents: plan.dependents };
+  const cwdIssue = goalCwdIssue(resolved.runDir, id);
+  if (cwdIssue) return stepError(1, `${cwdIssue}; nothing was withdrawn`, { ...base, withdrawn: [], dependents: plan.dependents });
+  const request = createRevisionRequest(body, { source: 'step-cancel', now });
+  let outcome;
+  try { outcome = await reviseV2Program({ bullswarmDir, runId: state.runId, request, waitMs, pollMs, now }); }
+  catch (err) { return stepError(1, err.message, { ...base, withdrawn: [], dependents: plan.dependents }); }
+  const result = {
+    ...base, requestId: request.id, withdrawn: plan.withdraw, dependents: plan.dependents,
+    next: { watch: `bullswarm workflow watch ${id} --until trouble` },
+  };
+  if (outcome.status === 'rejected') return { code: 1, status: 'rejected', issues: outcome.record?.issues ?? [], programRevision: null, ...result, withdrawn: [] };
+  if (outcome.status === 'queued') return { code: 0, status: 'queued', programRevision: null, appliedBy: null, ...result };
+  const paused = outcome.state?.lifecycle?.status === 'paused';
+  let relaunched = null;
+  if (outcome.appliedBy === 'offline' && !paused && typeof relaunch === 'function') {
+    try { relaunched = await relaunch(state.runId); }
+    catch (err) { return stepError(1, `${plan.withdraw.join(', ')} withdrawn from ${id} (revision ${outcome.record.programRevision}) but ${err.message}`, base); }
+  }
+  return {
+    code: 0, status: 'applied', programRevision: outcome.record.programRevision,
+    appliedBy: outcome.appliedBy, paused, relaunch: relaunched, ...result,
+  };
+}
+
+function printStepCancel(result, token) {
+  const id = result.shortId ?? token;
+  if (result.status === 'error') { console.error(`✗ ${result.why}`); return; }
+  if (result.status === 'rejected') {
+    console.error(`✗ cancel of ${result.step} rejected (run unchanged)`);
+    for (const issue of result.issues ?? []) console.error(`  - ${issue}`);
+    return;
+  }
+  if (result.status === 'queued') {
+    console.log(`✓ cancel of ${result.withdrawn.join(', ')} queued for ${id}; the running kernel applies it at its next check, and watch prints "plan revised"`);
+    return;
+  }
+  for (const step of result.withdrawn) console.log(`– ${step} withdrawn before it started`);
+  if (result.paused) console.log(`  resume   bullswarm workflow resume ${id}`);
+  else console.log(`  watch    ${result.next.watch}`);
+}
+
+/**
  * F22: what reopening a finished run by `step rerun` / `step accept` does:
  * the steps queued again, and each act step kept cancelled because its
  * worker had started (it may have acted).
@@ -462,7 +532,7 @@ async function relaunchRun(runId) {
   return launchDetachedResume(doc, runId, {});
 }
 
-const STEP_VERBS = ['restart', 'rerun', 'accept'];
+const STEP_VERBS = ['restart', 'rerun', 'accept', 'cancel'];
 
 export async function wfStep(opts, { ensureHome } = {}) {
   const verb = opts.rest[0];
@@ -484,6 +554,16 @@ export async function wfStep(opts, { ensureHome } = {}) {
     });
     if (opts.json) console.log(stepJson('step-rerun', result));
     else printStepRerun(result, token);
+    return result.code;
+  }
+  if (verb === 'cancel') {
+    ensureHome?.();
+    const result = await cancelV2Step({
+      bullswarmDir: BULLSWARM_DIR(), token, stepId, withDependents: opts['with-dependents'] === true,
+      waitMs: waitSec * 1000, relaunch: relaunchRun,
+    });
+    if (opts.json) console.log(stepJson('workflow-step-cancel', { programRevision: null, ...result }));
+    else printStepCancel(result, token);
     return result.code;
   }
   if (verb === 'accept') {
