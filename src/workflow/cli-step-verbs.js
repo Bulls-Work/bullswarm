@@ -145,15 +145,15 @@ function loadStepRun(bullswarmDir, token, stepId, verb) {
   try { state = deserializeV2DurableState(readFileSync(join(resolved.runDir, 'state.json'), 'utf8')); }
   catch (err) { return { refusal: { code: 1, why: `run "${token}" has no readable state.json (${err.message})` } }; }
   const id = state.shortId ?? state.runId;
-  if (!isProgramWorkflow(state)) return { refusal: { code: 1, why: `run ${id} is not a program-mode run; step ${verb} needs a run started with --program` } };
+  if (!isProgramWorkflow(state)) return { refusal: { code: 1, why: `run ${id} is not a program-mode run; step ${verb} needs a run started with --program`, state } };
   const runtime = state.actions.find((action) => action.id === stepId);
   // A dry loop's review group (0.38.12) is no step: its area reviewers are.
   const reviewers = state.program.actions.filter((action) => action.areaOf?.step === stepId).map((action) => action.id);
   if (!runtime && reviewers.length) {
-    return { refusal: { code: 1, why: `${stepId} is a group of area reviewers (${reviewers[0]} to ${reviewers.at(-1)}); name one of them` } };
+    return { refusal: { code: 1, why: `${stepId} is a group of area reviewers (${reviewers[0]} to ${reviewers.at(-1)}); name one of them`, state } };
   }
   if (!runtime || runtime.status === 'removed' || !state.program.actions.some((action) => action.id === stepId)) {
-    return { refusal: { code: 1, why: `run ${id} has no step "${stepId}"` } };
+    return { refusal: { code: 1, why: `run ${id} has no step "${stepId}"`, state } };
   }
   return { resolved, state, id, runtime };
 }
@@ -390,7 +390,10 @@ export async function cancelV2Step({
   waitMs = 120_000, pollMs = 250, now = () => new Date().toISOString(), relaunch = null,
 } = {}) {
   const loaded = loadStepRun(bullswarmDir, token, stepId, 'cancel');
-  if (loaded.refusal) return stepError(loaded.refusal.code, loaded.refusal.why);
+  if (loaded.refusal) {
+    const known = loaded.refusal.state ? { runId: loaded.refusal.state.runId, shortId: loaded.refusal.state.shortId ?? null } : {};
+    return stepError(loaded.refusal.code, loaded.refusal.why, { ...known, step: stepId, withdrawn: [], dependents: [] });
+  }
   const { resolved, state, id } = loaded;
   const base = { runId: state.runId, shortId: state.shortId ?? null, step: stepId };
   if (!isProgramV3(state.program)) return stepError(1, `run ${id} is not a v3 run; step cancel withdraws steps of a v3 run only`, { ...base, withdrawn: [], dependents: [] });
@@ -412,8 +415,9 @@ export async function cancelV2Step({
   let outcome;
   try { outcome = await reviseV2Program({ bullswarmDir, runId: state.runId, request, waitMs, pollMs, now }); }
   catch (err) { return stepError(1, err.message, { ...base, withdrawn: [], dependents: plan.dependents }); }
+  const earlierAttempts = Object.fromEntries(plan.withdraw.map((step) => [step, (state.attempts ?? []).filter((attempt) => attempt.actionId === step).length]));
   const result = {
-    ...base, requestId: request.id, withdrawn: plan.withdraw, dependents: plan.dependents,
+    ...base, requestId: request.id, withdrawn: plan.withdraw, dependents: plan.dependents, earlierAttempts,
     next: { watch: `bullswarm workflow watch ${id} --until trouble` },
   };
   if (outcome.status === 'rejected') return { code: 1, status: 'rejected', issues: outcome.record?.issues ?? [], programRevision: null, ...result, withdrawn: [] };
@@ -422,12 +426,21 @@ export async function cancelV2Step({
   let relaunched = null;
   if (outcome.appliedBy === 'offline' && !paused && typeof relaunch === 'function') {
     try { relaunched = await relaunch(state.runId); }
-    catch (err) { return stepError(1, `${plan.withdraw.join(', ')} withdrawn from ${id} (revision ${outcome.record.programRevision}) but ${err.message}`, base); }
+    catch (err) {
+      return stepError(1, `${plan.withdraw.join(', ')} withdrawn from ${id} (revision ${outcome.record.programRevision}) but ${err.message}`, {
+        programRevision: outcome.record.programRevision, appliedBy: outcome.appliedBy, paused, ...result,
+      });
+    }
   }
   return {
     code: 0, status: 'applied', programRevision: outcome.record.programRevision,
     appliedBy: outcome.appliedBy, paused, relaunch: relaunched, ...result,
   };
+}
+
+export function withdrawnLine(step, attempts) {
+  if (!attempts) return `– ${step} withdrawn before it started`;
+  return `– ${step} withdrawn; its ${attempts} earlier ${attempts === 1 ? 'attempt stays' : 'attempts stay'} in the record`;
 }
 
 function printStepCancel(result, token) {
@@ -442,7 +455,7 @@ function printStepCancel(result, token) {
     console.log(`✓ cancel of ${result.withdrawn.join(', ')} queued for ${id}; the running kernel applies it at its next check, and watch prints "plan revised"`);
     return;
   }
-  for (const step of result.withdrawn) console.log(`– ${step} withdrawn before it started`);
+  for (const step of result.withdrawn) console.log(withdrawnLine(step, result.earlierAttempts?.[step] ?? 0));
   if (result.paused) console.log(`  resume   bullswarm workflow resume ${id}`);
   else console.log(`  watch    ${result.next.watch}`);
 }
@@ -541,7 +554,7 @@ export async function wfStep(opts, { ensureHome } = {}) {
   const flagExit = flagErrors(opts, path);
   if (flagExit !== null) return flagExit;
   const [, token, stepId] = opts.rest;
-  if (!STEP_VERBS.includes(verb) || !token || !stepId) { const synopsis = usageLine(STEP_VERBS.includes(verb) ? path : ['workflow', 'step', 'restart']); console.error(`usage: ${synopsis}`); reportUsageError({ message: 'missing or invalid arguments', usage: synopsis }); return 2; }
+  if (!STEP_VERBS.includes(verb) || !token || !stepId || (verb === 'cancel' && opts.rest.length > 3)) { const synopsis = usageLine(STEP_VERBS.includes(verb) ? path : ['workflow', 'step', 'restart']); console.error(`usage: ${synopsis}`); reportUsageError({ message: 'missing or invalid arguments', usage: synopsis }); return 2; }
   const viewOnly = drivableRunRefusal(token, opts, `step ${verb}`);
   if (viewOnly !== null) return viewOnly;
   const waitSec = opts.wait == null ? (verb === 'restart' ? 60 : 120) : Number(opts.wait);
