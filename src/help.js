@@ -349,7 +349,8 @@ const runText = rich({
   usage: 'bullswarm run --lane <analyze|build|chore> --add-dir <dir> (--task-file <file> | --prompt <text> | <task text...>) [options]',
   purpose: 'Run one bounded task as a one-step workflow: the kernel routes it to the pool with '
     + 'the most quota headroom, judges it by facts (exit, deliverable, and the typed answer when '
-    + '--answer-schema is given), records it under workflows/<id>/, and prints the verdict.',
+    + '--answer-schema is given), records it under workflows/<id>/, and prints the verdict. Without --json an analyze run prints the '
+    + 'worker\'s answer too, each line behind a `|`, up to 60 lines (not with --answer-schema).',
   args: [
     { name: '<task text...>', desc: 'the task prompt, as trailing words; mutually exclusive with --prompt and --task-file' },
   ],
@@ -831,7 +832,7 @@ const strategyHoldText = rich({
   next: 'bullswarm pools to see the hold; strategy unhold <pool> --yes ends it early.',
 });
 const strategyUnholdText = rich({
-  usage: 'bullswarm strategy unhold <pool> --yes', purpose: 'End a pool\'s hold now, a hold after provider errors in a row or a refused login included.',
+  usage: 'bullswarm strategy unhold <pool> --yes', purpose: 'End a pool\'s hold now: your own, one after provider errors in a row or a refused login, and one after a failed sign-in (also when it stands on another pool of the same sign-in). `ended` lists which.',
   args: [{ name: '<pool>', desc: 'pool id or label' }], options: [{ flag: '--yes', desc: 'required approval' }],
   safety: ['changes routing immediately for new dispatches'], examples: [{ cmd: 'bullswarm strategy unhold command-code --yes' }],
   next: 'bullswarm pools to confirm.',

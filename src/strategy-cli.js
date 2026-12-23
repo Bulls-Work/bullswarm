@@ -1,8 +1,10 @@
-import { parseHoldUntil, RESERVE_WINDOWS } from './lib/pool-limits.js';
+import { activeHold, parseHoldUntil, RESERVE_WINDOWS } from './lib/pool-limits.js';
 import { markOutsideFalseFailures } from './workflow/outside-writes.js';
 import { loadState, readArchivedDecisionLog, readDecisionLog, updateState, writeArchivedDecisionLog } from './lib/state.js';
 import { latestPoolToggle, setPoolEnabled } from './lib/pool-toggle.js';
 import { loadConnectors, loadPoolProviders, buildPools, buildPoolsLive, poolEnabled } from './lib/config.js';
+import { activeAuthHolds, authHoldOwners, clearAuthHolds } from './lib/auth-hold.js';
+import { errorHoldOf } from './lib/error-hold.js';
 import { providerFor } from './lib/providers.js';
 import { getAllMeterReadings } from './meters/registry.js';
 import { PACING_WINDOWS } from './meters/framework.js';
@@ -846,16 +848,26 @@ export async function loadStrategyInventory(bullswarmDir, {
 function setPoolHold(bullswarmDir, pool, hold) {
   const connectors = loadConnectors(bullswarmDir, PACKAGED);
   if (!connectors[pool]) throw new Error(`unknown pool "${pool}"`);
+  const now = Date.now();
+  const ended = [];
   updateState(bullswarmDir, (state) => {
+    ended.length = 0;
     state.pools[pool] ??= {};
     if (hold) state.pools[pool].hold = { ...hold, setAt: new Date().toISOString() };
     else {
+      // unhold also ends a hold after provider errors in a row
+      // (error-hold.js) and one after a failed sign-in (auth-hold.js), which
+      // may stand on another pool of the same sign-in. `ended` names those
+      // that stood; a record that has run out only goes.
+      if (activeHold(state.pools[pool], now)) ended.push('hold');
+      if (errorHoldOf(state.pools[pool].errorHold, now)) ended.push('provider errors');
+      if (activeAuthHolds(state.pools, connectors, now)[pool]) ended.push('failed sign-in');
+      clearAuthHolds(state, authHoldOwners(state.pools, connectors, pool));
       delete state.pools[pool].hold;
-      // unhold also ends a hold after provider errors in a row (error-hold.js).
       delete state.pools[pool].errorHold;
     }
   });
-  return hold ? { action: 'pool-held', pool, ...hold } : { action: 'pool-unheld', pool };
+  return hold ? { action: 'pool-held', pool, ...hold } : { action: 'pool-unheld', pool, ended };
 }
 
 // An opt-in reserve (pool-limits.js): routing never takes the pool's window

@@ -342,6 +342,9 @@ or `held · login refused (no seat or plan), …`: no job goes to it, a pinned o
 included, for 15 minutes, then 30, then 60. After that one trial job goes
 (`one trial job running`), and its success ends the hold. `strategy unhold <pool>`
 ends it at once.
+A pool whose worker failed to sign in reads `sign-in failed at dispatch <age> ago, retry
+after <time>` and is left out for 15 minutes, then 30, then 60, also when its quota can be
+read. Sign in again, then `strategy unhold <pool> --yes` brings it back at once.
 A refusal whose reset the provider named outlives a successful meter read: a
 live reading (say 52% used) does not lift it, and routing, `pools --json`
 (`quotaRefusal`) and the dashboard keep showing the pool refused until that
@@ -912,7 +915,7 @@ Plan, execute, observe, and audit durable multi-agent workflows of steps, phases
 bullswarm workflow goal "1. Fix the parser. 2. Verify it." --cwd . --program plan.json
 ```
 
-Only a v3 run is driven. A run an earlier Bullswarm started (v2, earlier formats, legacy) is view-only: `runs`, `show`, `result`, `watch` and the dashboard keep reading it, and resume, `goal --resume`, pause, steer and `step rerun`/`accept`/`restart` exit 2 with `run <id> was started by an earlier Bullswarm and is view-only; start a new run: bullswarm workflow goal "<goal>" --cwd <run folder> --program <file.json>`. Goal dispatches real coding-agent CLI processes and writes durable state under `~/.bullswarm/workflows/<runId>/`. How to author a program is in [Workflows](/guide/workflows); the JSON fields are in [Workflow program](/reference/program).
+Only a v3 run is driven. A run an earlier Bullswarm started (v2, earlier formats, legacy) is view-only: `runs`, `show`, `result`, `watch` and the dashboard keep reading it, and resume, `goal --resume`, pause, steer and `step rerun`/`accept`/`restart`/`cancel` exit 2 with `run <id> was started by an earlier Bullswarm and is view-only; start a new run: bullswarm workflow goal "<goal>" --cwd <run folder> --program <file.json>`. Goal dispatches real coding-agent CLI processes and writes durable state under `~/.bullswarm/workflows/<runId>/`. How to author a program is in [Workflows](/guide/workflows); the JSON fields are in [Workflow program](/reference/program).
 
 Inside a worker (`BULLSWARM_DEPTH` set), `continue`, `add`, `steer`, `pause`, `resume`, `goal --resume`, `plan revise`, the `step` commands (`accept`, `rerun`, `restart`, `cancel`), `cancel` (`tui --cancel` too) and `runs delete` act only on a run that worker started itself. Bullswarm gives each worker `BULLSWARM_WORKER=<runId>/<stepId>`, and a run started inside a worker records it in its `caller.json` (`worker`). Any other run, and a run with no such record, exits 2 before anything is written, with `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=<n>), and run <id> was not started by this worker; only the one who started a run steers it`; `--json` prints `{"refused":"inside-worker","verb":…,"runId":…,"shortId":…,"dir":…,"message":…}`. `watch`, `wait`, `result` and `status` are unchanged, and outside a worker nothing changes.
 

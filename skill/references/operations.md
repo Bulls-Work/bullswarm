@@ -490,7 +490,7 @@ run is view-only now, so act on the finding in a new v3 run.
 Only a run marked `programFormat: 3` in its `features.json` is driven. Every
 other run (v2, the earlier formats, legacy) was started by an earlier
 Bullswarm and is view-only. `workflow resume`, `workflow goal --resume`,
-`pause`, `steer` and `step rerun`/`accept`/`restart` exit 2 and change
+`pause`, `steer` and `step rerun`/`accept`/`restart`/`cancel` exit 2 and change
 nothing:
 
 ```text

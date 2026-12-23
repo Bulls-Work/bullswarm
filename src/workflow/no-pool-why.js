@@ -8,6 +8,7 @@
 
 import { BURST_BLOCK_PCT, windowSpent } from '../meters/framework.js';
 import { authHoldActive, meterSignInDead, meterSignInText } from './dispatch-pools.js';
+import { AUTH_HOLD_WORDS, signedInAgain } from '../lib/auth-hold.js';
 import { PINNED_ALLOWED, operatorLimit, poolIsPinned } from '../lib/pool-limits.js';
 import { checkRefusalWhy } from './check-refusal.js';
 import { poolCanRunModel } from '../lib/model-pin.js';
@@ -143,8 +144,9 @@ export function noPoolWhy({ capableCount, held, failureKind, strictPool = null, 
       ? `no eligible pool: the pinned pool ${strictPool} cannot run ${lane}/${effort} work (it is disabled or has no model on the ${effort} tier)${off}`
       : `no eligible pool: no enabled pool has a model on the ${effort} tier for ${lane} work${off}`;
   }
+  const signIn = held.filter((entry) => entry.text.includes(` ${AUTH_HOLD_WORDS}`)).map((entry) => signedInAgain(entry.pool));
   return held.length
-    ? `${failureKind === 'quota' ? 'no pool with quota to spare' : 'no pool free'}: ${held.map((entry) => entry.text).join('; ')}`
+    ? `${failureKind === 'quota' ? 'no pool with quota to spare' : 'no pool free'}: ${held.map((entry) => entry.text).join('; ')}${signIn.length ? ` · once signed in again: ${signIn.join(' ; ')}` : ''}`
     : 'no eligible pool';
 }
 

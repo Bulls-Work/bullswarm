@@ -13,6 +13,7 @@
 // `## Not done` (the attempt's `returnedEarly`): what the worker says it
 // left, shown beside `ok` and never changing it.
 
+import { closeSync, openSync, readSync } from 'node:fs';
 import { terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
@@ -133,8 +134,43 @@ export function runVerdict({ run, dispatched = null, stepId }) {
   return { ...core, ...facts, ...extra, ...(id ? { details: detailsCommand(id) } : {}) };
 }
 
+const REPORT_LINES = 60;
+const REPORT_CHARS = 8000;
+// 8000 characters of up to 4 bytes each, and little enough for hideKeys to stay quick.
+const REPORT_READ_BYTES = 32 * 1024;
+// Longer than any piece of a key too short for hideKeys (terminal-text.js).
+const REPORT_READ_EDGE = 64;
+
+/** What the worker of a reading job answered, to print with its verdict: `{ text, more }`, or null. */
+export function workerReport(verdict, lane) {
+  if (lane !== 'analyze' || !verdict.ok || !verdict.outFile || verdict.answerCheck || verdict.dryRun) return null;
+  let fd;
+  try {
+    fd = openSync(verdict.outFile, 'r');
+    const start = Buffer.alloc(REPORT_READ_BYTES + 1);
+    const size = readSync(fd, start, 0, start.length, 0);
+    const more = size > REPORT_READ_BYTES;
+    // Cleaned as a whole, before any cut: a private key spans lines.
+    const clean = terminalText(start.toString('utf8', 0, Math.min(size, REPORT_READ_BYTES)));
+    const text = (more ? clean.slice(0, -REPORT_READ_EDGE) : clean).replace(/^\s*\n/, '').trimEnd();
+    return text || more ? { text, more } : null;
+  } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
+}
+
+// Each line behind a mark, so no line of an answer reads as Bullswarm's own,
+// or as the verdict's JSON to the Claude Code mod, which looks for `{` at a
+// line start (mods/bullswarm/hooks/verdict.ts; to a regular expression a line
+// also starts after U+2028 and U+2029).
+function reportLines({ text, more }) {
+  const all = text.replace(/[\u2028\u2029]/g, '\n');
+  const shown = all.slice(0, REPORT_CHARS).split('\n').slice(0, REPORT_LINES);
+  const cut = more || shown.join('\n').length < all.length;
+  return ['', ...shown.map((line) => `| ${line}`.trimEnd()),
+    ...(cut ? ['… cut here; the whole answer is in the output file'] : []), ''];
+}
+
 /** The human lines for a verdict (without --json). */
-export function runVerdictLines(verdict, bullswarmDir) {
+export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   const lines = [];
   const say = (line) => lines.push(withPoolLabels(line, bullswarmDir));
   say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.why ?? ''].filter(Boolean).join(' '));
@@ -177,6 +213,7 @@ export function runVerdictLines(verdict, bullswarmDir) {
         : `citations: ${cited.resolved} of ${cited.total} resolved`);
   }
   if (verdict.outFile) lines.push(`output: ${verdict.outFile}`);
+  if (report) lines.push(...reportLines(report));
   const usage = verdict.usage;
   if (usage) {
     const t = usage.tokens ?? {};

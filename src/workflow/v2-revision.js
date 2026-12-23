@@ -132,7 +132,7 @@ export function createRevisionRequest(body, { source = 'cli', now = () => new Da
   };
 }
 
-const ADD_AGAIN = 'another addition was applied after this one was queued; check the run and run bullswarm workflow add again';
+const ADD_AGAIN = 'the plan changed after this one was queued; check the run and run bullswarm workflow add again';
 
 // The request rebased on the live revision, or null when it needs no rebase
 // (not an append, already current, or queued without a fragment by an older

@@ -294,6 +294,9 @@ export function appendedActionsV3(state, program, runtime) {
   } catch (error) {
     return { issues: (Array.isArray(error?.issues) ? error.issues : [error.message]).map((issue) => fragmentWording(issue, counts)) };
   }
+  // A review with `areas` becomes one step per area, under ids the fragment does not name.
+  const reused = normal.actions.filter((action) => !existing.has(action.id) && withdrawn.some((old) => old.id === action.id));
+  if (reused.length) return { issues: reused.map((action) => `the fragment's ${action.areaOf?.step ?? 'step'} makes a step "${action.id}", the id of a step withdrawn from the run; a withdrawn id is never used again, so give it a new id`) };
   // The round-trip guarantee: every existing item normalises to itself.
   const changed = [
     ...stored.filter((action, index) => !same(action, withoutAdded(normal.actions[index]))

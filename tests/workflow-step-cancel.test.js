@@ -15,6 +15,7 @@ import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 import { createRevisionRequest, exportV2Plan, planV2Revision } from '../src/workflow/v2-revision.js';
 import { acceptV2Step, cancelV2Step, rerunV2Step } from '../src/workflow/cli-step-verbs.js';
 import { addV3Steps, continueV2Run, waitV3Nodes } from '../src/workflow/cli-steps.js';
+import { FINDINGS_ANSWER } from '../src/workflow/dry-loops.js';
 import { pauseV2Run, reviseV2Program, unpauseV2Run } from '../src/workflow/run-control.js';
 
 const cli = resolve('bin/bullswarm.js');
@@ -179,7 +180,7 @@ test('a running step and a finished step are refused with exit 1, and nothing ch
   const before = readFileSync(join(parked.runDir, 'state.json'), 'utf8');
   const ran = await cancelV2Step({ bullswarmDir: g.bullswarmDir, token: parked.shortId, stepId: 'find', waitMs: 0, relaunch: noRelaunch });
   assert.equal(ran.code, 1);
-  assert.match(ran.why, /step find has already run \(succeeded\); a step that has finished cannot be withdrawn/);
+  assert.match(ran.why, /step find has already run \(succeeded\) and cannot be withdrawn/);
   assert.equal(readFileSync(join(parked.runDir, 'state.json'), 'utf8'), before);
   // A finished run is refused whole.
   const finished = await cancel(f, run.shortId, 'tail');
@@ -445,7 +446,7 @@ test('a refusal for an unknown or already withdrawn step carries runId, shortId,
   }
 });
 
-test('withdrawn steps count in no total: rollup, runs show and runs result', async (t) => {
+test('withdrawn steps count in no total: rollup, runs show, runs result and runs --json', async (t) => {
   const f = fixture(t);
   const run = await launch(f, parkedProgram(), fakeDispatch());
   assert.equal((await cancel(f, run.shortId, 'extra')).status, 'applied');
@@ -459,6 +460,8 @@ test('withdrawn steps count in no total: rollup, runs show and runs result', asy
   assert.match(show.stdout, /extra/, 'the step list still shows it');
   const result = cliRun(f, ['runs', 'result', run.shortId]);
   assert.match(result.stdout, /# actions {2}2\n/);
+  const [listed] = JSON.parse(cliRun(f, ['runs', '--all', '--json']).stdout).runs;
+  assert.deepEqual([listed.shortId, listed.actionsSucceeded, listed.actionsTotal], [run.shortId, 2, 2]);
 });
 
 test('a withdrawn step with earlier attempts says they stay in the record, singular and plural', async (t) => {
@@ -474,4 +477,27 @@ test('a withdrawn step with earlier attempts says they stay in the record, singu
   const result = await cancel(f, run.shortId, 'flaky');
   assert.equal(result.status, 'applied', JSON.stringify(result));
   assert.deepEqual(result.earlierAttempts, { flaky: 1 });
+});
+
+test('an added review whose area steps would take a withdrawn id is refused, and nothing is added', async (t) => {
+  const f = fixture(t);
+  const program = parkedProgram();
+  program.steps.push({ id: 'rev-area-1', dependsOn: ['review'], prompt: 'Look at the acme tables.' });
+  const run = await launch(f, program, fakeDispatch());
+  assert.equal((await cancel(f, run.shortId, 'rev-area-1')).status, 'applied');
+  const before = readState(run);
+  const fragment = (id) => ({
+    steps: [
+      { id, dependsOn: ['find'], prompt: 'Review the acme notes.', answer: JSON.parse(JSON.stringify(FINDINGS_ANSWER)), areas: ['grammar', 'types'] },
+      { id: `${id}-fix`, dependsOn: [id], prompt: 'Fix the acme notes.' },
+    ],
+    loops: [{ id: `${id}-loop`, steps: [id, `${id}-fix`], until: { step: id, dry: 1, nonFunctional: false, yield: false }, maxRounds: 2 }],
+  });
+  const add = (id) => addV3Steps({ bullswarmDir: f.bullswarmDir, token: run.shortId, fragment: fragment(id), waitMs: 0, relaunch: noRelaunch });
+  const refused = await add('rev');
+  assert.equal(refused.status, 'rejected', JSON.stringify(refused));
+  assert.deepEqual(refused.issues, ['the fragment\'s rev makes a step "rev-area-1", the id of a step withdrawn from the run; a withdrawn id is never used again, so give it a new id']);
+  assert.deepEqual(readState(run).actions, before.actions);
+  const other = await add('second');
+  assert.equal(other.status, 'applied', JSON.stringify(other));
 });
