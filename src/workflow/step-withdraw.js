@@ -38,7 +38,7 @@ export function withdrawRefusal(state, stepId) {
   if (running || runtime.status === 'running' || runtime.status === 'waiting') {
     return `step ${stepId} is running; to stop it and run it again: bullswarm workflow step restart ${id} ${stepId}; to stop the whole run: bullswarm workflow cancel ${id}`;
   }
-  if (!NOT_STARTED.has(runtime.status)) return `step ${stepId} has already run (${runtime.status}); only a step that has not started can be withdrawn`;
+  if (!NOT_STARTED.has(runtime.status)) return `step ${stepId} has already run (${runtime.status}); a step that has finished cannot be withdrawn`;
   const { gates = [], loops = [] } = controlOf(state);
   if (definition.areaOf) return `step ${stepId} is an area reviewer of ${definition.areaOf.step}; a review's area reviewers never change`;
   const until = loops.find((loop) => loop.until?.step === stepId);

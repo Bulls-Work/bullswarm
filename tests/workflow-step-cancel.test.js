@@ -179,7 +179,7 @@ test('a running step and a finished step are refused with exit 1, and nothing ch
   const before = readFileSync(join(parked.runDir, 'state.json'), 'utf8');
   const ran = await cancelV2Step({ bullswarmDir: g.bullswarmDir, token: parked.shortId, stepId: 'find', waitMs: 0, relaunch: noRelaunch });
   assert.equal(ran.code, 1);
-  assert.match(ran.why, /step find has already run \(succeeded\); only a step that has not started can be withdrawn/);
+  assert.match(ran.why, /step find has already run \(succeeded\); a step that has finished cannot be withdrawn/);
   assert.equal(readFileSync(join(parked.runDir, 'state.json'), 'utf8'), before);
   // A finished run is refused whole.
   const finished = await cancel(f, run.shortId, 'tail');
