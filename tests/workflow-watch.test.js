@@ -275,7 +275,8 @@ test('classic watch aggregates low-level actions until the heartbeat interval', 
     const watching = runWorkflowWatch(f.home, 'agg234', {
       classic: true,
       intervalMs: 10,
-      heartbeatMs: 120,
+      // Long: on a slow machine a short one beat before the check below.
+      heartbeatMs: 60_000,
       output: { write: (text) => { output += text; } },
     });
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -385,6 +386,23 @@ test('a live workflow.completed event delivers the terminal status', async () =>
     assert.match(output, /1 new events/);
     assert.match(output, /outcome: completed\n/);
   } finally { f.cleanup(); }
+});
+
+test('a watch ends when its run is deleted', async () => {
+  for (const jsonl of [false, true]) {
+    const f = v2Fixture({ shortId: 'del234' });
+    let output = '';
+    const watching = runWorkflowWatch(f.home, f.runId, {
+      jsonl, intervalMs: 10, now: () => f.nowMs, output: { write: (text) => { output += text; } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    f.cleanup();
+    const code = await Promise.race([watching, new Promise((resolve) => { setTimeout(resolve, 8000, 'still waiting').unref(); })]);
+    assert.equal(code, 1);
+    const last = output.trim().split('\n').at(-1);
+    if (jsonl) assert.equal(JSON.parse(last).type, 'deleted');
+    else assert.match(last, /del234 · the run was deleted while it was watched$/);
+  }
 });
 
 test('watch waits a bounded grace period for a freshly launched run to write state.json', async () => {

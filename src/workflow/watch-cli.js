@@ -265,6 +265,9 @@ const RUN_ID_PATTERN = /^wf-[a-z0-9]+-[a-f0-9]{6}$/;
 // Past it the watch exits 0 with a relaunch line, like --timeout.
 export const STARTING_WAIT_MS = 10 * 60_000;
 
+// How long state.json may be missing before a watch takes the run as deleted.
+const RUN_GONE_AFTER_MS = 1000;
+
 // A freshly launched detached run may not have written state.json yet when a
 // watcher attaches (goal --watch hands off immediately). waitForRunMs bounds
 // how long the watcher polls for the run to appear before giving up. A run
@@ -1370,12 +1373,25 @@ export async function runWorkflowWatch(bullswarmDir, token, {
   let attached = false;
   // A watch that waited for the run to start has spent part of --timeout.
   let startedMs = resolved.waitedForStart ? watchBeganMs : null;
+  let goneSinceMs = null;
   while (true) {
     // A verb or kernel that found the state invalid left a marker: say so and
     // stop rather than wait for an outcome. Watch never validates by itself.
     const invalid = readInvalidStateMarker(resolved.runDir);
     if (invalid) { console.error(invalidStateLine(resolved.shortId ?? resolved.runId, invalid)); return 1; }
     const state = withV2Cancellation(readJson(statePath), resolved.runDir);
+    // `workflow runs delete` took the run away: nothing will ever happen here.
+    // Real time, not `now`: it bounds a missing file, not the run.
+    if (state || existsSync(statePath)) goneSinceMs = null;
+    else {
+      goneSinceMs ??= Date.now();
+      if (Date.now() - goneSinceMs >= RUN_GONE_AFTER_MS) {
+        const reason = 'the run was deleted while it was watched';
+        if (jsonl) output.write(`${JSON.stringify({ type: 'deleted', runId: resolved.runId, shortId: resolved.shortId ?? null, sequence: priorSequence, reason })}\n`);
+        else output.write(`${glyphs().fail} ${resolved.shortId ?? resolved.runId} · ${reason}\n`);
+        return 1;
+      }
+    }
     if (state) {
       const nowMs = now();
       startedMs ??= nowMs;
