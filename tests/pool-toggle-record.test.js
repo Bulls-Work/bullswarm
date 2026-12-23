@@ -336,29 +336,63 @@ test('setup leaves off every pool a person turned off, and names it', async () =
     const entry = (name, pools = [name]) => ({
       file: name, name, pools, broken: false, discovered: true, installed: true, loggedIn: true, lanes: ['analyze'], costRank: 3, health: 'default', bin: name,
     });
-    const found = [entry('refused'), entry('configured'), entry('pair', ['pair', 'pair:two']), entry('gone'), entry('unrecorded'), entry('fresh')];
+    const found = [entry('refused'), entry('configured'), entry('pair', ['pair', 'pair:two']), entry('gone'), entry('unrecorded'), entry('edited'), entry('two', ['two', 'two:b']), entry('fresh')];
     const state = loadState(home);
     setPoolEnabled(state, 'refused', false, { via: 'set-provider', reason: 'Off for good.', now: Date.parse('2026-12-22T10:26:00Z'), by: 'alice' });
     setPoolEnabled(state, 'configured', false, { via: 'tui' });
     setPoolEnabled(state, 'pair', true, { via: 'setup' });
     setPoolEnabled(state, 'pair:two', false, { via: 'configure' });
     setPoolEnabled(state, 'gone', false, { via: 'auto-setup', reason: 'setup --yes: not detected on this machine' });
+    setPoolEnabled(state, 'edited', true, { via: 'auto-setup' });
+    state.pools.edited.enabled = false; // by hand: no record says who
+    setPoolEnabled(state, 'two', false, { via: 'tui' });
     saveState(home, state);
     const before = readState(home).strategy.poolToggles;
     for (let i = 0; i < 2; i += 1) {
       const r = autoSetup(home, { reason: 'flag', discover: () => found });
       // What automatic setup turned off itself comes back with its program.
-      assert.deepEqual(r.enabledPools, ['pair', 'gone', 'fresh']);
-      assert.deepEqual(r.leftOff.map((x) => x.pool), ['refused', 'configured', 'pair:two', 'unrecorded']);
+      assert.deepEqual(r.enabledPools, ['pair', 'gone', 'two:b', 'fresh']);
+      assert.deepEqual(r.leftOff.map((x) => x.pool), ['refused', 'configured', 'pair:two', 'unrecorded', 'edited', 'two']);
       assert.deepEqual(r.leftOff[0].toggle, before.refused.latest);
       assert.equal(r.leftOff[3].toggle, null);
-      assert.deepEqual(r.routingTable.analyze.order, ['pair', 'gone', 'fresh']);
+      assert.deepEqual(r.routingTable.analyze.order, ['pair', 'gone', 'two:b', 'fresh']);
     }
     const after = readState(home);
-    assert.deepEqual(Object.entries(after.pools).filter(([, p]) => p.enabled).map(([name]) => name).sort(), ['fresh', 'gone', 'pair']);
+    assert.deepEqual(Object.entries(after.pools).filter(([, p]) => p.enabled).map(([name]) => name).sort(), ['fresh', 'gone', 'pair', 'two:b']);
     for (const pool of ['refused', 'configured', 'pair:two']) assert.deepEqual(after.strategy.poolToggles[pool], before[pool]);
   } finally {
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a person\'s off is recorded on a pool automatic setup had turned off, by configure and by the wizard', () => {
+  const setupUrl = new URL('../src/setup.js', import.meta.url).href;
+  const ways = {
+    configure: (home) => {
+      writeFileSync(join(home, 'cfg.json'), JSON.stringify({ providers: { mine: false } }));
+      return run(home, ['strategy', 'configure', '--file', join(home, 'cfg.json'), '--yes']);
+    },
+    setup: (home) => runSetup(home, `import { runWizard } from ${JSON.stringify(setupUrl)};
+process.exitCode = await runWizard(process.env.BULLSWARM_HOME);`, 'n\nn\nagent\nn\n'),
+  };
+  for (const [via, sayOff] of Object.entries(ways)) {
+    const home = echoHome();
+    try {
+      const own = (bin) => writeFileSync(join(home, 'connectors', 'mine.json'), JSON.stringify({
+        name: 'mine', bin, lanes: ['analyze'], costRank: 3, spawn: { cmd: [bin, '--version'] },
+      }));
+      own('no-such-program-here');
+      assert.equal(run(home, ['setup', '--yes']).status, 0);
+      assert.equal(readState(home).strategy.poolToggles.mine.latest.via, 'auto-setup');
+      own('node');
+      const said = sayOff(home);
+      assert.equal(said.status, 0, said.stderr);
+      assert.equal(readState(home).strategy.poolToggles.mine.latest.via, via);
+      assert.match(run(home, ['setup', '--yes']).stdout, /left off: mine, /);
+      assert.equal(readState(home).pools.mine.enabled, false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   }
 });
 

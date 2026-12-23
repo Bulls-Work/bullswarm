@@ -517,7 +517,12 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       }
     }
   });
-  const table = suggestRoutingTable(usable.filter((d) => providerPoolNames(d).some((pool) => enabled.has(pool))));
+  // A provider goes by its own name, unless the pool of that name is off.
+  const table = suggestRoutingTable(usable.flatMap((d) => {
+    const on = providerPoolNames(d).filter((pool) => enabled.has(pool));
+    if (!on.length) return [];
+    return [leftOff.some((x) => x.pool === d.name) ? { ...d, name: on[0] } : d];
+  }));
   writeFileSync(
     join(bullswarmDir, 'routing.json'),
     `${JSON.stringify(table, null, 2)}\n`,
@@ -754,9 +759,11 @@ export async function runWizard(bullswarmDir, opts = {}) {
 
   // 2. Toggle pools
   const enabled = [];
+  const askedAsOff = new Set();
   for (const d of discovered.filter((x) => !x.broken && x.discovered)) {
     // Enter keeps a provider off that a person turned off.
     const off = !d.testFixture && providerPoolNames(d).every((pool) => keptOff(state, pool));
+    if (off) askedAsOff.add(d.name);
     const prompt = d.testFixture
       ? `enable ${d.name} test fixture? [y/N] `
       : off
@@ -787,10 +794,10 @@ export async function runWizard(bullswarmDir, opts = {}) {
     fresh.config.testFixturesMigrated = true;
     for (const d of discovered.filter((x) => !x.broken && !x.shadowed)) {
       // The question was about the provider: one of its pools that a person
-      // turned off stays off, unless all were off and the answer was yes.
-      const allOff = providerPoolNames(d).every((pool) => keptOff(fresh, pool));
+      // turned off (also just now, elsewhere) stays off, unless the question
+      // said that the provider is disabled.
       for (const pool of providerPoolNames(d)) {
-        if (!allOff && keptOff(fresh, pool)) continue;
+        if (!d.testFixture && !askedAsOff.has(d.name) && keptOff(fresh, pool)) continue;
         setPoolEnabled(fresh, pool, enabled.includes(d.name), {
           // Nobody was asked about an agent that is not there: that is no
           // person's choice, so a later setup may turn it on.
