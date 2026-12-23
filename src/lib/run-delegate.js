@@ -172,8 +172,11 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventSequence += 1;
         if (event?.kind === 'response') lastResponseSequence = eventSequence;
         if (toolOrCommandEvent(event)) lastToolSequence = eventSequence;
-        if ((toolOrCommandEvent(event) || TOOL_KINDS.has(event?.kind) || event?.toolCallId != null)
-          && !(event.toolCallId != null && toolCallsSeen.has(event.toolCallId))) {
+        // Without an id, only a call names its tool; a result does not.
+        const newToolCall = event?.toolCallId != null
+          ? !toolCallsSeen.has(event.toolCallId)
+          : event?.toolName != null || TOOL_KINDS.has(event?.kind);
+        if (newToolCall) {
           lastAnyToolSequence = eventSequence;
           if (event.toolCallId != null) toolCallsSeen.add(event.toolCallId);
         }

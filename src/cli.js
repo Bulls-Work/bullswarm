@@ -28,7 +28,7 @@ import {
   clearPoolLabel, loadPoolLabels, poolLabel, poolLabelEntries, resolvePoolId, setPoolLabel, withPoolLabels,
 } from './lib/pool-labels.js';
 import { hidePool, loadHiddenPools, unhidePool } from './lib/pool-display.js';
-import { NO_CALLER_NOTICE, runCheckHint, runStepProgram, resolveAvoidPoolLabels, resolveUseLists, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
+import { NO_CALLER_NOTICE, runCheckHint, runReadOnlyHint, runStepProgram, resolveAvoidPoolLabels, resolveUseLists, runStepRequest, unknownAvoidWarnings } from './lib/run-step.js';
 import { normaliseProgramV3 } from './workflow/program-v3.js';
 import { meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
 import { previewStepPick } from './workflow/pick-preview.js';
@@ -608,6 +608,9 @@ export async function cmdRun(opts, dependencies = {}) {
   const buildPools = dependencies.buildPools
     ?? (() => buildPoolsLive(home, Date.now(), { getReadings: getAllMeterReadings }));
   let verdict;
+  // Said before the start and in a preview, on stderr as the hint below.
+  const lockHint = runReadOnlyHint(request);
+  if (lockHint) console.error(lockHint);
   if (request.dryRun) {
     // A preview is a pure read (D3): no strategy refresh, no ledger entry, no
     // decision log, no run folder. It dispatches nothing, so no --check hint.

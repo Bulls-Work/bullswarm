@@ -97,6 +97,17 @@ export function readOnlyPreviewLine(actions, pools) {
 }
 
 /**
+ * The line for a task that begins with "read-only" and is not locked, or null.
+ * Words never lock a worker: the locked mode has no commands and no git,
+ * which most such tasks use. A task that only mentions the word gets none.
+ */
+export function readOnlyWordsHint(text, action, { platform = process.platform } = {}) {
+  if (!READ_ONLY_PLATFORMS.includes(platform) || action?.lane !== 'analyze' || action.readOnly === true) return null;
+  if (!/^(?:[\s#*_>`"'“‘([+-]|\d+[.)]\s)*read[-\u2010\u2011 ]only\b/i.test(String(text ?? ''))) return null;
+  return 'begins with "read-only", but its worker is not locked and could change files';
+}
+
+/**
  * The fact a locked attempt records, from the connector it started with
  * (worker-argv.js connectorForStep), or null for any other attempt. `text`
  * is the line the verdict, `runs result` and `runs show` print.

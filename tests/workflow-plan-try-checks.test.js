@@ -83,6 +83,15 @@ test('validate names a check that can never run, as an advisory', (t) => {
   assert.match(text.stderr, /advisory: check-cannot-run build — .*"acme-no-such-tool" is not on the PATH/);
 });
 
+test('validate names a step that begins with "read-only" and is not locked, on macOS', (t) => {
+  const { validate } = fixture(t);
+  const program = { schemaVersion: V3, steps: [{ id: 'look', prompt: 'Read-only: look at acme.' }, { id: 'more', prompt: 'Look at acme.' }] };
+  const json = validate(program, '--json');
+  assert.equal(json.status, 0, json.stderr);
+  const found = JSON.parse(json.stdout).advisories.filter((item) => item.code === 'read-only-not-locked');
+  assert.deepEqual(found.map((item) => item.actionId), process.platform === 'darwin' ? ['look'] : []);
+});
+
 test('without --try-checks validate runs no check and prints the not-run line', (t) => {
   const { workspace, validate } = fixture(t);
   const out = validate(checkedProgram());

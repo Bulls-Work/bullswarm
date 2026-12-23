@@ -15,7 +15,7 @@ import { parseFlags, flagErrors, removedFlagExit } from './workflow-flags.js';
 import { drivableRunRefusal } from './cli-run-lookup.js';
 import {
   modelPoolIssues, pinnedPoolIssues, programNamesModel, programRoutes, routePoolIssues, livePoolNames,
-  configuredPools, connectedToolsAdvisories, readOnlyAdvisories,
+  configuredPools, connectedToolsAdvisories, readOnlyAdvisories, readOnlyWordsAdvisories,
 } from './cli-pool-checks.js';
 import { buildNewGoalDocument } from './cli-goal-document.js';
 import {
@@ -193,6 +193,7 @@ async function planValidate(opts, { ensureHome } = {}) {
       ...(accepted.program.actions.some((action) => action.connectedTools === true)
         ? connectedToolsAdvisories(accepted.program.actions, configuredPools()) : []),
       ...(readOnlyLine ? readOnlyAdvisories(accepted.program.actions, configuredPools()) : []),
+      ...readOnlyWordsAdvisories(goal, accepted.program.actions),
     ],
     // Which enabled tools can start a read-only step (only when a step is one).
     ...(readOnlyLine ? { readOnly: readOnlyLine } : {}),
