@@ -1,4 +1,5 @@
 import './home-guard.mjs';
+import { BoundedCapture } from '../src/lib/bounded-capture.js';
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -252,6 +253,10 @@ test('ordinary lines near the END mark of a private key stay', () => {
     `Checking key.pem\n${'='.repeat(40)}\n${end} expected at line 30`,
     `${sha}\n${end} is missing`,
     `id\n12345678901234567890123\n${end}`,
+    `"sha: \\n${sha}\\n${end}`,
+    `"msg":"x\\n${'='.repeat(48)}\\n${end}`,
+    `error: expected\\n${'abcdefghijklmnop'.repeat(3)}\\n${end}`,
+    `"out":"ok\\n    at TestParsePkcs8PrivateKeyRoundTripWithPassword\\n${end}`,
     `  received: ${sha}${sha}\n  expected: ${end}`,
     `SHA=${sha}\n    ${end}`,
     `digest:\n${sha}${sha}\nthe file must end with ${end}`,
@@ -261,4 +266,15 @@ test('ordinary lines near the END mark of a private key stay', () => {
   hideKeys(`${`${'MIIEfak3'.repeat(8)}\n`.repeat(16000)}${end}\n${'A'.repeat(1_000_000)} ${end}`);
   hideKeys(`${'AAAA\\n'.repeat(4000)}${end}`);
   assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+});
+
+test('a cut tail starts at a whole line and keeps one that begins at the cut', () => {
+  const capture = new BoundedCapture();
+  capture.push('aaaa\nbbbb\ncccc\n');
+  assert.equal(capture.tailFromLine(10), 'bbbb\ncccc\n');
+  assert.equal(capture.tailFromLine(9), 'cccc\n');
+  assert.equal(capture.tailFromLine(15), 'aaaa\nbbbb\ncccc\n');
+  const one = new BoundedCapture();
+  one.push('x'.repeat(30));
+  assert.equal(one.tailFromLine(10), 'x'.repeat(10));
 });

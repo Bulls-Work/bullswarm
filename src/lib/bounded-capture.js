@@ -54,9 +54,10 @@ export class BoundedCapture {
 
   /** As tail(n), without the half line a cut leaves at its start. */
   tailFromLine(n) {
-    const kept = this.tail(n);
-    const brk = kept.length < this.total ? kept.indexOf('\n') : -1;
-    return brk >= 0 && brk < kept.length - 1 ? kept.slice(brk + 1) : kept;
+    const kept = this.tail(n + 1); // one more shows whether the cut fell between two lines
+    if (kept.length <= n) return kept;
+    const brk = kept.indexOf('\n');
+    return kept.slice(brk >= 0 && brk < kept.length - 1 ? brk + 1 : 1);
   }
 
   text() {
