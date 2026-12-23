@@ -881,7 +881,8 @@ async function cmdDoctor(opts) {
     const enabled = pools.filter((p) => p.enabled);
     const delegates = enabled.filter((p) => !p.testFixture && !meterSignInDead(p));
     const signedOut = enabled.filter((p) => !p.testFixture && meterSignInDead(p));
-    const heldOut = signedOut.filter((p) => authHoldActive(p, Date.now()));
+    // Not where your own hold stands: unhold would end that one too.
+    const heldOut = signedOut.filter((p) => authHoldActive(p, Date.now()) && !activeHold(p));
     checks.push({
       id: 'meters',
       ok: enabled.length > 0,

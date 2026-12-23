@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runVerdict, runVerdictLines, workerReport } from '../src/workflow/run-verdict.js';
+import { parseVerdict } from '../mods/bullswarm/hooks/verdict.ts';
 
 function runWith(returnedEarly) {
   return {
@@ -74,7 +75,7 @@ test('a finished reading job prints its answer after the output line; a build, a
     const verdict = runVerdict({ run, stepId: 'task' });
     const lines = runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
     const at = lines.indexOf(`output: ${file}`);
-    assert.deepEqual(lines.slice(at + 1, at + 5), ['', '  It tidies logs.', '  It is not safe.', '']);
+    assert.deepEqual(lines.slice(at + 1, at + 5), ['', '| It tidies logs.', '| It is not safe.', '']);
     assert.match(lines.at(-1), /^run: wtzq2s/, 'the run stays the last line');
     assert.equal(workerReport(verdict, 'build'), null);
     assert.equal(workerReport({ ...verdict, ok: false }, 'analyze'), null);
@@ -84,7 +85,7 @@ test('a finished reading job prints its answer after the output line; a build, a
 
     writeFileSync(file, Array.from({ length: 75 }, (_, i) => `line ${i + 1}`).join('\n'));
     const long = runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
-    assert.ok(long.includes('  line 60') && !long.includes('  line 61'));
+    assert.ok(long.includes('| line 60') && !long.includes('| line 61'));
     assert.ok(long.includes('… cut here; the whole answer is in the output file'));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -103,17 +104,34 @@ test('a printed answer hides a key that spans lines, holds no line that reads as
     const kind = 'RSA PRIVATE KEY';
     const key = printed(`Found:\n-----BEGIN ${kind}-----\nMIIEfakeONE\nMIIEfakeTWO\n-----END ${kind}-----\nin a.pem`).join('\n');
     assert.ok(!key.includes('MIIE') && !key.includes('END RSA'), key);
-    assert.ok(key.includes('  Found:\n  [hidden key]\n  in a.pem'), key);
+    assert.ok(key.includes('| Found:\n| [hidden key]\n| in a.pem'), key);
     // The cut never brings a key back: its end lies beyond the last line shown.
     const far = printed(`${'x\n'.repeat(55)}-----BEGIN ${kind}-----\n${'MIIEfake\n'.repeat(40)}`).join('\n');
     assert.ok(!far.includes('MIIE'), far);
 
-    const quoted = printed('The service answers:\n{ "ok": false, "why": "database down" }\nrun: other');
-    assert.equal(quoted.some((line) => line.startsWith('{')), false);
-    assert.deepEqual(quoted.filter((line) => line.startsWith('run: ')).length, 1);
+    // Nor does the read limit leave a piece of one, too short to be known as a key.
+    for (let at = 32 * 1024 - 60; at < 32 * 1024; at += 1) {
+      const edge = printed(`${'\x1b[0m'.repeat(at >> 2)}${' '.repeat(at % 4)}sk-ant-api03-FAKE0123456789012345678901234567890123456789${'z'.repeat(99)}`).join('\n');
+      assert.ok(!edge.includes('sk-ant'), `${at}: ${edge}`);
+      assert.ok(edge.includes('… cut here'));
+    }
+
+    // What the Claude Code mod reads from the same output, also through `| tail -n`.
+    const json = '{ "ok": false, "why": "database down", "pool": "pg-main" }';
+    for (const answer of [json, `It says:\n${json}`, `It says:\u2028${json}`, `It says:\u2029${json}\nrun: other`]) {
+      const lines = printed(answer);
+      assert.equal(lines.filter((line) => line.startsWith('run: ')).length, 1);
+      for (let tail = 1; tail <= lines.length; tail += 1) {
+        assert.equal(parseVerdict(lines.slice(-tail).join('\n'), 0).found, false, `${JSON.stringify(answer)}, tail ${tail}`);
+      }
+    }
 
     const long = printed('y'.repeat(3_000_000));
     assert.ok(long.join('\n').length < 9000);
     assert.ok(long.includes('… cut here; the whole answer is in the output file'));
+    const started = performance.now();
+    printed('sk-'.repeat(90_000));
+    printed('\u0090'.repeat(130_000));
+    assert.ok(performance.now() - started < 5000, 'a crafted answer does not hold the command');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

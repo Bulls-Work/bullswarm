@@ -136,27 +136,36 @@ export function runVerdict({ run, dispatched = null, stepId }) {
 
 const REPORT_LINES = 60;
 const REPORT_CHARS = 8000;
-const REPORT_READ_BYTES = 256 * 1024;
+// 8000 characters of up to 4 bytes each, and little enough for hideKeys to stay quick.
+const REPORT_READ_BYTES = 32 * 1024;
+// Longer than any piece of a key too short for hideKeys (terminal-text.js).
+const REPORT_READ_EDGE = 64;
 
-/** What the worker of a reading job answered, to print with its verdict, or null. */
+/** What the worker of a reading job answered, to print with its verdict: `{ text, more }`, or null. */
 export function workerReport(verdict, lane) {
   if (lane !== 'analyze' || !verdict.ok || !verdict.outFile || verdict.answerCheck || verdict.dryRun) return null;
   let fd;
   try {
     fd = openSync(verdict.outFile, 'r');
-    const start = Buffer.alloc(REPORT_READ_BYTES);
-    return start.toString('utf8', 0, readSync(fd, start, 0, REPORT_READ_BYTES, 0)).trim() || null;
+    const start = Buffer.alloc(REPORT_READ_BYTES + 1);
+    const size = readSync(fd, start, 0, start.length, 0);
+    const more = size > REPORT_READ_BYTES;
+    // Cleaned as a whole, before any cut: a private key spans lines.
+    const clean = terminalText(start.toString('utf8', 0, Math.min(size, REPORT_READ_BYTES)));
+    const text = (more ? clean.slice(0, -REPORT_READ_EDGE) : clean).trim();
+    return text || more ? { text, more } : null;
   } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
-// Cleaned as a whole, before any cut: a private key spans lines. Indented, so
-// nothing in an answer reads as a line of Bullswarm's own, or as the verdict's
-// JSON to a caller that looks for `{` at a line start (mods/ verdict.ts).
-function reportLines(report) {
-  const all = terminalText(report).trim();
+// Each line behind a mark, so no line of an answer reads as Bullswarm's own,
+// or as the verdict's JSON to the Claude Code mod, which looks for `{` at a
+// line start (mods/bullswarm/hooks/verdict.ts; to a regular expression a line
+// also starts after U+2028 and U+2029).
+function reportLines({ text, more }) {
+  const all = text.replace(/[\u2028\u2029]/g, '\n');
   const shown = all.slice(0, REPORT_CHARS).split('\n').slice(0, REPORT_LINES);
-  const cut = shown.join('\n').length < all.length;
-  return ['', ...shown.map((line) => (line ? `  ${line}` : '')),
+  const cut = more || shown.join('\n').length < all.length;
+  return ['', ...shown.map((line) => `| ${line}`.trimEnd()),
     ...(cut ? ['… cut here; the whole answer is in the output file'] : []), ''];
 }
 

@@ -350,7 +350,7 @@ const runText = rich({
   purpose: 'Run one bounded task as a one-step workflow: the kernel routes it to the pool with '
     + 'the most quota headroom, judges it by facts (exit, deliverable, and the typed answer when '
     + '--answer-schema is given), records it under workflows/<id>/, and prints the verdict. Without --json an analyze run prints the '
-    + 'worker\'s answer too, indented, up to 60 lines (not with --answer-schema).',
+    + 'worker\'s answer too, each line behind a `|`, up to 60 lines (not with --answer-schema).',
   args: [
     { name: '<task text...>', desc: 'the task prompt, as trailing words; mutually exclusive with --prompt and --task-file' },
   ],

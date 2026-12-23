@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
 import { buildPools } from '../src/lib/config.js';
-import { loadState } from '../src/lib/state.js';
+import { loadState, updateState } from '../src/lib/state.js';
 import { poolStatusText } from '../src/cli.js';
 
 const MIN = 60_000;
@@ -169,18 +169,19 @@ const cli = (home, ...args) => {
 
 test('strategy unhold brings a pool back after a failed sign-in, and the failed run names it', async () => {
   const f = fixture({ a: {} });
+  const start = Date.now(); // the command reads the real clock
   try {
     f.signOut('a');
-    await f.go(T0);
+    await f.go(start);
     f.signOut('a', false); // somebody signed in again
-    const out = await f.go(T0 + MIN);
+    const out = await f.go(start + MIN);
     assert.equal(out.ok, false, 'still held');
     assert.match(out.verdict.why, /sign-in failed at dispatch 1m ago until \S+ · once signed in again: bullswarm strategy unhold a --yes$/);
     const unhold = cli(f.home, 'strategy', 'unhold', 'a', '--yes');
     assert.equal(unhold.status, 0, unhold.stderr);
     assert.deepEqual(JSON.parse(unhold.stdout), { action: 'pool-unheld', pool: 'a', ended: ['failed sign-in'] });
     assert.equal(f.hold('a'), null);
-    assert.equal((await f.go(T0 + 2 * MIN)).ok, true);
+    assert.equal((await f.go(start + 2 * MIN)).ok, true);
     assert.deepEqual(JSON.parse(cli(f.home, 'strategy', 'unhold', 'a', '--yes').stdout).ended, []);
   } finally { f.cleanup(); }
 });
@@ -196,5 +197,21 @@ test('unhold on a pool also ends the failed sign-in of a mate in its credential 
     assert.equal(f.view('a2', T0 + MIN).authHold, undefined);
     assert.equal(f.view('a', T0 + MIN).authHold, undefined);
     assert.ok(f.view('c', T0 + MIN).authHold);
+  } finally { f.cleanup(); }
+});
+
+test('unhold names only the holds that stood: a record that has run out goes without a word', () => {
+  const f = fixture({ a: {} });
+  try {
+    const at = (ms) => new Date(Date.now() + ms).toISOString();
+    const put = (until) => updateState(f.home, (state) => {
+      state.pools.a = { hold: { reason: 'x', until }, errorHold: { count: 8, at: at(-9e7), until }, authHold: { at: at(-9e7), until, level: 0 } };
+    });
+    const ended = () => JSON.parse(cli(f.home, 'strategy', 'unhold', 'a', '--yes').stdout).ended;
+    put(at(-864e5));
+    assert.deepEqual(ended(), []);
+    assert.equal(f.hold('a'), null);
+    put(at(864e5));
+    assert.deepEqual(ended(), ['hold', 'provider errors', 'failed sign-in']);
   } finally { f.cleanup(); }
 });
