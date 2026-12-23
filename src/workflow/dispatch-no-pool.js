@@ -1,6 +1,7 @@
 // What ruled each pool out of a step no pool took, and which pools lack
 // the step's tier only because free models are off or the plan excludes
 // the tier's model.
+import { readOnlyRefusal } from './read-only.js';
 import { poolCanRunModel } from '../lib/model-pin.js';
 import { modelFamilyOf } from '../lib/route.js';
 import { windowSpent } from '../meters/framework.js';
@@ -55,6 +56,8 @@ export function tierOffReasons(allPools, action, effort, opts, keep = () => true
     if (plan.has(pool.name)) return [planOffText(pool, effort, opts.preferredModel)];
     // A pool that has the tier but cannot start the connected tools the step asks for.
     if (keep(pool) && pool.enabled !== false && toolsAloneRefuse(pool, action, effort, opts)) return [connectedToolsRefusal(pool, action)];
+    // A pool that has the tier but cannot lock a read-only step.
+    if (keep(pool) && pool.enabled !== false && lockAloneRefuses(pool, action, effort, opts)) return [readOnlyRefusal(pool, action)];
     // A pool that has the tier but takes builds only with a check (cf, 24 Nov).
     if (keep(pool) && pool.enabled !== false && checkWouldAdmit(pool, action, effort, opts)) return [buildCheckRefusal(pool, action)];
     // A pool whose rung for this tier serves other lanes only (set-rung --lanes).
@@ -76,6 +79,13 @@ function rungLaneAlone(pool, action, effort, opts) {
 function toolsAloneRefuse(pool, action, effort, opts) {
   if (!connectedToolsRefusal(pool, action)) return false;
   const plain = { ...action, connectedTools: undefined, evidence: [...(action?.evidence ?? []), { type: 'command' }] };
+  return preparePools([pool], plain, effort, { ...opts, ignoreBurstGate: true }).length > 0;
+}
+
+// True when the pool would take the step were it not read-only.
+function lockAloneRefuses(pool, action, effort, opts) {
+  if (!readOnlyRefusal(pool, action)) return false;
+  const plain = { ...action, readOnly: undefined, connectedTools: undefined, evidence: [...(action?.evidence ?? []), { type: 'command' }] };
   return preparePools([pool], plain, effort, { ...opts, ignoreBurstGate: true }).length > 0;
 }
 
@@ -112,6 +122,7 @@ export function noPoolCandidates(allPools, action, effort, {
     else if (!lanes) excluded = servesLane(pool, lane) ? `not on the ${lane} lane` : offLaneText(pool, lane);
     else if (failedProbes.has(pool.name)) excluded = 'failed its probe';
     else if (!inRoute) excluded = `outside the route (${routeFilter.summary})`;
+    else if (readOnlyRefusal(pool, action)) excluded = readOnlyRefusal(pool, action);
     else if (connectedToolsRefusal(pool, action)) excluded = connectedToolsRefusal(pool, action);
     else if (buildCheckRefusal(pool, action)) excluded = buildCheckRefusal(pool, action);
     else if (sharedWith.length) excluded = `shares provider ${provider} with ${sharedWith.join(', ')}`;

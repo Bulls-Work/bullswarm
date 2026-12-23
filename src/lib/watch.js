@@ -194,7 +194,16 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
   const outputTruncated = outputIsTruncated(initialOutput, obs.eventTimeline);
   let output = initialOutput;
   let outputSource = null;
-  if (outputTruncated) {
+  // D6: a read-only worker's cut-off reply is a failed attempt: it is never
+  // asked again (that would start it unlocked) and gets no derived report.
+  // A turn that ended at the provider's output cap (the block's `cutOff`
+  // rules), or on a tool call with no reply after it, is cut off whatever its
+  // length.
+  const readOnlyCutOff = connector.readOnlyStarted === true && (outputTruncated || obs.stopReason != null
+    || Number(obs.eventTimeline?.lastAnyToolSequence ?? 0) > Number(obs.eventTimeline?.lastResponseSequence ?? 0));
+  if (readOnlyCutOff) {
+    outputSource = 'cut-off';
+  } else if (outputTruncated) {
     const sessionId = obs.reportedUsage?.sessionId ?? opts.conversation?.sessionId ?? null;
     const followUpCommand = followUpArgv(connector, {
       taskFile: paths.taskFile,
@@ -724,6 +733,10 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
     }
   }
 
+  if (readOnlyCutOff && (verdict.ok || !verdict.failureKind || verdict.failureKind === 'schema')) {
+    verdict = { ok: false, why: 'the reply was cut off before it ended; a read-only worker is not asked again', failureKind: 'process', cutOff: true };
+  }
+
   // A quota verdict invalidates the cache even when it was technically fresh:
   // the provider just refused this attempt, so routing must not trust the
   // low percentage that happened to be captured before it. Force one meter
@@ -769,6 +782,7 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
   // validator, or no answer declared) content the judge passes.
   const usableDespite =
     !verdict.ok &&
+    !readOnlyCutOff &&
     !obs.spawnError &&
     !obs.timedOut &&
     !obs.stalled &&
@@ -796,7 +810,7 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
 
   return {
     ...verdict,
-    ...(outputTruncated ? { outputTruncated: true, outputSource } : {}),
+    ...(outputTruncated || readOnlyCutOff ? { outputTruncated: true, outputSource } : {}),
     ...(notes.length ? { notes } : {}),
     ok: verdict.ok,
     pick: { pool: connector.name, model: selectedModel, command: connector.spawn.cmd },
@@ -832,7 +846,7 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
       ...(obs.stopReason ? { stopReason: obs.stopReason } : {}),
       wallSec,
       outBytes: output.length,
-      ...(outputTruncated ? { outputTruncated: true, ...(outputSource ? { outputSource } : {}) } : {}),
+      ...(outputTruncated || readOnlyCutOff ? { outputTruncated: true, ...(outputSource ? { outputSource } : {}) } : {}),
       ...(obs.streamFile ? { streamFile: obs.streamFile } : {}),
       usage,
       ...(capture ? { capture } : {}),

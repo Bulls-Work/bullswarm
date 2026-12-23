@@ -6,6 +6,7 @@ import { buildPools, buildPoolsLive } from '../lib/config.js';
 import { getAllMeterReadings } from '../meters/registry.js';
 import { prepareV2DispatchPools } from './v2-dispatch.js';
 import { buildCheckRefusal, connectedToolsRefusal } from './dispatch-pools.js';
+import { readOnlyBlock, readOnlyRefusal } from './read-only.js';
 import { resolveRouteFilter, routeIssuesForPools } from './step-route.js';
 import { maybeRefreshStrategy } from '../strategy-cli.js';
 import { loadPoolLabels } from '../lib/pool-labels.js';
@@ -37,7 +38,10 @@ export function pinnedPoolIssues(doc, program, pools, { now = Date.now() } = {})
     });
     const preferredModel = action?.model ?? routing.model ?? routing.preferredModel ?? null;
     const checked = [...(action.evidence ?? []), { type: 'command' }];
-    if (!capable.length && pinned && connectedToolsRefusal(pinned, action)
+    if (!capable.length && pinned && readOnlyRefusal(pinned, action)
+      && prepareV2DispatchPools(pools, { ...action, readOnly: undefined, evidence: checked }, effort, { preferredModel, strictPool }).length) {
+      issues.push(`program.actions[${index}] (${action.id}) is read-only (readOnly: true), and the pinned pool ${readOnlyRefusal(pinned, action)}; pin a pool with a read-only mode (in this version only claude-code has one), or take readOnly off the step`);
+    } else if (!capable.length && pinned && connectedToolsRefusal(pinned, action)
       && prepareV2DispatchPools(pools, { ...action, connectedTools: undefined, evidence: checked }, effort, { preferredModel, strictPool }).length) {
       issues.push(`program.actions[${index}] (${action.id}) asks for connected tools (connectedTools: true), and the pinned pool ${connectedToolsRefusal(pinned, action)}; pin a named Claude login (claude-code:<name>), or take connectedTools off the step`);
     } else if (!capable.length && pinned && buildCheckRefusal(pinned, action)
@@ -140,6 +144,22 @@ export function routePoolIssues(actions, pools, doc, labels = loadPoolLabels(BUL
     recordedWork,
   });
   return issues.length ? issues : heldRouteIssues(actions, pools, preparePools, now);
+}
+
+// A read-only step (`readOnly: true`) when no enabled pool can lock it: no
+// tool with the mode, or only older or unknown versions. As it stands such
+// a step comes back unstarted.
+export function readOnlyAdvisories(actions, pools) {
+  const asking = (actions ?? []).filter((action) => action?.readOnly === true);
+  if (!asking.length) return [];
+  const enabled = pools.filter((pool) => pool.enabled !== false);
+  if (enabled.some((pool) => !readOnlyRefusal(pool, { readOnly: true }))) return [];
+  const reasons = [...new Set(enabled.filter((pool) => readOnlyBlock(pool)).map((pool) => readOnlyRefusal(pool, { readOnly: true })))];
+  return asking.map((action) => ({
+    code: 'read-only-no-pool',
+    actionId: action.id,
+    message: `step ${action.id} is read-only (readOnly: true), and no enabled pool can start it locked${reasons.length ? `: ${reasons.join('; ')}` : ': no enabled tool has a read-only mode (in this version only claude-code has one)'}; as it stands the step comes back unstarted`,
+  }));
 }
 
 // A step that asks for connected tools (`connectedTools: true`) when no

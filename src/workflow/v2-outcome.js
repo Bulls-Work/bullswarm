@@ -206,7 +206,7 @@ function validateResultUsageBytes(value, name) {
 
 function validateResultAction(value, name) {
   resultObject(value, name);
-  exactFields(value, new Set(['id', 'purpose', 'status', 'outputFile', 'artifactIds', 'failure', 'reasoning', 'kind', 'role', 'evidenceResults', 'bytes', 'routeWhy', 'routeCandidates', 'usage', 'acceptance', 'answer', 'citations', 'skipped']), name);
+  exactFields(value, new Set(['id', 'purpose', 'status', 'outputFile', 'artifactIds', 'failure', 'reasoning', 'kind', 'role', 'evidenceResults', 'bytes', 'routeWhy', 'routeCandidates', 'usage', 'acceptance', 'answer', 'citations', 'skipped', 'readOnly']), name);
   resultString(value.id, `${name}.id`);
   resultString(value.purpose, `${name}.purpose`);
   if (!ACTION_STATUSES.has(value.status)) resultFail(`${name}.status is invalid`);
@@ -768,6 +768,8 @@ export function createV2ResultEnvelope(state, { finishedAt = new Date().toISOStr
         // Program v3: the step's checked answer (answers.js).
         ...resultAnswerField(definition, runtime),
         ...resultCitationsField(state, definition, runtime),
+        // A read-only step: how its last worker was started (D8).
+        ...(definition.readOnly === true && attempt?.readOnly?.text ? { readOnly: attempt.readOnly.text } : {}),
       };
     }),
     gaps: status === 'completed' && verified ? null : (progress.gaps ?? consolidateV2Gaps(state)),

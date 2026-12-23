@@ -282,6 +282,8 @@ export function runStepRequest(opts, { cwd = process.cwd(), answerSchema } = {})
     ...(opts['no-citation-check'] === true ? { citations: false } : {}),
     // Only with --connected-tools: the worker may start its login's MCP servers.
     ...(opts['connected-tools'] === true ? { connectedTools: true } : {}),
+    // Only with --read-only: the worker starts locked (workflow/read-only.js).
+    ...(opts['read-only'] === true ? { readOnly: true } : {}),
   };
   // The v3 validator decides what the program may hold (the answer schema's
   // subset, the route lists), with its own wording.
@@ -316,6 +318,7 @@ export function runStepProgram(request) {
     ...(request.answer != null ? { answer: request.answer } : {}),
     ...(request.citations === false ? { citations: false } : {}),
     ...(request.connectedTools === true ? { connectedTools: true } : {}),
+    ...(request.readOnly === true ? { readOnly: true } : {}),
     ...(request.checks?.length ? { evidence: request.checks } : {}),
   };
   return { schemaVersion: PROGRAM_V3_SCHEMA_VERSION, steps: [step] };

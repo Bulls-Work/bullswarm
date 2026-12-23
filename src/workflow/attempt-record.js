@@ -69,6 +69,8 @@ export function normalizeAttempt(record, { id, actionId, ordinal }) {
     ...(typeof record.coolUntil === 'string' ? { coolUntil: record.coolUntil } : {}),
     // 0.42: the citations checked in this attempt's answer (citations.js).
     ...(record.citations !== undefined ? { citations: clone(record.citations) } : {}),
+    // A read-only attempt: how its worker was started (read-only.js).
+    ...(record.readOnly !== undefined ? { readOnly: clone(record.readOnly) } : {}),
     ...(record.outputTruncated !== undefined ? { outputTruncated: record.outputTruncated } : {}),
     ...(record.outputSource !== undefined ? { outputSource: record.outputSource } : {}),
     // What the provider reported at worker exit (recordAttemptCapture).

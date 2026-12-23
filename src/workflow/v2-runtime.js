@@ -539,7 +539,8 @@ async function runV2Kernel({
     if (!receipt) await syncPools();
     // Composed once, so the byte ledger below measures exactly the text this
     // attempt was handed rather than a second rendering of it.
-    const taskText = `${buildWorkTask(state, action, targetDir, runDir)}\n\n${machineRulesBlock(bullswarmDir)}`;
+    const rules = machineRulesBlock(bullswarmDir, { readOnly: action.readOnly === true });
+    const taskText = rules ? `${buildWorkTask(state, action, targetDir, runDir)}\n\n${rules}` : buildWorkTask(state, action, targetDir, runDir);
     const observedRequirementBytes = embeddedRequirementBytes(state, action);
     const durablePriorAttempt = resuming
       ? state.attempts.findLast((attempt) => attempt.actionId === action.id

@@ -289,6 +289,36 @@
         "d23fd1f532affb6c"
       ]
     },
+    "readOnly": {
+      "absent": true,
+      "values": [
+        "15146ec811b35892",
+        "1e51d6b486a6a5c9"
+      ],
+      "keys": {
+        "$comment-cutOff": [
+          "c298eef697d35a99"
+        ],
+        "cmd": [
+          "cc0b86a103c10261"
+        ],
+        "cutOff": [
+          "55a379d8b31cf73c"
+        ],
+        "enforcedBy": [
+          "29637df13764aa31"
+        ],
+        "limits": [
+          "6b4ae179599f2258"
+        ],
+        "minVersion": [
+          "6337f0adfcc5caa7"
+        ],
+        "started": [
+          "0f24d5571e71bc25"
+        ]
+      }
+    },
     "reasoning": {
       "absent": true,
       "values": [

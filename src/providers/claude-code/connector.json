@@ -16,6 +16,37 @@
     ],
     "cwdMode": "add-dir"
   },
+  "$comment-readOnly": "Read-only mode for analyze steps (readOnly: true, run --read-only), tried live on Claude Code 2.1.356 on 2026-12-23: with these arguments the worker had exactly Read, Grep, Glob, WebFetch and WebSearch, no MCP server, wrote nothing, and a read outside its folders was refused. Claude Code enforces it with its own rules, not the operating system. {taskDir} is the run folder that holds the task file. It does not see the project's CLAUDE.md rules or personal settings.",
+  "readOnly": {
+    "enforcedBy": "its own rules",
+    "limits": "no commands, no git",
+    "started": "started without shell or edit tools",
+    "minVersion": "2.1.355",
+    "$comment-cutOff": "How a reply that hit the output limit ends, seen live on Claude Code 2.1.356 on 2026-12-23: Claude Code resumes such a reply itself up to three times, then prints an assistant message with error `max_output_tokens` and exits 1. The second rule reads the stop reason of the final `result` line, the API's own word for the same end.",
+    "cutOff": [
+      { "match": { "path": "type", "equals": "assistant" }, "path": "error", "values": ["max_output_tokens"] },
+      { "match": { "path": "type", "equals": "result" }, "path": "stop_reason", "values": ["max_tokens"] }
+    ],
+    "cmd": [
+      "claude",
+      "-p",
+      "Read the file {taskFile} and follow its instructions exactly.",
+      "--add-dir",
+      "{cwd}",
+      "--add-dir",
+      "{taskDir}",
+      "--restricted",
+      "--tools",
+      "Read,Grep,Glob,WebFetch,WebSearch",
+      "--allowedTools",
+      "WebFetch,WebSearch",
+      "--permission-mode",
+      "dontAsk",
+      "--strict-mcp-config",
+      "--settings",
+      "{\"disableAllHooks\":true}"
+    ]
+  },
   "authSignatures": [
     "unauthorized",
     "authentication failed",

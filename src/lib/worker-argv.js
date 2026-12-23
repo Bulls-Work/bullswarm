@@ -18,7 +18,8 @@ function fillPlaceholders(text, values) {
 }
 
 export function substituteArgv(cmdTemplate, { taskFile, cwd }) {
-  const values = { taskFile, bullswarmDir: BULLSWARM_DIR, cwd };
+  // {taskDir}: the run folder holding the task file (a read-only worker's second folder).
+  const values = { taskFile, bullswarmDir: BULLSWARM_DIR, cwd, ...(taskFile ? { taskDir: dirname(taskFile) } : {}) };
   return cmdTemplate.map((a) => fillPlaceholders(a, values));
 }
 
@@ -51,9 +52,29 @@ export function followUpArgv(connector, { taskFile, cwd, sessionId, prompt }) {
  * `connectedTools.offArgs`; any other step runs the connector as it is.
  */
 export function connectorForStep(connector, action) {
+  if (action?.readOnly === true) return lockedConnector(connector);
   const off = connector?.connectedTools?.offArgs;
   if (action?.connectedTools !== true || !Array.isArray(off) || !Array.isArray(connector.spawn?.cmd)) return connector;
   return { ...connector, spawn: { ...connector.spawn, cmd: connector.spawn.cmd.filter((arg) => !off.includes(arg)) } };
+}
+
+/**
+ * A read-only step (`action.readOnly`) starts with the connector's locked
+ * command (`readOnly.cmd`), never its normal one, and has no follow-up of its
+ * own (a follow-up would start unlocked). A connector without the block
+ * throws: the step must never start a worker with full rights.
+ */
+function lockedConnector(connector) {
+  const cmd = connector?.readOnly?.cmd;
+  if (!Array.isArray(cmd) || !cmd.length) {
+    throw new Error(`${connector?.name ?? 'this pool'} has no read-only mode (not offered); a read-only step is never started without it`);
+  }
+  const conversation = connector.conversation ? { ...connector.conversation } : connector.conversation;
+  if (conversation) delete conversation.followUp;
+  // The block's own rules for a reply that hit the output limit (watch.js, D6).
+  const cutOff = connector.readOnly.cutOff;
+  const eventStream = cutOff ? { ...(connector.eventStream ?? {}), stopReason: cutOff } : connector.eventStream;
+  return { ...connector, spawn: { ...(connector.spawn ?? {}), cmd: [...cmd] }, conversation, eventStream, readOnlyStarted: true };
 }
 
 export function argvWithModel(connector, paths, model = null, conversation = null, reasoning = null) {

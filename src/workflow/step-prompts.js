@@ -105,6 +105,13 @@ export function buildWorkTask(state, action, targetDir = state.intent.cwd, runDi
 
 const ACT_MUTATION_LINE = 'This is an act step: it acts outside the workspace (send, post, publish, deploy) and takes only the actions your instructions name. Do not modify workspace files, and do not stage, commit, stash, check out or reset anything in this repository. In your final response, list every action you took: what, where, and a link or ID for each.';
 
+// D7: a worker started in read-only mode (readOnly: true) is told what it
+// cannot do; the lines that ask it to run checks or write files are left out.
+const READ_ONLY_LOCKED_LINE = 'You run in read-only mode: you can read files in this workspace and the run folder and use the web, and nothing else. You cannot run commands, use git, change or create files, or open other folders. Do not try; work from what you can read.';
+const READ_ONLY_DELIVER_LINE = 'Deliver only your action purpose. Base each finding on what you read, naming the file and line. Name everything you could not check (for example a test you would have run, or a folder you could not open), so the caller can check it.';
+const READ_ONLY_SHARED_LINE = 'Other agents may share this tree, so a file can change while you read it; their work is not yours to judge unless your purpose asks for it.';
+const READ_ONLY_TRANSPORT_LINE = 'Output transport: your complete final response is captured as this action\'s durable output artifact. Put your findings, what you could not check, and open questions in it.';
+
 // One deliverable sentence, or null for outward and for steps that declare none.
 // When no snapshot is possible the files lines drop the failure promise (D21).
 function deliverableBriefLine(action, targetDir) {
@@ -160,21 +167,23 @@ export function buildProgramWorkTask(state, action, targetDir, runDir = null, { 
   // The checks Bullswarm runs after the worker (§2.11), only when the step
   // declares them. An isolated copy sees its own path in each `cmd`, the same
   // rule the prompt follows.
+  const locked = action.readOnly === true;
   const evidenceLines = evidenceBriefLines(rewriteEvidenceCwd(declaredEvidence(action), state.intent.cwd, targetDir), {
-    targetDir, role: roleOf(action), privateWorkspace: Boolean(privateWorkspace),
+    targetDir, role: roleOf(action), privateWorkspace: Boolean(privateWorkspace), readOnly: locked,
   });
   return [
     `Bullswarm program action: ${action.id}`,
     `Purpose: ${action.purpose}`,
     `Workspace: ${targetDir}`,
-    action.role === 'act'
+    locked ? READ_ONLY_LOCKED_LINE
+      : action.role === 'act'
       ? ACT_MUTATION_LINE
       : readOnly ? 'This action is read-only. Do not modify workspace files.'
         : strict ? `You own exactly these files for mutation: ${action.ownedFiles.join(', ')}. Do not modify any other path.`
           : action.ownedFiles.length
             ? `Your intended territory: ${action.ownedFiles.join(', ')}. This is coordination guidance, not an exact-file enforcement gate. Stay within your action purpose; report cross-territory requests for the integrator to apply.`
             : 'You are the sole unrestricted integrator. You may edit any file needed for this action; no other action runs alongside you.',
-    'Other agents may share this tree. Preserve their changes and all pre-existing user work. Never revert sibling edits, reset the repository, or format unrelated files. Never run `git stash` or `git stash pop`: every worktree and agent on this machine shares one stash stack; to set work aside, copy the files to a temporary directory. Do not commit unless the user explicitly requires it.',
+    locked ? READ_ONLY_SHARED_LINE : 'Other agents may share this tree. Preserve their changes and all pre-existing user work. Never revert sibling edits, reset the repository, or format unrelated files. Never run `git stash` or `git stash pop`: every worktree and agent on this machine shares one stash stack; to set work aside, copy the files to a temporary directory. Do not commit unless the user explicitly requires it.',
     'Read every dependency output below before starting. Carry forward concrete findings and outstanding shared-file requests. An integration action applies those requests, reconciles the combined work, and runs the repository acceptance gates.',
     // A task with no dependency keeps its brief byte-identical: the note
     // stands above worker text only when there is some.
@@ -182,13 +191,13 @@ export function buildProgramWorkTask(state, action, targetDir, runDir = null, { 
     `Dependency artifacts:\n${JSON.stringify(dependencyArtifacts(state, action))}`,
     ...(blindIds(state, action).length ? [blindLine(blindIds(state, action))] : []),
     ...state.intent.requirements.filter((item) => action.affects.includes(item.id)).map((item) => `Requirement context (${item.id}): ${item.text}`),
-    'Deliver only your action purpose. Exercise observable behavior and run the focused checks; report exact validation and anything unfinished. Do not claim success based only on editing files or unrelated green tests.',
+    locked ? READ_ONLY_DELIVER_LINE : 'Deliver only your action purpose. Exercise observable behavior and run the focused checks; report exact validation and anything unfinished. Do not claim success based only on editing files or unrelated green tests.',
     ...(deliverableLine ? [deliverableLine] : []),
     ...evidenceLines,
     '', targetDir === state.intent.cwd ? action.prompt : action.prompt.split(state.intent.cwd).join(targetDir),
     ...(round ? ['', round] : []),
     ...(toFix ? ['', toFix] : []),
     '',
-    'Output transport: your complete final response is captured as this action\'s durable output artifact. Do not overwrite kernel-owned task/output files. Include delivered files or findings, validation results, unfinished work, and precise requests for the integrator. Read-only reports belong in the final response itself.',
+    locked ? READ_ONLY_TRANSPORT_LINE : 'Output transport: your complete final response is captured as this action\'s durable output artifact. Do not overwrite kernel-owned task/output files. Include delivered files or findings, validation results, unfinished work, and precise requests for the integrator. Read-only reports belong in the final response itself.',
   ].join('\n');
 }

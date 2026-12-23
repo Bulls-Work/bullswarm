@@ -76,7 +76,7 @@ const TABLE = {
     'lane', 'add-dir', 'task-file', 'prompt', 'effort', 'reasoning', 'model', 'timeout',
     'heartbeat', 'dry-run', 'json', 'no-caller', 'answer-schema', 'no-citation-check', 'no-retry',
     'use-pool', 'avoid-pool', 'use-provider', 'avoid-provider', 'check', 'check-timeout', 'caller', 'no-wait',
-    'connected-tools',
+    'connected-tools', 'read-only',
   ],
   health: ['json'],
   caps: ['json'],

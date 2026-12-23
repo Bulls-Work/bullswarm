@@ -17,6 +17,8 @@ import {
 import { MAX_CAPTURED_STREAM_BYTES, BoundedCapture } from './bounded-capture.js';
 import { argvWithModel, workerEnv } from './worker-argv.js';
 
+const TOOL_KINDS = new Set(['command', 'read', 'edit', 'search', 'other']);
+
 function toolOrCommandEvent(event) {
   const kind = `${event?.kind ?? ''} ${event?.providerType ?? ''}`
     .toLowerCase().replace(/[_-]/g, ' ');
@@ -92,6 +94,11 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
     let eventSequence = 0;
     let lastResponseSequence = 0;
     let lastToolSequence = 0;
+    // The last tool CALL of any kind (a read or search too): a read-only
+    // worker's cut-off turn ends on one (watch.js, D6). A call's result carries
+    // the same id and may arrive after the final text, so it does not count.
+    let lastAnyToolSequence = 0;
+    const toolCallsSeen = new Set();
     // Assistant prose only. Tool results are quoted file/command output and
     // routinely contain limit wording that says nothing about OUR quota.
     let responseText = '';
@@ -164,6 +171,11 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventSequence += 1;
         if (event?.kind === 'response') lastResponseSequence = eventSequence;
         if (toolOrCommandEvent(event)) lastToolSequence = eventSequence;
+        if ((toolOrCommandEvent(event) || TOOL_KINDS.has(event?.kind) || event?.toolCallId != null)
+          && !(event.toolCallId != null && toolCallsSeen.has(event.toolCallId))) {
+          lastAnyToolSequence = eventSequence;
+          if (event.toolCallId != null) toolCallsSeen.add(event.toolCallId);
+        }
         if (event?.kind === 'response' && typeof event.summary === 'string'
           // A truncation marker means a long answer, not a bare limit notice;
           // judging the collapsed head of a real report would kill a healthy
@@ -365,7 +377,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventOutput: eventDecoder?.output() ?? '',
         stopReason: eventDecoder?.stopReason() ?? null,
         reportedUsage: finishedStream.reportedUsage,
-        eventTimeline: { lastResponseSequence, lastToolSequence },
+        eventTimeline: { lastResponseSequence, lastToolSequence, lastAnyToolSequence },
         detectedModel,
         providerFailureType,
         providerFailureAt,
@@ -396,7 +408,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventOutput: eventDecoder?.output() ?? '',
         stopReason: eventDecoder?.stopReason() ?? null,
         reportedUsage: finishedStream.reportedUsage,
-        eventTimeline: { lastResponseSequence, lastToolSequence },
+        eventTimeline: { lastResponseSequence, lastToolSequence, lastAnyToolSequence },
         detectedModel,
         providerFailureType,
         providerFailureAt,

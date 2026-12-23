@@ -24,6 +24,7 @@
 // amended. A run stores it as state.program = {schemaVersion, revision,
 // actions: steps, control: {gates, loops}} (storedProgramV3).
 
+import { readOnlyStepIssues } from './read-only.js';
 import { clone } from '../lib/clone.js';
 import {
   ACTION_PROGRAM_SCHEMA_VERSION, DEFAULT_EFFORT_BY_LANE, TIME_BOX_MAX_MINUTES, validateActionProgram,
@@ -56,6 +57,8 @@ const STEP_KEYS = new Set([
   // `connectedTools: true` lets the worker start its login's MCP servers
   // (only a pool whose connector declares `connectedTools` can take the step).
   'connectedTools',
+  // `readOnly: true`: an analyze step whose worker cannot change files (read-only.js).
+  'readOnly',
 ]);
 // Present in the stored form; accepted on input only with the derived value.
 const DERIVED_KEYS = new Set(['purpose', 'ownedFiles', 'affects', 'role', 'evidenceFor', 'inputs', 'produces']);
@@ -503,6 +506,7 @@ export function normaliseProgramV3(input, runtime = {}) {
       if (writes) deliverable = { type: 'files' };
       else if (answer === undefined) deliverable = { type: 'report' };
     }
+    issues.push(...readOnlyStepIssues(raw, { at, lane, deliverable, platform: runtime.platform }));
     const role = deliverableTypeOf(deliverable) === 'outward' ? 'act' : undefined;
     const affects = writes || (Array.isArray(files) && files.length) ? [requirementId] : [];
     const dependsOn = idList(raw.dependsOn, `${at}.dependsOn`, issues);
@@ -747,6 +751,7 @@ export function normaliseProgramV3(input, runtime = {}) {
     if (step.answer !== undefined) out.answer = step.answer;
     if (step.raw.citations === false) out.citations = false;
     if (step.raw.connectedTools === true) out.connectedTools = true;
+    if (step.raw.readOnly === true) out.readOnly = true;
     if (step.raw.areaOf !== undefined) out.areaOf = clone(step.raw.areaOf);
     out.evidenceFor = [];
     out.inputs = [];
@@ -814,6 +819,7 @@ export function stepV3Facts(action) {
     retry: action.retry, files: [...(action.files ?? [])],
     ...(action.blindTo?.length ? { blindTo: [...action.blindTo] } : {}),
     ...(action.connectedTools === true ? { connectedTools: true } : {}),
+    ...(action.readOnly === true ? { readOnly: true } : {}),
     ...(action.answer !== undefined ? { answer: clone(action.answer) } : {}),
     ...(action.areaOf !== undefined ? { areaOf: clone(action.areaOf) } : {}),
   };

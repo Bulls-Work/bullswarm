@@ -51,7 +51,8 @@ function answerSchemaFileFor(outFile) {
 // How a cite must be written to be checked: said up front only when it will be.
 const CITATION_HINT = 'If your answer cites code as `path:LINE`, write the whole path, from the top folder of its repository or absolute, never a shortened one: Bullswarm opens each cited file, and a path that fits no file or several fails the answer.';
 
-export function answerInstruction(schemaText, answerFile, { citations = false } = {}) {
+export function answerInstruction(schemaText, answerFile, { citations = false, readOnly = false } = {}) {
+  if (readOnly) return readOnlyAnswerInstruction(schemaText, { citations });
   return [
     '## Required: typed final answer',
     `When you are done, write your final answer as a single JSON value to this file: ${answerFile}`,
@@ -63,6 +64,50 @@ export function answerInstruction(schemaText, answerFile, { citations = false } 
     ...(citations ? [CITATION_HINT] : []),
   ].join('\n');
 }
+
+// A read-only worker cannot write files: it ends its reply with one fenced
+// block labelled bullswarm-answer, and Bullswarm copies that JSON into the
+// answer file before the same check.
+export const ANSWER_BLOCK_LABEL = 'bullswarm-answer';
+const NO_ANSWER_BLOCK = `the reply has no \`\`\`${ANSWER_BLOCK_LABEL} block (a read-only worker gives its answer there)`;
+
+function readOnlyAnswerInstruction(schemaText, { citations }) {
+  return [
+    '## Required: typed final answer',
+    `You cannot write files. End your reply with your final answer as a single JSON value in one fenced block labelled ${ANSWER_BLOCK_LABEL}, like this:`,
+    '```' + ANSWER_BLOCK_LABEL,
+    '{ ... }',
+    '```',
+    `The block must contain only JSON, be at most ${ANSWER_MAX_LABEL}, and must satisfy this JSON Schema:`,
+    '```json',
+    schemaText,
+    '```',
+    `Bullswarm reads the last ${ANSWER_BLOCK_LABEL} block of your reply; other JSON in the reply is ignored.`,
+    ...(citations ? [CITATION_HINT] : []),
+  ].join('\n');
+}
+
+const ANSWER_BLOCK_OPEN = new RegExp('^[ \\t]*```' + ANSWER_BLOCK_LABEL + '[ \\t]*\\r?$', 'gm');
+const FENCE_CLOSE = /^[ \t]*`{3,}[ \t]*\r?$/m;
+const UNCLOSED_ANSWER_BLOCK = `the reply ends inside a \`\`\`${ANSWER_BLOCK_LABEL} block that is not closed (the reply was cut off)`;
+
+/**
+ * The last ```bullswarm-answer block of a reply as `{ text, unclosed }`:
+ * text null when there is none, or when the reply ends before that block's
+ * closing fence (`unclosed`). An earlier block never stands in for it.
+ */
+export function lastAnswerBlock(reply) {
+  const text = String(reply ?? '');
+  let open = null;
+  for (const match of text.matchAll(ANSWER_BLOCK_OPEN)) open = match;
+  if (!open) return { text: null, unclosed: false };
+  const bodyStart = text.indexOf('\n', open.index + open[0].length);
+  if (bodyStart < 0) return { text: null, unclosed: true };
+  const body = text.slice(bodyStart + 1);
+  const close = FENCE_CLOSE.exec(body);
+  return close ? { text: body.slice(0, close.index), unclosed: false } : { text: null, unclosed: true };
+}
+
 
 function answerFileMtime(file) {
   try { return statSync(file).mtimeMs; } catch { return null; }
@@ -116,7 +161,11 @@ export function checkAnswer({ answerFile, schemaFile, mtimeBefore = null }) {
 
 // The same-pool correction for an answer that failed its check. The next
 // attempt's own answer paragraph (with its new file) follows it.
-function answerCorrectionTask(verdict, { originalTask }) {
+function answerCorrectionTask(verdict, { originalTask, readOnly = false }) {
+  if (readOnly) {
+    const errors = verdict?.structured?.errors?.length ? verdict.structured.errors : [verdict?.why ?? 'the answer did not match its schema'];
+    return `${originalTask}\n\n${ANSWER_ERRORS_NOTE}\nYour ${ANSWER_BLOCK_LABEL} block failed its check:\n${errors.map((error) => `- ${oneLine(error)}`).join('\n')}\nEnd your reply with a corrected ${ANSWER_BLOCK_LABEL} block as described below; keep the rest of your work.`;
+  }
   const errors = verdict?.structured?.errors?.length ? verdict.structured.errors : [verdict?.why ?? 'the answer did not match its schema'];
   if (verdict?.failureKind === 'bad-citation') {
     return `${originalTask}\n\n${ANSWER_ERRORS_NOTE}\nYour answer cites files or lines that are not there:\n${errors.slice(1).map((error) => `- ${oneLine(error)}`).join('\n')}\nCheck each file:line you cite against the file, write its whole path (from the top folder of its repository, or absolute), fix or drop the bad ones, and write the corrected answer to the new answer file named below; keep the rest of your work.`;
@@ -161,18 +210,30 @@ export function stepAnswerHooks(action, { attempt = () => null, dirs = [], citat
   let bytes = 0;
   const checksCitations = citations !== false && action.citations !== false;
   let where = null;
+  const readOnly = action.readOnly === true;
   const answerBrief = ({ files, targetDir = null }) => {
     const answerFile = answerFileFor(files.outFile);
     const schemaFile = answerSchemaFileFor(files.outFile);
     writeFileSync(schemaFile, `${schemaText}\n`);
-    current = { answerFile, schemaFile, mtimeBefore: answerFileMtime(answerFile) };
+    current = { answerFile, schemaFile, mtimeBefore: readOnly ? null : answerFileMtime(answerFile) };
     where = { streamFile: files.streamFile ?? null, targetDir };
-    const text = answerInstruction(schemaText, answerFile, { citations: checksCitations });
+    const text = answerInstruction(schemaText, answerFile, { citations: checksCitations, readOnly });
     bytes = Buffer.byteLength(`\n\n${text}`, 'utf8');
     return text;
   };
-  const outputValidator = () => {
+  const outputValidator = (reply) => {
     if (!current) return { ok: false, errors: ['no answer file was named for this attempt'] };
+    if (readOnly) {
+      // The last labelled block of the reply becomes the answer file; none fails as schema.
+      const block = lastAnswerBlock(reply);
+      if (block.text == null) {
+        const why = block.unclosed ? UNCLOSED_ANSWER_BLOCK : NO_ANSWER_BLOCK;
+        const target = attempt();
+        if (target) target.answer = { file: current.answerFile, ok: false, value: null, errors: [why] };
+        return { ok: false, errors: [why], failureKind: 'schema', why: `structured output invalid: ${why}` };
+      }
+      writeFileSync(current.answerFile, block.text);
+    }
     const checked = checkAnswer(current);
     const record = {
       file: current.answerFile,
@@ -204,8 +265,10 @@ export function stepAnswerHooks(action, { attempt = () => null, dirs = [], citat
   // The validator reads the answer file, not the reply, so a provider stream
   // error after a valid fresh answer is recovered even when the reply is
   // empty (watchOnce canInspectRecoveredOutput).
-  outputValidator.readsFile = true;
-  return { outputValidator, correctionTask: answerCorrectionTask, answerBrief, briefBytes: () => bytes };
+  // A read-only step reads the reply, so an empty one is never recovered.
+  outputValidator.readsFile = !readOnly;
+  const correctionTask = readOnly ? (verdict, context) => answerCorrectionTask(verdict, { ...context, readOnly: true }) : answerCorrectionTask;
+  return { outputValidator, correctionTask, answerBrief, briefBytes: () => bytes };
 }
 
 const FLAGS = Object.freeze({

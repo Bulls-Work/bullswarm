@@ -133,7 +133,7 @@ export function evidenceItemLabel(item) {
 // Brief and env
 
 /** The §2.11 brief paragraph and its conditional lines. */
-export function evidenceBriefLines(items, { targetDir, checkerPath = CHECKER_PATH, role = null, privateWorkspace = false } = {}) {
+export function evidenceBriefLines(items, { targetDir, checkerPath = CHECKER_PATH, role = null, privateWorkspace = false, readOnly = false } = {}) {
   const list = Array.isArray(items) ? items : [];
   if (!list.length) return [];
   const lines = [`Bullswarm will run these after you finish, in ${targetDir}, and fails this step if any of them fails:`];
@@ -151,17 +151,18 @@ export function evidenceBriefLines(items, { targetDir, checkerPath = CHECKER_PAT
       // `--` only when a path starts with '-', so the usual line stays short.
       const dashes = [item.file, item.schema].some((path) => String(path).startsWith('-')) ? ' --' : '';
       const self = `node ${shellWord(checkerPath)}${flag}${dashes} ${shellWord(item.file)} ${shellWord(item.schema)}`;
-      lines.push(`- schema: ${item.file} must match the JSON schema ${item.schema} (check it yourself: ${self})`);
+      lines.push(readOnly ? `- schema: ${item.file} must match the JSON schema ${item.schema}` : `- schema: ${item.file} must match the JSON schema ${item.schema} (check it yourself: ${self})`);
     }
   }
-  lines.push('Run them yourself before you finish and fix what fails. Do not change what they check (tests, schemas, scripts) to make them pass. A check that modifies your deliverable fails.');
+  // A read-only worker cannot run them (D7).
+  if (!readOnly) lines.push('Run them yourself before you finish and fix what fails. Do not change what they check (tests, schemas, scripts) to make them pass. A check that modifies your deliverable fails.');
   if (list.some((item) => isOutputItem(item) || (item.type === 'command' && String(item.cmd).includes('BULLSWARM_STEP_OUTPUT')))) {
     lines.push('Checks that read your final response ($BULLSWARM_STEP_OUTPUT) can only run after you finish; make your final response exactly what they expect.');
   }
   if (role === 'act') {
     lines.push('Never repeat an action to make a check pass; a failed check goes to the caller, not back to you.');
   }
-  if (privateWorkspace) {
+  if (privateWorkspace && !readOnly) {
     lines.push('Only your territory files are merged back. Delete any file a check you ran created outside them before you finish, or the step fails as out of scope.');
   }
   return lines;
