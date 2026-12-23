@@ -27,3 +27,23 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # The site is published from main, so a page that does not build has to show
+  # before the merge.
+  docs-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install docs dependencies
+        working-directory: docs-site
+        run: npm ci
+
+      - name: Build the site
+        working-directory: docs-site
+        run: npm run build

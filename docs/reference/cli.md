@@ -1474,7 +1474,7 @@ Read-only.
 
 ### runs delete
 
-Permanently remove one run's directory (state, report, events, logs) and its goals/<runId> folder (goal text, result copy). Its counts in the history and the decision log stay.
+Permanently remove one run's directory (state, report, events, logs) and its `goals/<runId>` folder (goal text, result copy). Its counts in the history and the decision log stay.
 
 ```bash
 # Irreversible delete of a finished run directory.
