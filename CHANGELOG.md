@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.19 — Take a waiting step out of a run; a reading job shows its answer; a login is back right after you sign in
+
 - `workflow step cancel <runId> <step>` withdraws a step of a v3 run that is not running and has not finished, with `--with-dependents` the steps that depend on it too; until now only the whole run could be cancelled.
 - After a failed sign-in, `strategy unhold <pool> --yes` brings the login back at once, and `doctor` and a run that finds no free pool name that command. It said `pool-unheld` and changed nothing, so a login stayed out for up to an hour after a good sign-in.
 - `bullswarm run --lane analyze` prints the worker's answer after its `output:` line, each line behind a `|`, with keys hidden, up to 60 lines or 8,000 characters. It printed only where the file was. `--json` is unchanged.
