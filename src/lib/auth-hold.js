@@ -9,11 +9,13 @@
 // out of picks for 15 minutes, then 30, then 60 (the cap) for each further
 // auth failure after the hold ran out. A successful attempt clears it; a
 // successful meter read does not (meter and worker sign-in can disagree).
+// A person who has signed in again ends it with `strategy unhold <pool>`.
 // Pinned pools are still dispatched (dispatch-pools.js preparePools).
 
 import { upstreamGroupOf } from './state.js';
 
 export const AUTH_HOLD_MINUTES = [15, 30, 60];
+export const AUTH_HOLD_WORDS = 'sign-in failed at dispatch';
 
 const toMs = (value) => {
   const ms = typeof value === 'number' ? value : Date.parse(value ?? '');
@@ -73,6 +75,16 @@ export function activeAuthHolds(records, connectors, now) {
   return held;
 }
 
+/** The pools whose own hold keeps `pool` out: itself and its credential-group mates. */
+export function authHoldOwners(records, connectors, pool) {
+  const group = upstreamGroupOf(connectors[pool]);
+  return Object.keys(records ?? {}).filter((name) => records[name]?.authHold && connectors[name]
+    && (name === pool || (group && upstreamGroupOf(connectors[name]) === group)));
+}
+
+/** What to run after signing in again. */
+export const signedInAgain = (pool) => `bullswarm strategy unhold ${pool} --yes`;
+
 function ageText(ms) {
   const minutes = Math.max(0, Math.floor(ms / 60_000));
   if (minutes < 1) return `${Math.max(0, Math.floor(ms / 1000))}s`;
@@ -83,5 +95,5 @@ function ageText(ms) {
 export function authHoldText(hold, now = Date.now()) {
   const at = toMs(hold?.at);
   const age = at == null ? '' : ` ${ageText(now - at)} ago`;
-  return `sign-in failed at dispatch${age}, retry after ${hold?.until}`;
+  return `${AUTH_HOLD_WORDS}${age}, retry after ${hold?.until}`;
 }

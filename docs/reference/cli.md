@@ -342,6 +342,9 @@ or `held · login refused (no seat or plan), …`: no job goes to it, a pinned o
 included, for 15 minutes, then 30, then 60. After that one trial job goes
 (`one trial job running`), and its success ends the hold. `strategy unhold <pool>`
 ends it at once.
+A pool whose worker failed to sign in reads `sign-in failed at dispatch <age> ago, retry
+after <time>` and is left out for 15 minutes, then 30, then 60, also when its quota can be
+read. Sign in again, then `strategy unhold <pool> --yes` brings it back at once.
 A refusal whose reset the provider named outlives a successful meter read: a
 live reading (say 52% used) does not lift it, and routing, `pools --json`
 (`quotaRefusal`) and the dashboard keep showing the pool refused until that
