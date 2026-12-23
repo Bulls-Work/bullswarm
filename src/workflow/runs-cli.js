@@ -20,7 +20,7 @@ import { withV2Cancellation } from './v2-cancellation.js';
 // files support (legacyRunSummary), and `delete` still removes the directory.
 
 import { existsSync, lstatSync, realpathSync, rmSync, readFileSync } from 'node:fs';
-import { terminalText } from '../lib/terminal-text.js';
+import { terminalLine, terminalText } from '../lib/terminal-text.js';
 import { readJsonSafe } from '../lib/fsjson.js';
 import { dirname, join } from 'node:path';
 import { listRuns, resolveRunId, isOngoing, isLegacyRunDir, v2RunnerLiveness, readKernelStderrTail, runStartingFacts, startingRunLine } from './short-id.js';
@@ -295,7 +295,7 @@ function runsList(opts, { ensureHome } = {}) {
       // 0.27.0 never reads far enough into a legacy state.json to know it.
       say(
         `○  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} ` +
-        `${String(legacyRunName(r)).slice(0, 28).padEnd(28)} ${String(r.state?.status ?? 'unknown').padEnd(10)} ` +
+        `${terminalLine(String(legacyRunName(r))).slice(0, 28).padEnd(28)} ${String(r.state?.status ?? 'unknown').padEnd(10)} ` +
         `${humanAge(runStartedAt(r))}  legacy`,
       );
       continue;
@@ -314,7 +314,7 @@ function runsList(opts, { ensureHome } = {}) {
     const completed = r.state.actions?.filter((action) => ['succeeded', 'failed', 'blocked', 'cancelled'].includes(action.status)).length ?? 0;
     // Steps a plan revision removed are history, not part of the plan's size.
     const total = r.state.actions?.filter((action) => action.status !== 'removed').length ?? 0;
-    say(`${r.ongoing ? '●' : '○'}  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} ${goalColumnText(r.state.intent?.goal).slice(0, 28).padEnd(28)} ${status.padEnd(10)} ${`${completed}/${total}`.padStart(5)} actions  ${humanAge(runStartedAt(r))}`);
+    say(`${r.ongoing ? '●' : '○'}  ${(r.shortId ?? '------').padEnd(8)} ${r.runId.padEnd(28)} ${terminalLine(goalColumnText(r.state.intent?.goal)).slice(0, 28).padEnd(28)} ${status.padEnd(10)} ${`${completed}/${total}`.padStart(5)} actions  ${humanAge(runStartedAt(r))}`);
   }
   return 0;
 }

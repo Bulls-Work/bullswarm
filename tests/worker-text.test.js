@@ -4,6 +4,8 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, sta
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 import { hideKeys, stripControls, terminalLine, terminalText } from '../src/lib/terminal-text.js';
 import { runVerdictLines } from '../src/workflow/run-verdict.js';
@@ -200,4 +202,22 @@ test('a foreground workflow goal prints its reason without control characters or
   assert.ok(!text.includes('\u001b'), text);
   assert.ok(!text.includes(KEYS.github), text);
   assert.match(text, /reason: step failed \[hidden key\]/);
+});
+
+test('runs list cleans a goal before cutting it, so the columns stay in line', () => {
+  const home = mkdtempSync(join(tmpdir(), 'runs-list-'));
+  try {
+    const goals = { 'wf-plain': 'word '.repeat(8), 'wf-hostile': '\u001b[31mword\u001b[0m\u0007 '.repeat(8) };
+    for (const [id, goal] of Object.entries(goals)) {
+      const dir = join(home, 'workflows', id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'state.json'), JSON.stringify({ runId: id, workflow: goal, status: 'completed', startedAt: '2026-01-01T00:00:00.000Z' }));
+    }
+    const cli = fileURLToPath(new URL('../bin/bullswarm.js', import.meta.url));
+    const out = spawnSync(process.execPath, [cli, 'workflow', 'runs', 'list', '--all'], { encoding: 'utf8', env: { ...process.env, BULLSWARM_HOME: home } });
+    const rows = out.stdout.split('\n').filter((line) => line.includes('word'));
+    assert.equal(rows.length, 2, out.stdout + out.stderr);
+    assert.ok(!/[\u0007\u001b]/.test(out.stdout), out.stdout);
+    assert.equal(rows[0].indexOf('completed'), rows[1].indexOf('completed'), rows.join('\n'));
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
