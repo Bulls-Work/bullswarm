@@ -4,11 +4,11 @@ import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { assertCliAccess, assertLoginAccess, isBullswarmEntry, LoginAccessError, loginAccessRefusal, testHasOwnHome } from '../src/lib/login-access.js';
+import { assertCliAccess, assertLoginAccess, isBullswarmEntry, LoginAccessError, loginAccessRefusal, underNodeTest } from '../src/lib/login-access.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = join(ROOT, 'bin', 'bullswarm.js');
@@ -208,19 +208,87 @@ console.log(JSON.stringify({
   }
 });
 
-// A person's own node:test run may start Bullswarm: it must keep its logins
-// there. Only a stand-in home has no business with the real keychain.
-test('Bullswarm started by a test keeps its logins, and a stand-in home has no keychain', () => {
-  const account = scratch();
-  const home = scratch();
+// A person's own node:test run may start Bullswarm: it is then no test and
+// keeps its logins. Any other script, a stand-in home or an unknown account
+// home is a test, and has no keychain.
+test('one rule says what counts as a node test', () => {
+  const dir = scratch();
   try {
+    const account = join(dir, 'account');
+    const home = join(dir, 'home');
+    mkdirSync(account); mkdirSync(home);
+    const linkedBin = join(dir, 'bullswarm');
+    symlinkSync(BIN, linkedBin);
+    const linkedAccount = join(dir, 'account-link');
+    symlinkSync(account, linkedAccount);
+    const foreign = join(dir, 'script.mjs');
+    writeFileSync(foreign, '');
+    const env = { NODE_TEST_CONTEXT: 'child-v8' };
+    const base = { env, packageRoot: ROOT, accountHome: account };
+    const rows = [
+      ['own command with the real home', { argv1: BIN, home: account }, false],
+      ['mcp server with the real home', { argv1: MCP, home: account }, false],
+      ['own command through a symlink', { argv1: linkedBin, home: account }, false],
+      ['own command, home given through a symlink', { argv1: BIN, home: linkedAccount }, false],
+      ['own command with a stand-in home', { argv1: BIN, home }, true],
+      ['foreign script with the real home', { argv1: foreign, home: account }, true],
+      ['node -e with the real home', { argv1: undefined, home: account }, true],
+      ['unknown account home', { argv1: BIN, home: account, accountHome: null }, true],
+      ['variable not set, foreign script', { argv1: foreign, home, env: {} }, false],
+      ['variable not set, own command with a stand-in home', { argv1: BIN, home, env: {} }, false],
+    ];
+    for (const [name, input, expected] of rows) {
+      assert.equal(underNodeTest({ ...base, ...input }), expected, name);
+    }
+    assert.equal(underNodeTest(), true, 'this test itself is a node test');
     assert.equal(loginAccessRefusal({ argv1: BIN, path: join(account, '.claude'), accountHome: account }), null);
-    assert.equal(testHasOwnHome({ accountHome: account, home, testContext: true }), true);
-    assert.equal(testHasOwnHome({ accountHome: account, home: account, testContext: true }), false);
-    assert.equal(testHasOwnHome({ accountHome: account, home, testContext: false }), false, 'outside tests nothing changes');
-    assert.equal(testHasOwnHome({ accountHome: null, home, testContext: true }), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// End to end: the real CLI, started under NODE_TEST_CONTEXT with the
+// (pretend) account home as its home, lists the same pools as without it.
+test('bullswarm pools started by somebody\'s node test lists every login', () => {
+  const home = realpathSync(scratch());
+  const dir = realpathSync(scratch());
+  try {
+    const expiresAt = Date.now() + 24 * 3_600_000;
+    for (const [folder, token, uuid] of [['.claude', 'made-up-one', 'u-one'], ['.claude-two', 'made-up-two', 'u-two']]) {
+      mkdirSync(join(home, folder), { recursive: true });
+      writeFileSync(join(home, folder, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: token, refreshToken: `${token}-r`, expiresAt } }));
+      writeFileSync(join(home, folder, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: uuid } }));
+    }
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'u-one' } }));
+    const stubs = join(dir, 'stubs');
+    mkdirSync(stubs);
+    for (const name of ['claude', 'security', 'codex', 'agy', 'cmd', 'grok']) {
+      writeFileSync(join(stubs, name), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    }
+    const preload = join(dir, 'preload.mjs');
+    writeFileSync(preload, `
+import os from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+const real = os.userInfo();
+os.userInfo = () => ({ ...real, username: 'pretend', homedir: process.env.HOME });
+syncBuiltinESMExports();
+globalThis.fetch = async () => { throw new Error('no network in this test'); };
+`);
+    const pools = (extra) => {
+      const env = {
+        HOME: home, BULLSWARM_HOME: join(dir, 'bs'), TMPDIR: dir,
+        PATH: [stubs, dirname(process.execPath)].join(':'), ...extra,
+      };
+      const res = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, BIN, 'pools', '--json'], { env, encoding: 'utf8', timeout: 120_000 });
+      assert.equal(res.status, 0, res.stderr);
+      const out = JSON.parse(res.stdout);
+      const list = Array.isArray(out) ? out : out.pools;
+      return list.map((pool) => pool.name).sort();
+    };
+    const plain = pools({});
+    assert.ok(plain.includes('claude-code'), plain.join(', '));
+    assert.ok(plain.some((name) => name.startsWith('claude-code:')), `the extra login is a pool: ${plain.join(', ')}`);
+    assert.deepEqual(pools({ NODE_TEST_CONTEXT: 'child-v8' }), plain);
   } finally {
-    rmSync(account, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
