@@ -117,7 +117,7 @@ test('every v3 program in the public docs validates, and the validate output sho
       }
     });
   }
-  assert.equal(programs, 2, 'the loop in the guide and the gate in the reference');
+  assert.equal(programs, 3, 'the loop and the complete program in the guide, and the gate in the reference');
   assert.equal(quoted, 2);
 });
 

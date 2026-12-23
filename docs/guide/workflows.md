@@ -26,7 +26,7 @@ Start from the contract. It prints the program v3 format (`bullswarm.workflow.co
 
 ```bash
 # the v3 program format, its rules and an example that validates
-bullswarm workflow plan contract "Make the acme tests pass" --cwd /abs/path/to/acme --json
+bullswarm workflow plan contract "Make the acme tests pass" --cwd . --json
 ```
 
 `workflow goal` never plans on your behalf: with no `--program` it exits 2, launches nothing, and prints the commands that come next. To survey first, make the survey the first step and have the steps that need it depend on it. To have an agent plan, give a step an answer that is a list of steps and append them with `bullswarm workflow add <run> --from-answer <step>`. The preflight scout (`--scout`) and the dispatched Workflow Planner (`--orchestrator`) were removed in 0.38.0; their flags exit 2 with one sentence naming that replacement.
@@ -74,7 +74,8 @@ fails the step as it would outside a loop. A loop's `until` also takes a third
 form, `{"step": "review", "dry": 1}`: the loop ends after a review round that
 finds nothing new to fix ([Workflow program](/reference/program#fix-until-the-review-is-dry)).
 
-A loop that fixes until the tests pass:
+A loop that fixes until the tests pass. Save it as `loop.json` in a repository with an
+`npm test`:
 
 ```json
 {
@@ -83,12 +84,12 @@ A loop that fixes until the tests pass:
     {
       "id": "fix",
       "lane": "build",
-      "prompt": "In /private/tmp/v37fix/acme, `npm test` fails. Find the cause in src/ and fix it; do not change tests/. From round 2 on, the Previous round block lists what the last check saw: fix that."
+      "prompt": "In this repository, `npm test` fails. Find the cause in src/ and fix it; do not change tests/. From round 2 on, the Previous round block lists what the last check saw: fix that."
     },
     {
       "id": "check",
       "dependsOn": ["fix"],
-      "prompt": "In /private/tmp/v37fix/acme, run `npm test` and list every failing test with its first error line. Change no file.",
+      "prompt": "In this repository, run `npm test` and list every failing test with its first error line. Change no file.",
       "answer": {
         "type": "object",
         "required": ["problems"],
@@ -104,7 +105,7 @@ A loop that fixes until the tests pass:
 ```
 
 ```bash
-bullswarm workflow plan validate "Make the acme tests pass" --cwd=/private/tmp/v37fix/acme --program=/private/tmp/v37fix/loop.json
+bullswarm workflow plan validate "Make the acme tests pass" --cwd . --program loop.json
 ```
 
 ```text
@@ -113,10 +114,10 @@ bullswarm workflow plan validate "Make the acme tests pass" --cwd=/private/tmp/v
   check                    analyze/medium evidence=command answer after fix
   checks   not run · add --try-checks to run each command check once now against the current tree (it may take time and must not change files)
   loop until-green         steps fix, check · until check's evidence passed · at most 3 rounds
-  launch   bullswarm workflow goal 'Make the acme tests pass' --cwd /private/tmp/v37fix/acme --program /private/tmp/v37fix/loop.json --json
+  launch   bullswarm workflow goal 'Make the acme tests pass' --cwd /abs/path/to/acme --program /abs/path/to/acme/loop.json --json
 ```
 
-A gate that stops before publishing, validated the same way:
+A gate that stops before publishing ([its program](/reference/program#a-v3-example)), validated the same way:
 
 ```text
 ✓ program v3 valid: 2 steps, 1 gate, 0 loops (nothing launched)
@@ -173,9 +174,67 @@ What moves a waiting run:
 A v3 run's steps, gates and loops are never edited. `workflow add` appends steps, gates and loops without
 changing anything the run has, and reopens a finished run.
 
+## Validate, then launch
+
+`plan validate` runs the same checks as a launch and starts nothing. Exit 0 means valid; exit 2 prints every issue. A valid program can still carry advisories: advice, not refusal. First save your program as `plan.json`, for example [the one below](#a-complete-small-program).
+
+```bash
+# check the program before launching; nothing is dispatched
+bullswarm workflow plan validate "Add a --json flag to the list command, document it, and verify both" --cwd . --program plan.json --json
+
+# launch it; --watch follows progress here
+bullswarm workflow goal "Add a --json flag to the list command, document it, and verify both" --cwd . --program plan.json --watch
+```
+
+## A complete small program
+
+This is the `plan.json` for the commands above. It validates as it stands; before you launch it, put your own files, commands and prompts in. Two writers run at once on different files, and an independent check that does not see their own account of the work runs last:
+
+```json
+{
+  "schemaVersion": "bullswarm.workflow.program.v3",
+  "steps": [
+    {
+      "id": "code",
+      "phase": "build",
+      "lane": "build",
+      "files": ["src/list.js", "tests/list.test.js"],
+      "prompt": "In this repository, add a --json flag to the list command in src/list.js: it prints one JSON array of objects with name and size. Cover it in tests/list.test.js. Others work in this folder too: keep their edits.",
+      "evidence": [{ "type": "command", "cmd": "node --test tests/list.test.js" }]
+    },
+    {
+      "id": "docs",
+      "phase": "build",
+      "lane": "build",
+      "files": ["README.md"],
+      "prompt": "In this repository, document the list command's --json flag in README.md: it prints one JSON array of objects with name and size. Others work in this folder too: keep their edits."
+    },
+    {
+      "id": "verify",
+      "phase": "check",
+      "dependsOn": ["code", "docs"],
+      "blindTo": ["code", "docs"],
+      "effort": "high",
+      "prompt": "In this repository, run the list command with and without --json and compare what it prints with README.md. List every difference as a problem; passed is true only when there is none. Change no file.",
+      "answer": {
+        "type": "object",
+        "required": ["passed", "problems"],
+        "properties": {
+          "passed": { "type": "boolean" },
+          "problems": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "evidence": [{ "type": "command", "cmd": "npm test", "timeoutSec": 300 }]
+    }
+  ]
+}
+```
+
+Nothing is filled in inside a prompt. When writers can touch the same files, add a step after them that joins their work, and let the check depend on that step.
+
 ## v2 programs
 
-The rest of this page describes v2 programs (`bullswarm.workflow.program.v2`):
+The sections from here to [Steer a live run](#steer-a-live-run) describe v2 programs (`bullswarm.workflow.program.v2`):
 actions with requirement IDs, roles and kinds, and a review loop. Since 0.38.0
 a new run refuses a v2 program, and a run an earlier Bullswarm started is
 view-only: it still lists, shows, replays and counts as before, but resume,
@@ -258,98 +317,6 @@ A `kind` names a more exact nature. Each kind belongs to one role and keeps its 
 
 Give work steps a role. Keep commit, formatter and PR steps `kind: mechanical`, and use a kind for a `digest` or when you want its exact routing. A step whose declared deliverable was not produced fails as `not-produced`, and so does a build-lane step with no declared deliverable that changes no file and makes no commit. Stating `lane` and `effort` on every action is the other way to route; a role or `kind` outside these tables is a validation error, not a runtime failure. Reasoning depth is a third, independent decision: an action's optional `reasoning` field sets how hard the picked model thinks on that one action. Every field, default and gate is in [Program format](/reference/program#roles-and-deliverables).
 
-## Validate, then launch
-
-Validate is a dry run against the exact contract a launch would enforce — the same requirement ledger, the same validator. Exit 0 means valid; exit 2 prints every issue and launches nothing.
-
-```bash
-# check the program before launching; nothing is dispatched
-bullswarm workflow plan validate "1. Fix the parser. 2. Update the docs." --cwd /abs/path/to/repo --program plan.json --json
-
-# launch the same goal with the validated program; --watch follows progress here
-bullswarm workflow goal "1. Fix the parser. 2. Update the docs." --cwd /abs/path/to/repo --program plan.json --watch
-```
-
-Use exactly the same goal text for validate and launch: requirements are derived from the goal, and numbered clauses (`1.`, `2.`) become `requirement-1`, `requirement-2`, and so on — a goal with no numbered items is one `requirement-1`. Exit 0 carries an `advisories` array — `all-writers-high`, `docs-at-high`, `requirement-unchecked` — which is advice, not refusal.
-
-## A complete small program
-
-Goal: `1. Add --since to runs list. 2. Document it in README. 3. Write the run records file.`
-
-```json
-{
-  "schemaVersion": "bullswarm.workflow.program.v2",
-  "actions": [
-    {
-      "id": "since-flag",
-      "role": "produce",
-      "purpose": "Add --since to runs list with a unit test",
-      "dependsOn": [],
-      "affects": ["requirement-1"],
-      "ownedFiles": ["src/workflow/runs-cli.js", "tests/runs-list.test.js"],
-      "evidence": [{ "type": "command", "cmd": "node --test tests/runs-list.test.js" }],
-      "evidenceFor": [],
-      "prompt": "In <cwd>, add a --since <time> flag to `bullswarm workflow runs list` in src/workflow/runs-cli.js with a unit test in tests/runs-list.test.js. Others share this tree: preserve their edits and report any file you need outside your territory. Run `npm test` and quote the summary line."
-    },
-    {
-      "id": "readme",
-      "role": "produce",
-      "purpose": "Document --since in README",
-      "dependsOn": [],
-      "affects": ["requirement-2"],
-      "ownedFiles": ["README.md"],
-      "evidenceFor": [],
-      "prompt": "In <cwd>, document the --since <time> flag of `bullswarm workflow runs list` in the runs section of README.md, matching the style of the neighbouring flags. Edit README.md only."
-    },
-    {
-      "id": "records",
-      "role": "produce",
-      "deliverable": { "type": "data", "paths": ["out/records.json"] },
-      "purpose": "Write records that match the documented format",
-      "dependsOn": [],
-      "affects": ["requirement-3"],
-      "ownedFiles": ["out/records.json"],
-      "evidence": [{ "type": "schema", "file": "out/records.json", "schema": "schemas/record.json" }],
-      "evidenceFor": [],
-      "prompt": "In <cwd>, write out/records.json as records that match schemas/record.json."
-    },
-    {
-      "id": "integrate",
-      "role": "combine",
-      "deliverable": "files",
-      "purpose": "Reconcile both edits and run the full suite",
-      "dependsOn": ["since-flag", "readme"],
-      "affects": ["requirement-1", "requirement-2"],
-      "ownedFiles": [],
-      "evidenceFor": [],
-      "prompt": "In <cwd>, read both dependency outputs, resolve any shared-file requests they raised, make the README wording match the flag as implemented, run `npm test`, and quote the summary line."
-    },
-    {
-      "id": "verify",
-      "role": "check",
-      "route": { "independentOf": ["since-flag"] },
-      "effort": "high",
-      "purpose": "Independently confirm the flag works and is documented, and the records file exists",
-      "dependsOn": ["since-flag", "readme", "records", "integrate"],
-      "affects": [],
-      "ownedFiles": [],
-      "evidenceFor": ["requirement-1", "requirement-2", "requirement-3"],
-      "prompt": "In <cwd>, exercise `bullswarm workflow runs list --since <time> --json` against a fixture home with runs on both sides of the bound, check that README.md describes the flag and its accepted time forms, and check that out/records.json exists. Inspect only; try to break it."
-    }
-  ]
-}
-```
-
-`<cwd>` stands for your absolute repository path — nothing is substituted, so write the real path into every prompt. Three writers run at once, the integrator waits for the code and README writers, and the acceptance step runs last:
-
-```bash
-# validate the file above against the same goal text
-bullswarm workflow plan validate "1. Add --since to runs list. 2. Document it in README. 3. Write the run records file." --cwd /abs/path/to/repo --program plan.json --json
-
-# once it validates, launch it
-bullswarm workflow goal "1. Add --since to runs list. 2. Document it in README. 3. Write the run records file." --cwd /abs/path/to/repo --program plan.json --json
-```
-
 ## Steer a live run
 
 The plan is never frozen: you add steps with `workflow add` (above), and a step runs again with `workflow step rerun`. A v3 run's steps are never changed or removed. `plan export` and `plan revise`, which replaced a v2 run's whole plan, were removed in 0.38.0; they exit 2 with one sentence naming `workflow add` and `step rerun`.
@@ -390,10 +357,8 @@ comes back to you (see below). Only dependents wait; unrelated steps keep
 running. Saved runs show the rules they ran under.
 
 When a step needs you, the watch gives one block with the failure, each try,
-steps still running, dependents waiting on it, and four commands. The examples
-below are the block a saved v2 run printed; a v3 run's block offers
-`add steps` (`bullswarm workflow add <id> --steps <file.json>`) and
-`then wait` in place of `change the step` and `then edit it`. For example:
+steps still running, dependents waiting on it, and the commands you can choose
+from. For example:
 
 ```text
 ✗ variants needs you · command evidence failed after 1 retry
@@ -404,8 +369,8 @@ below are the block a saved v2 run printed; a v3 run's block offers
   still running: copy · waiting on this: pick
   your call:
     rerun elsewhere  bullswarm workflow step rerun <id> variants --avoid pool-a
-    change the step  bullswarm workflow plan export <id> --out plan.json
-      then edit it   bullswarm workflow plan revise <id> --program plan.json
+    add steps        bullswarm workflow add <id> --steps part.json
+      then wait      bullswarm workflow wait <id> <added ids>
     take over        output: <absolute output path>
     accept anyway    bullswarm workflow step accept <id> variants --reason "…"
   next: bullswarm workflow watch <id> --until trouble --after <sequence> --since <iso>
@@ -439,8 +404,8 @@ option:
   your call:
     rerun elsewhere  bullswarm workflow step rerun <id> build --avoid pool-a
     wait for it      after 2026-09-25T14:00:00.000Z: bullswarm workflow step rerun <id> build
-    change the step  bullswarm workflow plan export <id> --out plan.json
-      then edit it   bullswarm workflow plan revise <id> --program plan.json
+    add steps        bullswarm workflow add <id> --steps part.json
+      then wait      bullswarm workflow wait <id> <added ids>
     take over        output: <absolute output path>
     accept anyway    bullswarm workflow step accept <id> build --reason "…"
   next: bullswarm workflow watch <id> --until trouble --after <sequence> --since <iso>
@@ -465,7 +430,7 @@ Your choices after a usage limit, or with no pool free:
   when another pool can run the step now;
 - wait for it: after the `back at` time, run the printed `bullswarm workflow
   step rerun <id> <step>` yourself; nothing reruns it for you;
-- accept anyway, change the step, or take over, as for any other failure;
+- accept anyway, add steps, or take over, as for any other failure;
 - cancel the run: `bullswarm workflow cancel <id>`.
 
 A short "too many requests" rate limit is not a usage limit. It backs off on
@@ -521,7 +486,7 @@ and a cancelled one only `# status  cancelled`. The `--json` output is the same
 for every status.
 
 ```bash
-# the compact result: status, verified (v2), reason, every action with a v3 step's answer, usage, and next
+# the compact result: status, reason, every step (action) with its answer, proof, usage, and next
 bullswarm workflow runs result ab12cd --json --summary
 ```
 

@@ -13,7 +13,7 @@ After this page you can dispatch one bounded task with `bullswarm run`, pick the
 
 ```bash
 # one analysis task, routed and verified
-bullswarm run --lane analyze --add-dir ~/some-repo --prompt "Explain the parser" --json
+bullswarm run --lane analyze --add-dir . --prompt "Explain what this project does" --json
 ```
 
 `--lane` is required: `analyze` for exploration (the worker is asked not to change files, but it keeps your account's rights; see [What a worker can do](https://github.com/Bulls-Work/bullswarm#what-a-worker-can-do)), `build` for edits, `chore` for small mechanical work. Omitting it, or passing anything else, exits 2 before anything is routed or spawned.
@@ -47,7 +47,7 @@ The task itself is also accepted as trailing words: `bullswarm run --lane analyz
 
 ## Prove a run with a check
 
-Give a build run a command that shows the work is right. Bullswarm runs it after the worker, and the step passes only when it exits 0:
+Give a build run a command that shows the work is right. Bullswarm runs it after the worker, and the step passes only when it exits 0. Use your own task and your own check:
 
 ```bash
 bullswarm run --lane build --add-dir . --check 'npm test' "Fix the CSV quoting bug"
@@ -56,6 +56,7 @@ bullswarm run --lane build --add-dir . --check 'npm test' "Fix the CSV quoting b
 ## Read code you do not trust
 
 ```bash
+# put the folder you want read after --add-dir
 bullswarm run --lane analyze --read-only --add-dir ~/downloads/unknown-project "What does this project do, and what in it is dangerous?"
 ```
 
@@ -78,8 +79,9 @@ The worker gets tools to read, search and use the web, and nothing else. Claude 
 Use `--task-file` when the prompt is longer than a command line should hold. It is mutually exclusive with `--prompt` and with trailing task words; passing two sources exits 2 rather than guessing.
 
 ```bash
-# hand the delegate a task written in a file
-bullswarm run --lane build --add-dir ~/some-repo --task-file /tmp/refactor.md --json
+# write the task in a file, then hand it to the delegate
+echo "Explain in README.md how to run the tests. Change no other file." > /tmp/task.md
+bullswarm run --lane build --add-dir . --task-file /tmp/task.md --json
 ```
 
 ## Working directory
@@ -96,13 +98,13 @@ bullswarm run --lane build --add-dir . --dry-run "Refactor the loader"
 ```
 
 ```text
-OK [grok] most-behind capable pool (surplus -2.1)
-command: grok -p ~/.bullswarm/runs/task-1789546399287-2pxqk.md --model grok-4.6 --reasoning-effort high --output-format streaming-json
-forecast: inflight=0 5h ?%->?% expected=5.67m rate=unmeasured basis=bootstrap
-reasoning: high (connector)
+OK [grok] most-behind capable pool (surplus 0)
+command: grok -p ~/.bullswarm/workflows/<run>/task-task-attempt-1.md --reasoning-effort medium --output-format streaming-json
+forecast: inflight=0 5h ?%->?% expected=6m rate=unmeasured basis=none
+reasoning: medium (connector)
 ```
 
-`forecast` is the projection routing decided on: how many agents that pool already carries, where its 5-hour window is expected to land after this task, how many minutes the task is expected to take, the measured burn rate, and where the estimate came from.
+`forecast` is the projection routing decided on: how many agents that pool already carries, where its 5-hour window is expected to land after this task, how many minutes the task is expected to take, the measured burn rate, and where the estimate came from (`none` until there are readings).
 
 ## What each verdict asks you to do
 
@@ -127,7 +129,7 @@ A run is a one-step workflow: `runId` names it, and `bullswarm workflow runs sho
 
 ## Re-judge saved outputs
 
-`bullswarm health` re-runs the verify gate over every saved `out-*` file and reports outputs logged as failures that now pass.
+`bullswarm health` re-runs the verify gate over the `out-*` files in `~/.bullswarm/runs/` and reports outputs logged as failures that now pass. Only versions before 0.37.0 saved there; it does not read the outputs of newer runs, under `~/.bullswarm/workflows/`.
 
 ```bash
 # human summary

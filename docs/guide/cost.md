@@ -124,7 +124,8 @@ overrides a bundled or detected plan price, and `unknown` clears it back to an
 unknown price:
 
 ```bash
-bullswarm strategy set-subscription <pool> --monthly-usd <amount>
+# a pool id from `bullswarm pools`, and what you pay for it each month
+bullswarm strategy set-subscription claude-code --monthly-usd 200
 ```
 
 The value is stored in `state.strategy.subscriptions[pool].monthlyPriceUsd`.
@@ -166,10 +167,13 @@ is the manual full backfill, and `workflow reprice --incremental` runs the
 automatic pass by hand:
 
 ```bash
-bullswarm workflow reprice [--apply] [--since <date>|--all] [--pool <name>] [--json]
+# preview the last 30 days; nothing is written
+bullswarm workflow reprice
+# preview one pool from a date on
+bullswarm workflow reprice --since 2026-09-18 --pool claude-code
 ```
 
-The default is a dry run over terminal V2 runs. `--since` is inclusive on
+The default is a dry run over finished workflow runs. `--since` is inclusive on
 `startedAt`; `--pool` is an exact pool-name filter. Provider-reported tokens are
 kept and repriced against the current card. The default scan covers the last
 30 days; pass `--all` to override it. A single bounded head/tail index is built
