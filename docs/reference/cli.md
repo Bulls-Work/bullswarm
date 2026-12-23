@@ -1318,6 +1318,34 @@ bullswarm workflow step accept ab12cd verify --requirement requirement-2 --reaso
 Accepting a failed step lets its dependents run. A later rerun clears the
 acceptance. An isolated writer whose work was never merged cannot be accepted.
 
+### step cancel
+
+Withdraw a step of a v3 run that has not started (pending, ready or blocked),
+for example one you added with `workflow add` and no longer need. It never
+runs, its status becomes `removed`, it does not count toward the result, and
+its history stays.
+
+```bash
+bullswarm workflow step cancel ab12cd check-f2
+bullswarm workflow step cancel ab12cd check-f2 --with-dependents --json
+```
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `--with-dependents` | also withdraw every step that depends on it, directly or through others, in the same revision | refuse when anything depends on it |
+| `--wait <seconds>` | wait for a live kernel to apply the revision | `120` |
+| `--json` | `{action: "workflow-step-cancel", status, runId, shortId, step, withdrawn, dependents, programRevision, next}` | `– <step> withdrawn before it started`, one line per step |
+
+It exits 1 and changes nothing for a running step (use `step restart`, or
+`workflow cancel` for the whole run), a step that has already run, a finished
+run, a step in a loop, a loop's until step, an area reviewer, a step a gate's
+`when` reads, and a step that steps, gates or loops depend on (each is named;
+`--with-dependents` takes the dependent steps, never a gate, a loop or a step
+that has started). A remaining step's `dependsOn` is never edited. The kernel
+checks the request again when it applies it, so a step that started in
+between is not withdrawn. `workflow add` refuses a withdrawn id. Withdrawing
+the last unfinished step lets the run finish; a paused run stays paused.
+
 ### step restart
 
 Stop one currently running step and put it straight back in the queue with the

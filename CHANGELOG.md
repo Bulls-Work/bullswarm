@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `workflow step cancel <runId> <step>` withdraws a step of a v3 run that has not started, with `--with-dependents` the steps that depend on it too; until now only the whole run could be cancelled.
 - `workflow wait` ends with exit 1 (`status` `deleted`) and says so when its run is deleted, as `workflow watch` does. It waited forever without a word.
 - `workflow watch` no longer takes a run folder it cannot read for a deleted one, and with a long `--interval` it notices a deleted run within about a second of its next look.
 

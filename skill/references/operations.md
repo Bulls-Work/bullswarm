@@ -29,7 +29,15 @@ bullswarm workflow continue <shortId> <loop> [--rounds <1-5>]                   
 # by default (--out-of-rounds end) a run never waits here: the loop ends by itself (rounds-spent, condition not met), a dry loop's findings are in the result, and the steps behind it run; --out-of-rounds wait parks it
 bullswarm workflow step rerun <shortId> <step> [--avoid <pool>]                        # run a step again with its handoff
 bullswarm workflow step accept <shortId> <step> --reason '<why>'                       # keep a failed step, as your choice
+bullswarm workflow step cancel <shortId> <step> [--with-dependents]                    # withdraw a step that has not started
 ```
+
+**step cancel** withdraws a step that has not started, such as one added with
+`add` that you no longer need: it never runs and does not count toward the
+result. It is refused for a running or finished step, a step in a loop or one
+a gate's `when` reads, and a step that others depend on unless
+`--with-dependents` takes those steps too (never a gate or loop). The id
+cannot be added again.
 
 **add** appends a fragment: new steps, gates or loops whose ids the run does
 not have. They may depend on existing steps, gates and loops (a loop's steps
