@@ -42,8 +42,9 @@ function keyRows(rowLength, count) {
 }
 
 // Where a key written on one line begins, its breaks spelled as \n before the
-// END mark; null when `text` does not end in one.
-function inlineKeyStart(text) {
+// END mark; null when `text` does not end in one. `cut`: the text may begin in
+// the middle of a row.
+function inlineKeyStart(text, cut) {
   const parts = text.split(/((?:\\{1,4}[rn]){1,2})/); // row, break, row, break, …
   if (parts.length < 3 || parts.at(-1) !== '') return null;
   const count = (parts.length - 1) / 2;
@@ -52,8 +53,8 @@ function inlineKeyStart(text) {
   const row = (index) => (index < 0 ? '' : index ? parts[index * 2] : parts[0].slice(opening.length));
   let first = count - keyRows((index) => keyLength(row(index)), count);
   if (first === count) return null;
-  // What a cut left of the row before.
-  if (first === 1 && KEY_ONLY.test(row(0)) && mixed(row(0))) first = 0;
+  // What a cut left of the row before; after a quote it is a word.
+  if (cut && first === 1 && !opening && KEY_ONLY.test(row(0)) && mixed(row(0))) first = 0;
   return first ? parts.slice(0, first * 2).join('').length : opening.length;
 }
 
@@ -74,7 +75,7 @@ function hideKeyEnds(text) {
     if (!end) { out.push(line); continue; }
     const before = line.slice(0, end.index);
     const after = line.slice(end.index + end[0].length).trimEnd();
-    const inline = inlineKeyStart(before);
+    const inline = inlineKeyStart(before, out.length === 0);
     if (inline != null) { out.push(`${line.slice(0, inline)}${HIDDEN}${after}`); continue; }
     const start = shape(before);
     const first = out.length - keyRows((index) => (

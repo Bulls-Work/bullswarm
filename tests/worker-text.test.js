@@ -262,6 +262,10 @@ test('ordinary lines near the END mark of a private key stay', () => {
     `digest:\n${sha}${sha}\nthe file must end with ${end}`,
   ]) assert.equal(hideKeys(text), text);
   assert.equal(hideKeys(`Results\n${'MIIEfak3'.repeat(8)}\n${end}`), 'Results\n[hidden key]');
+  const row = 'MIIEfak3'.repeat(8);
+  assert.equal(hideKeys(`{"msg":"Step2\\n${row}\\n${end}"}`), '{"msg":"Step2\\n[hidden key]"}');
+  assert.equal(hideKeys(`a\nStep2\\n${row}\\n${end}`), 'a\nStep2\\n[hidden key]');
+  assert.equal(hideKeys(`${row.slice(0, 20)}\\n${row}\\n${end}`), '[hidden key]');
   const start = Date.now();
   hideKeys(`${`${'MIIEfak3'.repeat(8)}\n`.repeat(16000)}${end}\n${'A'.repeat(1_000_000)} ${end}`);
   hideKeys(`${'AAAA\\n'.repeat(4000)}${end}`);
