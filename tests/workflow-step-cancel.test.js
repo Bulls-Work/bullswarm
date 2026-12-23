@@ -344,3 +344,134 @@ test('help names step cancel in the step overview and has its own page', () => {
   const usage = spawnSync(process.execPath, [cli, 'workflow', 'step', 'cancel', 'ab12cd'], { encoding: 'utf8', env });
   assert.equal(usage.status, 2);
 });
+
+// Repairs after an outside reading (findings 1 to 10).
+
+const cliRun = (f, args, extraEnv = {}) => spawnSync(process.execPath, [cli, 'workflow', ...args], { encoding: 'utf8', env: { ...cliEnv(f), ...extraEnv } });
+
+test('a worker may not withdraw a step of a run it did not start: exit 2, nothing changed', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, parkedProgram(), fakeDispatch());
+  const before = readFileSync(join(run.runDir, 'state.json'), 'utf8');
+  const out = cliRun(f, ['step', 'cancel', run.shortId, 'extra'], { BULLSWARM_DEPTH: '1', BULLSWARM_WORKER: 'wf-other-aaaaaa/some-step' });
+  assert.equal(out.status, 2, out.stdout + out.stderr);
+  assert.match(out.stderr, /refused: this command runs inside a Bullswarm worker/);
+  assert.equal(readFileSync(join(run.runDir, 'state.json'), 'utf8'), before);
+});
+
+test('an unknown flag or an extra word after the step is a usage error: exit 2, nothing changed', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, parkedProgram(), fakeDispatch());
+  const before = readFileSync(join(run.runDir, 'state.json'), 'utf8');
+  const flag = cliRun(f, ['step', 'cancel', run.shortId, 'extra', '--dry-run']);
+  assert.equal(flag.status, 2, flag.stdout + flag.stderr);
+  assert.match(flag.stderr, /unknown flag --dry-run/);
+  const word = cliRun(f, ['step', 'cancel', run.shortId, 'extra', 'report']);
+  assert.equal(word.status, 2, word.stdout + word.stderr);
+  assert.match(word.stderr, /usage: bullswarm workflow step cancel/);
+  assert.equal(readFileSync(join(run.runDir, 'state.json'), 'utf8'), before);
+});
+
+test('a withdrawal that would leave no live step is refused, in the CLI check and when the kernel applies it', async (t) => {
+  const f = fixture(t);
+  const program = { schemaVersion: V3, steps: [{ id: 'only', dependsOn: ['go'], prompt: 'Read the acme notes.' }, { id: 'next', dependsOn: ['only'], prompt: 'Summarise.' }], gates: [{ id: 'go', note: 'Start when ready' }] };
+  const run = await launch(f, program, fakeDispatch());
+  const before = readFileSync(join(run.runDir, 'state.json'), 'utf8');
+  const refused = await cancel(f, run.shortId, 'only', { withDependents: true });
+  assert.equal(refused.code, 1, JSON.stringify(refused));
+  assert.match(refused.why, new RegExp(`bullswarm workflow cancel ${run.shortId}`));
+  assert.equal(readFileSync(join(run.runDir, 'state.json'), 'utf8'), before, 'nothing changed');
+  const state = readState(run);
+  const request = createRevisionRequest({ baseRevision: state.program.revision, program: exportV2Plan(state).program, rerun: [], steeringIds: [], withdraw: ['only', 'next'] }, { source: 'step-cancel' });
+  const plan = planV2Revision(state, request);
+  assert.equal(plan.ok, false);
+  assert.ok(plan.issues.some((issue) => issue.includes(`bullswarm workflow cancel ${run.shortId}`)), plan.issues.join('; '));
+  const one = await cancel(f, run.shortId, 'next');
+  assert.equal(one.status, 'applied', 'one live step remains');
+});
+
+test('queued withdrawals are judged on the plan as it is now, never on their own copy of it', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, parkedProgram(), fakeDispatch());
+  const queuedAt = readState(run);
+  const request = (ids) => createRevisionRequest({ baseRevision: queuedAt.program.revision, program: exportV2Plan(queuedAt).program, rerun: [], steeringIds: [], withdraw: ids }, { source: 'step-cancel' });
+  const apply = (req) => reviseV2Program({ bullswarmDir: f.bullswarmDir, runId: run.runId, request: req, waitMs: 0 });
+  const first = await apply(request(['report']));
+  assert.equal(first.status, 'applied', JSON.stringify(first.record));
+  const second = await apply(request(['extra']));
+  assert.equal(second.status, 'applied', JSON.stringify(second.record));
+  const twice = await apply(request(['extra']));
+  assert.equal(twice.status, 'rejected');
+  assert.deepEqual(twice.record.issues, [`run ${run.shortId} has no step "extra"`]);
+  // A step added meanwhile that depends on the withdrawn one.
+  const g = fixture(t);
+  const other = await launch(g, parkedProgram(), fakeDispatch());
+  const at = readState(other);
+  const late = createRevisionRequest({ baseRevision: at.program.revision, program: exportV2Plan(at).program, rerun: [], steeringIds: [], withdraw: ['extra'] }, { source: 'step-cancel' });
+  const added = await addV3Steps({ bullswarmDir: g.bullswarmDir, token: other.shortId, fragment: { steps: [{ id: 'n1', dependsOn: ['extra'], prompt: 'More.' }] }, waitMs: 0, relaunch: noRelaunch });
+  assert.equal(added.status, 'applied', JSON.stringify(added));
+  const rejected = await reviseV2Program({ bullswarmDir: g.bullswarmDir, runId: other.runId, request: late, waitMs: 0 });
+  assert.equal(rejected.status, 'rejected');
+  assert.match(rejected.record.issues.join('; '), /n1 \(pending\) depends on extra/);
+  for (const issue of [...twice.record.issues, ...rejected.record.issues]) assert.doesNotMatch(issue, /export|plan revise/);
+});
+
+test('when the withdrawal applied but the relaunch failed, the result keeps withdrawn, dependents, programRevision and next', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, parkedProgram(), fakeDispatch());
+  const result = await cancel(f, run.shortId, 'extra', { relaunch: async () => { throw new Error('the kernel did not start'); } });
+  assert.equal(result.code, 1);
+  assert.equal(result.status, 'error');
+  assert.match(result.why, /the kernel did not start/);
+  assert.deepEqual(result.withdrawn, ['extra']);
+  assert.deepEqual(result.dependents, []);
+  assert.equal(result.programRevision, readState(run).program.revision);
+  assert.equal(result.next.watch, `bullswarm workflow watch ${run.shortId} --until trouble`);
+});
+
+test('a refusal for an unknown or already withdrawn step carries runId, shortId, step, withdrawn and dependents', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, parkedProgram(), fakeDispatch());
+  assert.equal((await cancel(f, run.shortId, 'extra')).status, 'applied');
+  for (const step of ['extra', 'nope']) {
+    const result = await cancel(f, run.shortId, step);
+    assert.equal(result.code, 1);
+    assert.equal(result.why, `run ${run.shortId} has no step "${step}"`);
+    assert.equal(result.runId, run.runId);
+    assert.equal(result.shortId, run.shortId);
+    assert.equal(result.step, step);
+    assert.deepEqual(result.withdrawn, []);
+    assert.deepEqual(result.dependents, []);
+  }
+});
+
+test('withdrawn steps count in no total: rollup, runs show and runs result', async (t) => {
+  const f = fixture(t);
+  const run = await launch(f, parkedProgram(), fakeDispatch());
+  assert.equal((await cancel(f, run.shortId, 'extra')).status, 'applied');
+  await continueV2Run({ bullswarmDir: f.bullswarmDir, token: run.shortId, nodeId: 'review', waitMs: 0, relaunch: noRelaunch });
+  const done = await resume(f, run.runId, fakeDispatch());
+  assert.equal(done.result.status, 'completed', done.result.reason);
+  const rollup = JSON.parse(readFileSync(join(run.runDir, 'rollup.json'), 'utf8'));
+  assert.deepEqual(rollup.steps, { done: 2, total: 2 });
+  const show = cliRun(f, ['runs', 'show', run.shortId]);
+  assert.match(show.stdout, /# actions {2}2\/2 succeeded/);
+  assert.match(show.stdout, /extra/, 'the step list still shows it');
+  const result = cliRun(f, ['runs', 'result', run.shortId]);
+  assert.match(result.stdout, /# actions {2}2\n/);
+});
+
+test('a withdrawn step with earlier attempts says they stay in the record, singular and plural', async (t) => {
+  const { withdrawnLine } = await import('../src/workflow/cli-step-verbs.js');
+  assert.equal(withdrawnLine('a', 0), '– a withdrawn before it started');
+  assert.equal(withdrawnLine('a', 1), '– a withdrawn; its 1 earlier attempt stays in the record');
+  assert.equal(withdrawnLine('a', 2), '– a withdrawn; its 2 earlier attempts stay in the record');
+  const f = fixture(t);
+  const program = parkedProgram();
+  program.steps.push({ id: 'flaky', dependsOn: ['find'], prompt: 'Try the acme notes.', retry: 0 });
+  const run = await launch(f, program, fakeDispatch((id) => (id === 'flaky' ? { fail: 'process' } : {})));
+  assert.equal((await rerunV2Step({ bullswarmDir: f.bullswarmDir, token: run.shortId, stepId: 'flaky', waitMs: 0, relaunch: noRelaunch })).status, 'applied');
+  const result = await cancel(f, run.shortId, 'flaky');
+  assert.equal(result.status, 'applied', JSON.stringify(result));
+  assert.deepEqual(result.earlierAttempts, { flaky: 1 });
+});
