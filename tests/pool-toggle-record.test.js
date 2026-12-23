@@ -327,6 +327,75 @@ autoSetup(process.env.BULLSWARM_HOME, { reason: 'flag' });`);
   }
 });
 
+test('setup leaves off every pool a person turned off, and names it', async () => {
+  const { autoSetup } = await import('../src/setup.js');
+  const { setPoolEnabled } = await import('../src/lib/pool-toggle.js');
+  const { loadState, saveState } = await import('../src/lib/state.js');
+  const home = echoHome({ echo: { enabled: false }, unrecorded: { enabled: false } });
+  try {
+    const entry = (name, pools = [name]) => ({
+      file: name, name, pools, broken: false, discovered: true, installed: true, loggedIn: true, lanes: ['analyze'], costRank: 3, health: 'default', bin: name,
+    });
+    const found = [entry('refused'), entry('configured'), entry('pair', ['pair', 'pair:two']), entry('gone'), entry('unrecorded'), entry('fresh')];
+    const state = loadState(home);
+    setPoolEnabled(state, 'refused', false, { via: 'set-provider', reason: 'Off for good.', now: Date.parse('2026-12-22T10:26:00Z'), by: 'alice' });
+    setPoolEnabled(state, 'configured', false, { via: 'tui' });
+    setPoolEnabled(state, 'pair', true, { via: 'setup' });
+    setPoolEnabled(state, 'pair:two', false, { via: 'configure' });
+    setPoolEnabled(state, 'gone', false, { via: 'auto-setup', reason: 'setup --yes: not detected on this machine' });
+    saveState(home, state);
+    const before = readState(home).strategy.poolToggles;
+    for (let i = 0; i < 2; i += 1) {
+      const r = autoSetup(home, { reason: 'flag', discover: () => found });
+      // What automatic setup turned off itself comes back with its program.
+      assert.deepEqual(r.enabledPools, ['pair', 'gone', 'fresh']);
+      assert.deepEqual(r.leftOff.map((x) => x.pool), ['refused', 'configured', 'pair:two', 'unrecorded']);
+      assert.deepEqual(r.leftOff[0].toggle, before.refused.latest);
+      assert.equal(r.leftOff[3].toggle, null);
+      assert.deepEqual(r.routingTable.analyze.order, ['pair', 'gone', 'fresh']);
+    }
+    const after = readState(home);
+    assert.deepEqual(Object.entries(after.pools).filter(([, p]) => p.enabled).map(([name]) => name).sort(), ['fresh', 'gone', 'pair']);
+    for (const pool of ['refused', 'configured', 'pair:two']) assert.deepEqual(after.strategy.poolToggles[pool], before[pool]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('setup --yes prints the pools it leaves off; in the wizard Enter leaves them off and y turns them on', () => {
+  const home = echoHome();
+  try {
+    const own = (name, bin) => writeFileSync(join(home, 'connectors', `${name}.json`), JSON.stringify({
+      name, bin, lanes: ['analyze'], costRank: 3, spawn: { cmd: [bin, '--version'] },
+    }));
+    own('mine', 'node');
+    const on = () => readState(home).pools.mine.enabled;
+    assert.match(run(home, ['setup', '--yes']).stdout, /enabled mine/);
+    assert.equal(run(home, ['strategy', 'set-provider', 'mine', 'off', '--reason', 'Off for good.', '--yes']).status, 0);
+    const text = run(home, ['setup', '--yes']).stdout;
+    assert.match(text, /left off: mine, disabled since .*: Off for good\. · turn on: bullswarm strategy set-provider mine on --yes/);
+    assert.equal(on(), false);
+    const setupUrl = new URL('../src/setup.js', import.meta.url).href;
+    const wizard = (answer) => runSetup(home, `import { runWizard } from ${JSON.stringify(setupUrl)};
+process.exitCode = await runWizard(process.env.BULLSWARM_HOME);`, `n\n${answer}\nagent\nn\n`); // n: the echo fixture
+    own('later', 'no-such-program-here');
+    const kept = wizard('');
+    assert.match(kept.stdout, /mine is disabled since .*: Off for good\./);
+    assert.equal(on(), false);
+    // The wizard did not ask about a program that is not there, so that is
+    // no person's choice: the pool comes on once the program is.
+    assert.equal(readState(home).pools.later.enabled, false);
+    own('later', 'node');
+    assert.match(run(home, ['setup', '--yes']).stdout, /enabled later\n/);
+    assert.equal(on(), false);
+    rmSync(join(home, 'connectors', 'later.json')); // one question less
+    wizard('y');
+    assert.equal(on(), true);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('the setup wizard records via setup for the pools it changes', () => {
   const home = echoHome({ echo: { enabled: false } });
   try {

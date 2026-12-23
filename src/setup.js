@@ -23,7 +23,7 @@ import {
   DECISION_LOG_LIVE_LIMIT, compactDecisionLog, loadState, readDecisionLog,
   readHomeMigrations, recordHomeMigrations, updateState,
 } from './lib/state.js';
-import { setPoolEnabled } from './lib/pool-toggle.js';
+import { disabledSinceText, keptOff, latestPoolToggle, setPoolEnabled } from './lib/pool-toggle.js';
 import {
   STRATEGY_TIERS, getStrategyReasoning, setStrategyReasoning, rungsFor, formatRungEvidence,
   getRecommendedReasoning, knownModelsDiscovery, needsNewPoolDiscovery, seedCandidatePool, applyNewPoolSeeds,
@@ -458,9 +458,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
     && (!programMissing(d) || providerPoolNames(d).some(inUse)));
   const found = new Set(usable.map((d) => d.name));
   const enabled = new Set(usable.flatMap((d) => providerPoolNames(d)));
-
-  const chosen = discovered.filter((d) => found.has(d.name));
-  const table = suggestRoutingTable(chosen);
+  const leftOff = [];
 
   mkdirSync(join(bullswarmDir, 'connectors'), { recursive: true });
   let preloadedConnectors = null;
@@ -481,6 +479,11 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
     // why: a re-run that no longer finds a CLI disables its pool here.
     // Every pool of a provider follows it: a sibling pool (agy:claude) is
     // never left on for a CLI that is not there, nor off for one that is.
+    // A pool a person turned off stays off; the caller is told which.
+    for (const pool of [...enabled].filter((name) => keptOff(state, name))) {
+      enabled.delete(pool);
+      leftOff.push({ pool, toggle: latestPoolToggle(state, pool) });
+    }
     for (const d of discovered.filter((x) => !x.broken && !x.shadowed)) {
       const on = found.has(d.name);
       let why = 'not detected on this machine';
@@ -488,6 +491,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       else if (d.testFixture && d.discovered) why = 'a test fixture, never turned on by automatic setup';
       else if (programMissing(d)) why = 'its folder is here, its program is not on the PATH';
       for (const pool of providerPoolNames(d)) {
+        if (leftOff.some((x) => x.pool === pool)) continue;
         setPoolEnabled(state, pool, on, {
           via: 'auto-setup',
           reason: `${source}: ${why}`,
@@ -513,6 +517,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       }
     }
   });
+  const table = suggestRoutingTable(usable.filter((d) => providerPoolNames(d).some((pool) => enabled.has(pool))));
   writeFileSync(
     join(bullswarmDir, 'routing.json'),
     `${JSON.stringify(table, null, 2)}\n`,
@@ -523,6 +528,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
     initialized: true,
     reason,
     enabledPools: [...enabled],
+    leftOff,
     discoveredCount: usable.length,
     repaired,
     routingTable: table,
@@ -740,17 +746,24 @@ export async function runWizard(bullswarmDir, opts = {}) {
     console.log(
       `  ${d.name.padEnd(14)} ${d.discovered ? 'found' : 'not found'}  ${meter}${d.testFixture ? '  TEST FIXTURE' : ''}${d.hint ? `  (${d.hint})` : ''}`,
     );
+    for (const pool of d.testFixture ? [] : providerPoolNames(d).filter((name) => keptOff(state, name))) {
+      console.log(`  ${''.padEnd(14)} ${pool} is disabled${disabledSinceText(latestPoolToggle(state, pool))}`);
+    }
   }
   console.log('');
 
   // 2. Toggle pools
   const enabled = [];
   for (const d of discovered.filter((x) => !x.broken && x.discovered)) {
+    // Enter keeps a provider off that a person turned off.
+    const off = !d.testFixture && providerPoolNames(d).every((pool) => keptOff(state, pool));
     const prompt = d.testFixture
       ? `enable ${d.name} test fixture? [y/N] `
-      : `enable ${d.name}? [Y/n] `;
+      : off
+        ? `enable ${d.name} (disabled)? [y/N] `
+        : `enable ${d.name}? [Y/n] `;
     const ans = (await rl.question(prompt)).trim().toLowerCase();
-    if (d.testFixture ? (ans === 'y' || ans === 'yes') : ans !== 'n') enabled.push(d.name);
+    if (d.testFixture || off ? (ans === 'y' || ans === 'yes') : ans !== 'n') enabled.push(d.name);
   }
 
   if (enabled.length === 0) {
@@ -773,9 +786,16 @@ export async function runWizard(bullswarmDir, opts = {}) {
     fresh.config ??= {};
     fresh.config.testFixturesMigrated = true;
     for (const d of discovered.filter((x) => !x.broken && !x.shadowed)) {
+      // The question was about the provider: one of its pools that a person
+      // turned off stays off, unless all were off and the answer was yes.
+      const allOff = providerPoolNames(d).every((pool) => keptOff(fresh, pool));
       for (const pool of providerPoolNames(d)) {
+        if (!allOff && keptOff(fresh, pool)) continue;
         setPoolEnabled(fresh, pool, enabled.includes(d.name), {
-          via: 'setup', onlyIfChanged: true, defaultEnabled: d.testFixture !== true,
+          // Nobody was asked about an agent that is not there: that is no
+          // person's choice, so a later setup may turn it on.
+          ...(d.discovered ? { via: 'setup' } : { via: 'auto-setup', reason: 'setup --wizard: not detected on this machine' }),
+          onlyIfChanged: true, defaultEnabled: d.testFixture !== true,
         });
       }
     }

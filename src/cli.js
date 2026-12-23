@@ -780,6 +780,9 @@ async function cmdSetup(opts) {
     if (opts.json) console.log(JSON.stringify({ ok: true, mode: 'auto', ...r, strategy, integration }, null, 2));
     else {
       console.log(withPoolLabels(`setup complete (${r.reason}): enabled ${r.enabledPools.join(', ')}`, getBullswarmDir()));
+      for (const { pool, toggle } of r.leftOff) {
+        console.log(withPoolLabels(`left off: ${pool}, disabled${disabledSinceText(toggle)} · turn on: bullswarm strategy set-provider ${pool} on --yes`, getBullswarmDir()));
+      }
       if (r.repaired.length) console.log(`retired older connector copies (the packaged connectors load instead): ${r.repaired.join(', ')}`);
       console.log(`model strategy: ${r.strategyCommand} (discovers models and refreshes tier suggestions)`);
       if (strategy) {

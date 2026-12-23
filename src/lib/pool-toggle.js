@@ -75,6 +75,15 @@ export function latestPoolToggle(state, pool) {
   return { enabled, at, by, reason, via };
 }
 
+/**
+ * Off, and not because automatic setup turned it off: a person did, or nobody
+ * knows (a switch older than the records). Setup leaves such a pool off.
+ */
+export function keptOff(state, pool) {
+  if (state?.pools?.[pool]?.enabled !== false) return false;
+  return latestPoolToggle(state, pool)?.via !== 'auto-setup';
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `11 Nov 03:00Z` for an ISO time, in UTC; null when it does not parse. */
