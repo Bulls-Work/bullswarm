@@ -14,9 +14,10 @@
 // left, shown beside `ok` and never changing it.
 
 import { closeSync, openSync, readSync } from 'node:fs';
-import { terminalText } from '../lib/terminal-text.js';
+import { terminalLine, terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
+import { failedCheckFacts, failedCheckLines } from './evidence-runner.js';
 import { notDoneSummary } from './time-box.js';
 import { formatV2ProofLabel, stepProof } from './v2-outcome.js';
 
@@ -79,6 +80,25 @@ function proofFacts(state, stepId) {
   return { proof: formatV2ProofLabel(stepProof(state, definition, { atFinish: true })) ?? 'unproven' };
 }
 
+// 0.43.20: the last attempt's failed checks, only on a job that failed by them.
+function failedChecks(failureKind, last) {
+  const facts = failureKind === 'failed-evidence' ? failedCheckFacts(last?.evidenceResults) : null;
+  return facts ? { failedChecks: facts } : {};
+}
+
+// 0.43.20: what a job that did not succeed leaves its caller to know: the
+// files its attempts changed, which stay as they are, and a check that never ran.
+function leftBehind(state, stepId, attempts) {
+  const changedFiles = [...new Set(attempts.flatMap((attempt) => attempt.changedFiles ?? []))].sort();
+  const declared = (state.program?.actions ?? []).find((action) => action.id === stepId)?.evidence;
+  return {
+    ...(changedFiles.length ? { changedFiles } : {}),
+    ...(attempts.length && declared?.length && !attempts.at(-1).evidenceResults ? { checkNotRun: true } : {}),
+  };
+}
+
+const SHOWN_FILES = 8;
+
 const detailsCommand = (id) => `bullswarm workflow runs result ${id} --json`;
 
 /**
@@ -93,13 +113,14 @@ export function runVerdict({ run, dispatched = null, stepId }) {
   const worker = dispatched?.verdict ?? {};
   const ok = runtime?.status === 'succeeded';
   const failure = ok ? null : runtime?.lastFailure ?? null;
+  const failureKind = ok ? null : failure?.kind ?? dispatched?.failureKind ?? runtime?.status ?? 'unknown';
   const core = {
     ok,
     // The kernel's facts, never the worker's report or the validator's wording.
     why: ok
       ? run.result?.reason ?? 'the step succeeded'
       : failure?.message ?? worker.why ?? run.result?.reason ?? `the step is ${runtime?.status ?? 'not run'}`,
-    failureKind: ok ? null : failure?.kind ?? dispatched?.failureKind ?? runtime?.status ?? 'unknown',
+    failureKind,
     retryAfter: ok ? null : failure?.retryAfter ?? dispatched?.retryAfter ?? null,
     runId: run.runId,
     shortId: run.shortId ?? state.shortId ?? null,
@@ -113,6 +134,8 @@ export function runVerdict({ run, dispatched = null, stepId }) {
     // change to it (QA-REPORT-3, B1).
     notDone: notDoneSummary(last),
     ...proofFacts(state, stepId),
+    ...failedChecks(failureKind, last),
+    ...(ok ? {} : leftBehind(state, stepId, attempts)),
     // D8: how a read-only worker was started; only on such a run.
     ...(last?.readOnly?.text ? { readOnly: last.readOnly.text } : {}),
   };
@@ -161,20 +184,34 @@ export function workerReport(verdict, lane) {
 // or as the verdict's JSON to the Claude Code mod, which looks for `{` at a
 // line start (mods/bullswarm/hooks/verdict.ts; to a regular expression a line
 // also starts after U+2028 and U+2029).
-function reportLines({ text, more }) {
+function shownReport({ text, more }) {
   const all = text.replace(/[\u2028\u2029]/g, '\n');
   const shown = all.slice(0, REPORT_CHARS).split('\n').slice(0, REPORT_LINES);
-  const cut = more || shown.join('\n').length < all.length;
+  return { shown, cut: more || shown.join('\n').length < all.length };
+}
+
+const reportCut = (report) => shownReport(report).cut;
+
+function reportLines(report) {
+  const { shown, cut } = shownReport(report);
   return ['', ...shown.map((line) => `| ${line}`.trimEnd()),
     ...(cut ? ['… cut here; the whole answer is in the output file'] : []), ''];
 }
+
+// The pick's reason as a person reads it. `surplus` is the number the pools
+// are ranked by (route.js): the quota left over beside the calendar, less what
+// running work is expected to use; 0 also stands for a pool without a meter.
+// So the words claim no more than its use. The record and --json keep it.
+const plainRoute = (text) => text
+  .replace(/\bsurplus (-?\d+(?:\.\d+)?)(?= over )/g, 'quota score $1')
+  .replace(/\bsurplus (-?\d+(?:\.\d+)?)/g, 'quota score $1, higher goes first');
 
 /** The human lines for a verdict (without --json). */
 export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   const lines = [];
   const say = (line) => lines.push(withPoolLabels(line, bullswarmDir));
-  say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.why ?? ''].filter(Boolean).join(' '));
-  if (verdict.routeWhy && verdict.routeWhy !== verdict.why) say(`route: ${verdict.routeWhy}`);
+  say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.dryRun ? plainRoute(verdict.why ?? '') : verdict.why ?? ''].filter(Boolean).join(' '));
+  if (verdict.routeWhy && verdict.routeWhy !== verdict.why) say(`route: ${plainRoute(verdict.routeWhy)}`);
   if (verdict.readOnly) lines.push(verdict.readOnly);
   if (Array.isArray(verdict.pick?.command) && verdict.dryRun) lines.push(`command: ${verdict.pick.command.join(' ')}`);
   // The forecast the pick was made on, so a preview explains itself.
@@ -188,9 +225,15 @@ export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   }
   if (verdict.dryRun) for (const item of verdict.checks ?? []) lines.push(`check: ${item.cmd}`);
   if (verdict.dryRun) for (const line of verdict.checkAdvice ?? []) lines.push(`advisory: ${line}`);
-  if (verdict.proof) lines.push(`proof: ${verdict.proof}`);
+  if (verdict.failedChecks) lines.push(...failedCheckLines(verdict.failedChecks));
+  if (verdict.changedFiles) {
+    const more = verdict.changedFiles.length - SHOWN_FILES;
+    lines.push(`changed files, left as they are (undo them before you run the job again): ${verdict.changedFiles.slice(0, SHOWN_FILES).map(terminalLine).join(', ')}${more > 0 ? ` and ${more} more` : ''}`);
+  }
+  if (verdict.proof) lines.push(`proof: ${verdict.proof}${verdict.checkNotRun ? ' · the check did not run' : ''}`);
   const notDone = verdict.notDone;
-  if (notDone?.count > 0) {
+  // Said once: a report printed whole below lists these items itself.
+  if (notDone?.count > 0 && !(report && !reportCut(report))) {
     const more = notDone.count - (notDone.items?.length ?? 0);
     const listed = [(notDone.items ?? []).join('; '), more > 0 ? `(and ${more} more)` : ''].filter(Boolean).join(' ');
     say(`worker left ${notDone.count} item${notDone.count === 1 ? '' : 's'} not done${listed ? `: ${listed}` : ''}`);
@@ -218,7 +261,7 @@ export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   if (usage) {
     const t = usage.tokens ?? {};
     const minutes = usage.minutes == null ? '? min' : `${usage.minutes} min`;
-    lines.push(`usage: ${usage.attempts} attempt${usage.attempts === 1 ? '' : 's'} · ${minutes} · ${t.total ?? '?'} tokens (${usage.tokenSource}) · ${usage.money}`);
+    lines.push(`usage: ${usage.attempts} attempt${usage.attempts === 1 ? '' : 's'} · ${minutes} · ${t.total ?? '?'} tokens (${usage.tokenSource}) · ${usage.money === 'api unknown' ? 'price at API rates unknown' : usage.money}`);
   } else if (verdict.meta?.usage) {
     // A verdict built elsewhere (a depth refusal carries none).
     lines.push(`cost: ${formatMoneyPair(verdict.meta.usage)}`);
@@ -256,5 +299,7 @@ function compactJson(value, indent = '') {
 /** The verdict as --json prints it: the pick carries its display label. */
 export function runVerdictJson(verdict, bullswarmDir) {
   const pick = verdict.pick?.pool ? { ...verdict.pick, poolLabel: poolLabel(verdict.pick.pool, bullswarmDir) } : verdict.pick;
-  return compactJson({ ...verdict, ...(pick ? { pick } : {}) });
+  // U+2028 and U+2029 are line breaks to some readers, so no text in a value
+  // may bring one: `{` after it would read as a verdict's start.
+  return compactJson({ ...verdict, ...(pick ? { pick } : {}) }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }

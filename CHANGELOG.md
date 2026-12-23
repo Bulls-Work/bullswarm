@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A job whose check failed says why in full: the check, how it ended, the last lines it printed and the file with all of its output, in `bullswarm run`, in its `--json` (`failedChecks`) and in `workflow runs result`. The reason could end in the middle of a word.
+- `workflow runs result` of a job started with `bullswarm run` offers "run again" first, and no longer a workflow program. When the job changed files it says to look at them first, and to undo them before a new run.
+- `bullswarm run` prints the number a pool was picked by as `quota score -42, higher goes first` (it said `surplus -42`) and says when no price is known. `--json`, `pools` and the records keep their words.
+- A private key that a check or a program prints is hidden also when only its end is left in the kept part of the output, and PGP private keys are hidden too.
+- A reason cut for the summary of a run ends between words with `…`, for every run.
+- A job that did not succeed names the files it changed, which stay as they are, and says when its check did not run (`changedFiles` and `checkNotRun` in `--json`).
+- "worker left N items not done" is left out when the worker's whole answer, which lists them, is printed below.
+- `setup --yes` calls `strategy refresh` optional and names the next command; on a Mac already set up it says so.
+
 ## 0.43.19 — Take a waiting step out of a run; a reading job shows its answer; a login is back right after you sign in
 
 - `workflow step cancel <runId> <step>` withdraws a step of a v3 run that is not running and has not finished, with `--with-dependents` the steps that depend on it too; until now only the whole run could be cancelled.

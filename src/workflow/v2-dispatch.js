@@ -1,6 +1,7 @@
 // Dispatch one workflow step: pick a pool, run its attempts, gate them, and
 // apply the failure rule. The pools, snapshot, deliverable verdict, attempt
 // files, handoff, step restart and no-pool reasons live in dispatch-*.js.
+import { hideKeys } from '../lib/terminal-text.js';
 import { clone } from '../lib/clone.js';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -1576,10 +1577,10 @@ async function dispatchUncapped({
         // change: the same-pool retry could not fix it, so the step goes to
         // the caller now. It still fails; the report only cancels the retry.
         next = null;
-        const suffix = ` · retry skipped: the worker reported a blocker outside this step: ${cutChars(blockers[0], OUTSIDE_WHY_CHARS)}`;
+        const suffix = ` · retry skipped: the worker reported a blocker outside this step: ${cutChars(hideKeys(blockers[0]), OUTSIDE_WHY_CHARS)}`;
         verdict = {
           ...verdict,
-          why: (kind === 'failed-evidence' ? evidenceFailureWhy(evidenceResults, { suffix }) : null)
+          why: (kind === 'failed-evidence' ? evidenceFailureWhy(evidenceResults, { suffix, cutSuffix: true }) : null)
             ?? `${verdict.why ?? kind}${suffix}`,
         };
       } else if (failureClass === 'process') {

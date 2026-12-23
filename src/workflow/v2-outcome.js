@@ -14,6 +14,7 @@ import { resultAnswerField, resultAnswerIssue, summaryAnswerField } from './answ
 import { citationsHeld, citationsRecordIssue } from './citations.js';
 import { continuedLoopText, dryLoopText, loopOutcomes, schedulerView } from './gates-loops.js';
 import { isRouteUnavailable } from './step-route.js';
+import { ONE_STEP_SUMMARY } from './status.js';
 
 export const V2_GAP_SCHEMA_VERSION = 'bullswarm.workflow.gaps.v2';
 export const V2_RESULT_SCHEMA_VERSION = 'bullswarm.workflow.result.v2';
@@ -799,10 +800,11 @@ const KEPT_WHY_SUFFIX = /(?: \(\+\d+ more failed\))?(?: · (?:act steps are not 
 // A handback reason cut to `limit`: when it ends with a kept suffix, the
 // middle goes (marked with an ellipsis) so the suffix survives (F17).
 function clipWhy(value, limit) {
+  if (limit <= 0) return null; // the size limit asks for no reason at all
   const line = firstLine(value, Infinity);
   if (!line || line.length <= limit) return line;
   const suffix = line.match(KEPT_WHY_SUFFIX)[0];
-  if (!suffix || suffix.length + 2 > limit) return firstLine(line, limit);
+  if (!suffix || suffix.length + 2 > limit) return clipAtWord(line, limit);
   return `${line.slice(0, limit - suffix.length - 1).trimEnd()}…${suffix}`;
 }
 
@@ -1174,7 +1176,7 @@ function shellWord(value) {
   return /^[A-Za-z0-9_./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
-function summaryHandback(envelope, handback, token, { failureRule = false, actions = [], stopped = null, v3 = false, routeBound = [] } = {}) {
+function summaryHandback(envelope, handback, token, { failureRule = false, actions = [], stopped = null, v3 = false, routeBound = [], oneStep = false, filesChanged = false } = {}) {
   // A v3 step whose route left no pool fails the same way on every retry or
   // rerun until the pools or the route change: neither is offered for it.
   const noPool = new Set(v3 ? routeBound : []);
@@ -1215,8 +1217,10 @@ function summaryHandback(envelope, handback, token, { failureRule = false, actio
     unreadSteering: handback.unreadSteering.map((entry) => ({ id: entry.id, message: firstLine(entry.message, 160) ?? '' })),
     // Every option the caller has, as a command. Which one to take is theirs.
     options: {
+      // A job of `bullswarm run`: its caller has one command, not a program.
+      ...(oneStep ? { again: oneStepAgain(handback.unfinished, filesChanged) } : {}),
       // A v3 run's steps are never edited: new work is appended, then waited on.
-      ...(envelope.executionMode === 'program' && v3
+      ...(oneStep ? {} : envelope.executionMode === 'program' && v3
         ? { add: `bullswarm workflow add ${token} --steps part.json, then bullswarm workflow wait ${token} <added ids> (appends steps, gates or loops and reopens the run)` }
         : envelope.executionMode === 'program'
           ? { continue: `bullswarm workflow plan export ${token} --out plan.json, edit it, then bullswarm workflow plan revise ${token} --program plan.json (--rerun <step ids> runs finished steps again)` }
@@ -1235,10 +1239,22 @@ function summaryHandback(envelope, handback, token, { failureRule = false, actio
       ...(failureRule ? reviewVerbs(envelope, token, actions) : {}),
       takeOver: `do the unfinished work yourself; bullswarm workflow runs result ${token} --json names every step's output`,
       // A v3 run names its folder, so the line works from wherever the caller is.
-      restart: `start a new run: bullswarm workflow goal "<goal>" --cwd ${v3 && envelope.workspace?.cwd ? shellWord(envelope.workspace.cwd) : '<dir>'} --program <file.json>`,
+      ...(oneStep ? {} : { restart: `start a new run: bullswarm workflow goal "<goal>" --cwd ${v3 && envelope.workspace?.cwd ? shellWord(envelope.workspace.cwd) : '<dir>'} --program <file.json>` }),
     },
   };
 }
+
+function oneStepAgain(unfinished, filesChanged) {
+  const command = unfinished.some((entry) => entry.failureKind === 'failed-evidence')
+    ? 'the same bullswarm run command, with another --check if this one cannot pass here' : 'the same bullswarm run command';
+  // A build job that finds its work already there changes no file and fails.
+  return filesChanged
+    ? `look at the files it changed first: they are still in the folder, and if they are right you can keep them. Undo them before you run ${command}, or it finds nothing left to change and fails`
+    : command;
+}
+
+/** A run that `bullswarm run` started (run-one-step.js), by its planner's summary. */
+export const isOneStepRun = (state) => state?.planner?.lastDecision?.summary === ONE_STEP_SUMMARY;
 
 // Plain lines for whoever reads watch or launch output: what is left, why, and
 // the command behind each option.
@@ -1306,7 +1322,7 @@ export function formatV2HandbackLines(summary) {
   }
   if (open.length > shown) lines.push(`  … and ${open.length - shown} more open requirement(s)`);
   for (const entry of handback.unreadSteering) lines.push(`  steering not acted on: ${entry.message}`);
-  const labels = { continue: 'continue', add: 'add', retry: 'retry', rerun: 'rerun', accept: 'accept', noPool: 'no pool', rerunReview: 'rerun', acceptRequirement: 'accept', takeOver: 'take over', restart: 'restart' };
+  const labels = { again: 'run again', continue: 'continue', add: 'add', retry: 'retry', rerun: 'rerun', accept: 'accept', noPool: 'no pool', rerunReview: 'rerun', acceptRequirement: 'accept', takeOver: 'take over', restart: 'restart' };
   const options = Object.entries(handback.options ?? {});
   if (options.length) {
     lines.push('your call:');
@@ -1555,7 +1571,8 @@ export function summarizeV2Result(envelope, state = null, { runDir = null, featu
     },
     usage: clone(envelope.usage),
     ...(handback ? { handback: summaryHandback(envelope, handback, shortId, {
-      failureRule: flags.failureRule, actions, stopped, v3: isProgramV3(state?.program),
+      failureRule: flags.failureRule, actions, stopped, v3: isProgramV3(state?.program), oneStep: isOneStepRun(state),
+      filesChanged: (state?.attempts ?? []).some((attempt) => attempt.changedFiles?.length),
       routeBound: (state?.actions ?? []).filter((action) => action.status === 'failed' && isRouteUnavailable(action.lastFailure)).map((action) => action.id),
     }) } : {}),
     // The loop's rounds once one ran, and the caller's block when there is one.

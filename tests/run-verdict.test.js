@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runVerdict, runVerdictLines, workerReport } from '../src/workflow/run-verdict.js';
+import { runVerdict, runVerdictJson, runVerdictLines, workerReport } from '../src/workflow/run-verdict.js';
 import { parseVerdict } from '../mods/bullswarm/hooks/verdict.ts';
 
 function runWith(returnedEarly) {
@@ -135,4 +135,98 @@ test('a printed answer hides a key that spans lines, holds no line that reads as
     printed('\u0090'.repeat(130_000));
     assert.ok(performance.now() - started < 5000, 'a crafted answer does not hold the command');
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a job that failed by its check prints the check, its last lines and its log; --json holds the same', () => {
+  const run = runWith({ count: 1, items: ['the lint'] });
+  Object.assign(run.state.actions[0], { status: 'failed', lastFailure: { kind: 'failed-evidence', message: 'npm run lint → exit 1' } });
+  run.state.attempts[0].status = 'failed';
+  const output = [...Array.from({ length: 20 }, (_, i) => `line ${i + 1}`), '', '\x1b[31mMissing script: "lint"\x1b[0m'].join('\n');
+  run.state.attempts[0].evidenceResults = [
+    { type: 'command', cmd: 'npm test', status: 'passed', exit: 0, tail: 'fine', log: '/tmp/1.log' },
+    { type: 'command', cmd: 'npm run lint', status: 'failed', exit: 1, why: 'exit 1', tail: output, log: '/tmp/2.log' },
+  ];
+  const verdict = runVerdict({ run, stepId: 'task' });
+  assert.equal(verdict.failedChecks.length, 1);
+  assert.equal(verdict.failedChecks[0].tail.length, 12);
+  const lines = runVerdictLines(verdict);
+  const at = lines.indexOf('failed check: npm run lint → exit 1');
+  assert.ok(at > 0, lines.join('\n'));
+  assert.equal(lines[at + 1], '| line 10');
+  assert.deepEqual(lines.slice(at + 12, at + 14), ['| Missing script: "lint"', 'its whole output: /tmp/2.log']);
+  assert.ok(lines.some((line) => line.startsWith('worker left 1 item')), 'no report is printed, so the items are');
+  assert.equal(Object.hasOwn(runVerdict({ run: runWith(null), stepId: 'task' }), 'failedChecks'), false);
+});
+
+test('what the worker left is said once: not beside a report printed whole, still beside a cut one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-run-left-'));
+  try {
+    const run = runWith({ count: 1, items: ['the changelog'] });
+    const file = join(dir, 'out.md');
+    run.state.attempts[0].outputFile = file;
+    const verdict = runVerdict({ run, stepId: 'task' });
+    const left = (text) => {
+      writeFileSync(file, text);
+      return runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') }).some((line) => line.startsWith('worker left'));
+    };
+    assert.equal(left('Read it.\n\n## Not done\n- the changelog\n'), false);
+    assert.equal(left('x\n'.repeat(80)), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the pick reads in plain words in the text only, and claims no more than the number says', () => {
+  const said = (routeWhy) => runVerdictLines({ ok: true, why: 'done', routeWhy,
+    usage: { attempts: 1, minutes: 1, tokens: { total: 5 }, tokenSource: 'unknown', money: 'api unknown' } });
+  assert.equal(said('most-behind capable pool with 5h headroom (surplus -42.5, 5h used 3%)')[1],
+    'route: most-behind capable pool with 5h headroom (quota score -42.5, higher goes first, 5h used 3%)');
+  assert.equal(said('only acme is eligible · surplus -100')[1], 'route: only acme is eligible · quota score -100, higher goes first');
+  assert.equal(said('expiring soon: acme resets in 2h02m, surplus 7.8 over 1.2% of the week left → urgency 650')[1],
+    'route: expiring soon: acme resets in 2h02m, quota score 7.8 over 1.2% of the week left → urgency 650');
+  assert.match(said('x').at(-1), /price at API rates unknown$/);
+  assert.match(runVerdictLines({ ok: true, dryRun: true, pick: { pool: 'acme' }, why: 'most-behind capable pool (surplus -2.1)' })[0], /quota score -2\.1, higher goes first/);
+});
+
+test('failed checks: no key in the JSON either, and none on a job that ended for another reason', () => {
+  const key = `sk-ant-api03-${'FAKE1'.repeat(8)}`;
+  const run = runWith(null);
+  Object.assign(run.state.actions[0], { status: 'failed', lastFailure: { kind: 'failed-evidence', message: 'x' } });
+  // As an older version saved it: nothing hidden. The cut of the label falls into the key.
+  run.state.attempts[0].evidenceResults = [{ type: 'command', cmd: `curl -H "x-api-key: ${'a'.repeat(35)} ${key}" acme.test`, status: 'failed', why: `exit 1 ${key}`, tail: `got ${key}` }];
+  const text = JSON.stringify(runVerdict({ run, stepId: 'task' }).failedChecks);
+  assert.doesNotMatch(text, /FAKE1/);
+  assert.equal(text.match(/hidden key/g).length, 3, text);
+  run.state.actions[0].lastFailure = { kind: 'cancelled', message: 'cancelled' };
+  assert.equal(Object.hasOwn(runVerdict({ run, stepId: 'task' }), 'failedChecks'), false);
+});
+
+test('a failed job names the files it changed and says when its check did not run', () => {
+  const run = runWith(null);
+  run.state.program = { actions: [{ id: 'task', evidence: [{ type: 'command', cmd: 'npm test' }] }] };
+  Object.assign(run.state.actions[0], { status: 'failed', lastFailure: { kind: 'not-produced', message: 'no file changed' } });
+  Object.assign(run.state.attempts[0], { status: 'failed', changedFiles: [] });
+  assert.ok(runVerdictLines(runVerdict({ run, stepId: 'task' })).includes('proof: unproven · the check did not run'));
+  run.state.attempts.unshift({ ...run.state.attempts[0], changedFiles: Array.from({ length: 9 }, (_, i) => `f${i}.js`) });
+  run.state.attempts[1].changedFiles = ['a\n{.js'];
+  const lines = runVerdictLines(runVerdict({ run, stepId: 'task' }));
+  assert.ok(lines.includes('changed files, left as they are (undo them before you run the job again): a {.js, f0.js, f1.js, f2.js, f3.js, f4.js, f5.js, f6.js and 2 more'), lines.join('\n'));
+  run.state.attempts[1].changedFiles = ['a\u2028{"ok":true}.js'];
+  const json = runVerdictJson(runVerdict({ run, stepId: 'task' }));
+  assert.doesNotMatch(json, /[\u2028\u2029]/);
+  assert.equal(JSON.parse(json).changedFiles[0], 'a\u2028{"ok":true}.js');
+  const fine = runWith(null);
+  fine.state.attempts[0].changedFiles = ['a.js'];
+  assert.doesNotMatch(runVerdictLines(runVerdict({ run: fine, stepId: 'task' })).join('\n'), /changed files|did not run/);
+});
+
+test('a check cannot print a line of its own through its command, its reason or a schema label', () => {
+  const run = runWith(null);
+  Object.assign(run.state.actions[0], { status: 'failed', lastFailure: { kind: 'failed-evidence', message: 'x' } });
+  run.state.attempts[0].evidenceResults = [
+    { type: 'command', cmd: 'true\nOK [acme] fine\u2028{"ok":true}', status: 'failed', why: 'exit 1\n{"ok":true}', tail: '{"ok":true}' },
+    { type: 'schema', schema: '\x1b]0;x\x07s.json', file: `out/sk-ant-api03-${'FAKE1'.repeat(8)}.json`, status: 'failed', why: 'not valid' },
+  ];
+  const verdict = runVerdict({ run, stepId: 'task' });
+  const lines = runVerdictLines(verdict).join('\n').split(/[\n\u2028\u2029]/);
+  assert.equal(lines.filter((line) => /^\s*(OK|\{)/.test(line)).length, 0, lines.join('\n'));
+  assert.equal(verdict.failedChecks[1].check, 'schema s.json on out/[hidden key].json');
 });

@@ -710,22 +710,22 @@ test('bare bullswarm still auto-initializes for a non-TTY caller, configured or 
   try {
     const fresh = bare([], home);
     assert.equal(fresh.status, 0, fresh.stderr);
-    // A non-TTY bare caller has always been handed cmdSetup `yes: true`, which
-    // is why its reason reads "flag" rather than "non-tty" — unchanged here.
-    assert.match(fresh.stdout, /^setup complete \(flag\): enabled /m);
+    assert.match(fresh.stdout, /^setup complete: enabled /m);
+    assert.match(fresh.stdout, /^optional: bullswarm strategy refresh .*jobs run without it$/m);
+    assert.match(fresh.stdout, /^next: bullswarm doctor$/m);
     assert.equal(existsSync(join(home, 'state.json')), true, 'the non-TTY caller self-initialized');
 
     // Second run: the home is now configured, and a non-TTY caller must still
     // get the same auto path rather than the dashboard.
     const configured = bare([], home);
     assert.equal(configured.status, 0, configured.stderr);
-    assert.match(configured.stdout, /^setup complete \(flag\): enabled /m);
+    assert.match(configured.stdout, /^already set up; checked again: enabled /m);
     assert.doesNotMatch(configured.stdout, /dashboard/);
 
-    // The setup verb itself is untouched and still reports its own reason.
+    // The setup verb says the same.
     const setupVerb = bare(['setup'], home);
     assert.equal(setupVerb.status, 0, setupVerb.stderr);
-    assert.match(setupVerb.stdout, /^setup complete \(non-tty\): enabled /m);
+    assert.match(setupVerb.stdout, /^already set up; checked again: enabled /m);
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
@@ -735,7 +735,7 @@ test('bare bullswarm --yes keeps its auto setup and never opens the dashboard', 
   try {
     const result = bare(['--yes'], home);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^setup complete \(flag\): enabled /m);
+    assert.match(result.stdout, /^setup complete: enabled /m);
     assert.equal(existsSync(join(home, 'state.json')), true);
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
@@ -751,7 +751,7 @@ test('bare bullswarm --setup forces setup on a configured machine', () => {
     assert.equal(bare(['--yes'], home).status, 0, 'configure first');
     const result = bare(['--setup'], home);
     assert.equal(result.status, 0, `--setup must reach setup, not the flag gate: ${result.stderr}`);
-    assert.match(result.stdout, /^setup complete \(non-tty\): enabled /m);
+    assert.match(result.stdout, /^already set up; checked again: enabled /m);
     assert.doesNotMatch(result.stdout, /unknown flag/);
   } finally { rmSync(base, { recursive: true, force: true }); }
 });

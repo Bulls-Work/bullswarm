@@ -44,3 +44,6 @@ export function endedOutcomeText(status, state) {
   if (!unfinished) return null;
   return `${unfinished} of ${live.length} step${live.length === 1 ? '' : 's'} unfinished`;
 }
+
+/** The planner summary of a run that `bullswarm run` started; saved runs are known by it. */
+export const ONE_STEP_SUMMARY = 'bullswarm run: one step.';

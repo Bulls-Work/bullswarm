@@ -1,4 +1,5 @@
 import './home-guard.mjs';
+import { BoundedCapture } from '../src/lib/bounded-capture.js';
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -220,4 +221,64 @@ test('runs list cleans a goal before cutting it, so the columns stay in line', (
     assert.ok(!/[\u0007\u001b]/.test(out.stdout), out.stdout);
     assert.equal(rows[0].indexOf('completed'), rows[1].indexOf('completed'), rows.join('\n'));
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('the end of a private key alone is hidden with the rows above it, also behind a log prefix', () => {
+  const end = '-----END OPENSSH PRIVATE KEY-----';
+  const row = 'b3BlbnNzaC1rZXktdjEA'.repeat(3);
+  assert.equal(hideKeys(`Results\n2024\n${row}\n${row}\nabc=\n${end}FAILED\ndone`), 'Results\n2024\n[hidden key]FAILED\ndone');
+  assert.equal(hideKeys(`${row}\r\n${row}\r\nabc=\r\n${end}\r\ndone`), '[hidden key]\ndone');
+  for (const prefix of ['| ', 'web-1  | ', '[check] ', '2026-12-23T19:00:00Z ', '    ']) {
+    assert.equal(hideKeys(['up', row, row, 'abc=', end, 'done'].map((line) => prefix + line).join('\n')), `${prefix}up\n${prefix}[hidden key]\n${prefix}done`);
+  }
+  assert.equal(hideKeys(`12:00:01 ${row}\n12:00:01 abc=\n12:00:02 ${end}`), '12:00:02 [hidden key]');
+  assert.equal(hideKeys(`${row}\nabcd\n=njUN\n-----END PGP PRIVATE KEY BLOCK-----`), '[hidden key]');
+  assert.equal(hideKeys(`a\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n${row}\n-----END PGP PRIVATE KEY BLOCK-----\nb`), 'a\n[hidden key]\nb');
+  assert.equal(hideKeys(`log: see\\n${row}\\n${end}`), 'log: see\\n[hidden key]');
+  assert.equal(hideKeys(`note\n{"key":"${row}\\n${row}\\nabc=\\n${end}\\n", next`), 'note\n{"key":"[hidden key]\\n", next');
+});
+
+test('ordinary lines near the END mark of a private key stay', () => {
+  const end = '-----END RSA PRIVATE KEY-----';
+  const sha = '0123456789abcdef0123456789abcdef01234567';
+  for (const text of [
+    `The file has no ${end} line.`,
+    `PASS\nexpected ${end} at end of key.pem`,
+    `commit ${sha}\ncommit ${sha}\ngrep: no ${end} found`,
+    `commit ${sha}\n${end}`,
+    `sha ${sha} ${end}`,
+    `Results\n${end}`,
+    `/opt/homebrew/bin/openssl\n${end}`,
+    `ok\n    testParsePkcs8PrivateKeyRoundTrip\n    ${end}`,
+    `Checking key.pem\n${'='.repeat(40)}\n${end} expected at line 30`,
+    `${sha}\n${end} is missing`,
+    `id\n12345678901234567890123\n${end}`,
+    `"sha: \\n${sha}\\n${end}`,
+    `"msg":"x\\n${'='.repeat(48)}\\n${end}`,
+    `error: expected\\n${'abcdefghijklmnop'.repeat(3)}\\n${end}`,
+    `"out":"ok\\n    at TestParsePkcs8PrivateKeyRoundTripWithPassword\\n${end}`,
+    `  received: ${sha}${sha}\n  expected: ${end}`,
+    `SHA=${sha}\n    ${end}`,
+    `digest:\n${sha}${sha}\nthe file must end with ${end}`,
+  ]) assert.equal(hideKeys(text), text);
+  assert.equal(hideKeys(`Results\n${'MIIEfak3'.repeat(8)}\n${end}`), 'Results\n[hidden key]');
+  const row = 'MIIEfak3'.repeat(8);
+  assert.equal(hideKeys(`{"msg":"Step2\\n${row}\\n${end}"}`), '{"msg":"Step2\\n[hidden key]"}');
+  assert.equal(hideKeys(`a\nStep2\\n${row}\\n${end}`), 'a\nStep2\\n[hidden key]');
+  assert.equal(hideKeys(`${row.slice(0, 20)}\\n${row}\\n${end}`), '[hidden key]');
+  const start = Date.now();
+  hideKeys(`${`${'MIIEfak3'.repeat(8)}\n`.repeat(16000)}${end}\n${'A'.repeat(1_000_000)} ${end}`);
+  hideKeys(`${'AAAA\\n'.repeat(4000)}${end}`);
+  assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+});
+
+test('a cut tail starts at a whole line and keeps one that begins at the cut', () => {
+  const capture = new BoundedCapture();
+  capture.push('aaaa\nbbbb\ncccc\n');
+  assert.equal(capture.tailFromLine(10), 'bbbb\ncccc\n');
+  assert.equal(capture.tailFromLine(9), 'cccc\n');
+  assert.equal(capture.tailFromLine(15), 'aaaa\nbbbb\ncccc\n');
+  const one = new BoundedCapture();
+  one.push('x'.repeat(30));
+  assert.equal(one.tailFromLine(10), 'x'.repeat(10));
 });

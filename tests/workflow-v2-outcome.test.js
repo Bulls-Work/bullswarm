@@ -370,11 +370,11 @@ test('F17: a failed-evidence reason longer than the handback keeps its suffix; t
     const line = formatV2HandbackLines(summary).find((entry) => entry.startsWith('  step build:'));
     assert.equal(line, `  step build: failed (failed-evidence) — ${clipped}`);
   }
-  // A long reason with no kept suffix is cut at its end, as before.
+  // A long reason with no kept suffix is cut at its end, and the cut is marked.
   const plain = `worker exited with code 1 ${'x'.repeat(200)}`;
   const state = evidenceState({ build: { status: 'failed', lastFailure: { kind: 'process', message: plain } }, attempts: [{ id: 'build-1', actionId: 'build', ordinal: 1, status: 'failed', failureKind: 'process' }] });
   const summary = summarizeV2Result(createV2ResultEnvelope(state, { finishedAt: '2026-09-24T01:10:00Z' }), state, { runDir: '/tmp/acme-run', features: {} });
-  assert.equal(summary.handback.unfinished[0].why, plain.slice(0, 160));
+  assert.equal(summary.handback.unfinished[0].why, `${plain.slice(0, 159)}…`);
 });
 
 test('a marked run\'s reason that names the held pools after ` · no retry: ` keeps that list through the cut', () => {

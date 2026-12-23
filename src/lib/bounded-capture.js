@@ -52,6 +52,14 @@ export class BoundedCapture {
     return this.dropped ? this.tailText.slice(-n) : (this.headText + this.tailText).slice(-n);
   }
 
+  /** As tail(n), without the half line a cut leaves at its start. */
+  tailFromLine(n) {
+    const kept = this.tail(n + 1); // one more shows whether the cut fell between two lines
+    if (kept.length <= n) return kept;
+    const brk = kept.indexOf('\n');
+    return kept.slice(brk >= 0 && brk < kept.length - 1 ? brk + 1 : 1);
+  }
+
   text() {
     if (!this.dropped) return this.headText + this.tailText;
     return `${this.headText}\n…[bullswarm: ${this.dropped} characters of this stream were not kept; ${this.total} total]…\n${this.tailText}`;

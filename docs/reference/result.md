@@ -26,7 +26,10 @@ bullswarm run --lane analyze --add-dir . --json "List every TODO in src/ with fi
 | `answer` | with `--answer-schema`: the JSON the worker wrote (kept even when it breaks the schema); `null` otherwise |
 | `answerCheck` | with `--answer-schema`: `{ ok, errors, file }`; `null` otherwise |
 | `citations` | with `--answer-schema` and an answer that passed: `{ checked, total, resolved, bad: [{ cite, why }] (at most 10), why? }`, the answer's `path:LINE` citations; `null` when none were checked (a failed answer, `--no-citation-check`). A cite that does not resolve fails the run as `bad-citation` |
-| `notDone` | `{ count, items }` when the worker's report listed unfinished items under `## Not done` (every item counted, the first five kept, each at most 160 characters); `null` otherwise. A fact beside `ok`, which it never changes; the text verdict prints `worker left N items not done: …` |
+| `notDone` | `{ count, items }` when the worker's report listed unfinished items under `## Not done` (every item counted, the first five kept, each at most 160 characters); `null` otherwise. A fact beside `ok`, which it never changes; the text verdict prints `worker left N items not done: …`, unless it prints the worker's whole answer, which lists them |
+| `failedChecks` | only when a check failed the job: up to three `{ check, why, tail, log }`, `tail` the last twelve lines the check printed that are not blank, `log` the file with all of its output |
+| `changedFiles` | only when the job did not succeed and its attempts changed files: their paths; the files stay as they are |
+| `checkNotRun` | `true` only when the job failed before its `--check` ran |
 | `attempts` | how many attempts the step made (one retry by default, none with `--no-retry`) |
 | `pick.pool` | pool that ran the last attempt, or `null` when none could take it |
 | `pick.model` | model id sent to the CLI |
@@ -249,7 +252,8 @@ The compact summary adds `options`, one command per key, in this order; the text
 
 | Key | Printed as | When it is present | Command it names |
 |---|---|---|---|
-| `add` | add | a v3 program run | `bullswarm workflow add <shortId> --steps part.json, then bullswarm workflow wait <shortId> <added ids> (appends steps, gates or loops and reopens the run)` |
+| `again` | run again | a job of `bullswarm run` (in place of `add` and `restart`) | `the same bullswarm run command`, `…, with another --check if this one cannot pass here` after a failed check; when the job changed files, first `look at the files it changed first: …` |
+| `add` | add | a v3 program run, except a job of `bullswarm run` | `bullswarm workflow add <shortId> --steps part.json, then bullswarm workflow wait <shortId> <added ids> (appends steps, gates or loops and reopens the run)` |
 | `continue` | continue | a saved v2 program run (shown as it was written; `plan export`/`plan revise` now exit 2) | `bullswarm workflow plan export <shortId> --out plan.json, edit it, then bullswarm workflow plan revise <shortId> --program plan.json (--rerun <step ids> runs finished steps again)` |
 | `retry` | retry | a step is retryable, or, in a run saved by 0.37.x, a usage limit or no free pool stopped its planner or scout and ended the run | `bullswarm workflow resume <shortId> (reruns <step ids>)`, with `after <time>`, the earliest of their `retryAfter` times, when every step to retry has one. A stopped planner or scout comes first in the list (`reruns the workflow planner`, or `the preflight scout`), and `after <time>` is then its own return time, left out when that is not known |
 | `rerun` | rerun | a run started by this version has a failed step | `bullswarm workflow step rerun <shortId> <step> [--avoid <pool>] (runs it again with its last attempt's handoff)`; `<step>` is literal when several failed |
@@ -257,7 +261,7 @@ The compact summary adds `options`, one command per key, in this order; the text
 | `rerunReview` | rerun | a saved run started by 0.35.2 to 0.37.x whose review loop left a requirement failing | `bullswarm workflow step rerun <shortId> <check> --avoid <pool> (judges it again on another pool)`, for the check that judged it |
 | `acceptRequirement` | accept | the same, while the requirement is not accepted | `bullswarm workflow step accept <shortId> <check> --requirement <id> --reason "…" (recorded as your choice, never proof)`, with one `--requirement` for each failing requirement that check judged |
 | `takeOver` | take over | always | `do the unfinished work yourself; bullswarm workflow runs result <shortId> --json names every step's output` |
-| `restart` | restart | always | `start a new run: bullswarm workflow goal "<goal>" --cwd <dir> --program <file.json>` |
+| `restart` | restart | always, except a job of `bullswarm run` | `start a new run: bullswarm workflow goal "<goal>" --cwd <dir> --program <file.json>` |
 
 Near the byte budget the stage-3 additions give way before any handback line: first the explanations in brackets at the end of the new options, then the new options, then `retries`, then acceptance reasons. A requirement row accepted by choice carries `accepted: "<reason>"` and prints as `requirement <id>: failed · accepted by choice "<reason>"`; it stays failed.
 

@@ -232,7 +232,7 @@ test('the live guides teach no removed mechanism as current behaviour', () => {
   }
   assert.ok(result.includes('**Saved runs only.** 0.38.0 removed the kernel\'s repair loop'));
   assert.ok(result.includes('declare a loop in your program'));
-  assert.ok(result.includes('| `add` | add | a v3 program run |'));
+  assert.ok(result.includes('| `add` | add | a v3 program run, except a job of `bullswarm run` |'));
   const observing = flat('docs/guide/observing.md');
   for (const gone of ['`--program --scout`', '`workflow resume` runs the planner again', 'The preflight scout follows the same rule in runs started by this version']) {
     assert.ok(!observing.includes(gone), `observing.md: ${gone}`);

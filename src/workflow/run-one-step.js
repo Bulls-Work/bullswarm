@@ -18,6 +18,7 @@ import { RUN_STEP_ID, runStepGoal, runStepProgram } from '../lib/run-step.js';
 import { dispatchV2Action } from './v2-dispatch.js';
 import { runV2AutonomousWorkflow } from './v2-runtime.js';
 import { newRunId } from './short-id.js';
+import { ONE_STEP_SUMMARY } from './status.js';
 import { runVerdict } from './run-verdict.js';
 
 const PLANNER_RESPONSE = 'bullswarm.workflow.planner-response.v2';
@@ -59,7 +60,7 @@ export async function runOneStep({ bullswarmDir, request, pools, parentEnv = pro
       runId: newRunId(),
       parentEnv,
       initialPlannerResponse: {
-        schemaVersion: PLANNER_RESPONSE, kind: 'program', summary: 'bullswarm run: one step.', program: runStepProgram(request),
+        schemaVersion: PLANNER_RESPONSE, kind: 'program', summary: ONE_STEP_SUMMARY, program: runStepProgram(request),
       },
       dependencies: {
         dispatchV2Action: dispatch,

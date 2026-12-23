@@ -330,7 +330,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
       // transport failure. The full bounded capture is intentionally retained
       // for existing consumers, while this small field crosses verdict
       // boundaries without requiring callers to know the capture internals.
-      stderrTail: hideKeys(stderrCapture.tail(4000)),
+      stderrTail: hideKeys(stderrCapture.tailFromLine(4000)),
       captureTruncated: { stdout: stdoutCapture.dropped, stderr: stderrCapture.dropped },
     });
     const finishStream = () => {
