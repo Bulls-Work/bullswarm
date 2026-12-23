@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While a worker runs, the preview in its `out-*.md` file is written at most once every two seconds. Before the first answer, and for a CLI without an event stream, it holds only the last 64,000 characters the worker printed. It was everything the worker had printed, up to 32 MB, written again at every event: a worker that reads photos wrote about 20 MB a second. The final answer is not changed.
+
 ## 0.43.21 — First commands for a bare bullswarm, more forms of a printed key
 
 - A bare `bullswarm` (or `bullswarm setup`) on a machine that is already set up, called without a terminal or with `--yes`, now names the commands to start with: one job, its result, the pools, and `bullswarm --help`.

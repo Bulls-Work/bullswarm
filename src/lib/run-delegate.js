@@ -5,7 +5,7 @@
 
 import { assertCliAccess } from './login-access.js';
 import { spawn } from 'node:child_process';
-import { writeFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createAgentEventDecoder } from './agent-events.js';
 import { resolveAttemptStream } from './attempt-stream.js';
@@ -15,6 +15,7 @@ import {
   mirrorsAgentReply, providerErrorRecords,
 } from './provider-errors.js';
 import { MAX_CAPTURED_STREAM_BYTES, BoundedCapture } from './bounded-capture.js';
+import { createLiveOutput, LIVE_OUTPUT_CHARS } from './live-output.js';
 import { argvWithModel, workerEnv } from './worker-argv.js';
 import { hideKeys } from './terminal-text.js';
 
@@ -153,20 +154,13 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
       ].filter(Boolean).join('\n').trim()
       : stderrCapture.tail(4000).trim());
     const attemptStream = resolveAttemptStream(connector, opts);
-    const liveOutFile = opts.outFile ?? null;
-    let lastLiveOutput = null;
-    const persistLiveOutput = () => {
-      if (!liveOutFile) return;
+    const rawPreview = () => stdoutCapture.tailFromLine(LIVE_OUTPUT_CHARS);
+    const liveOutput = createLiveOutput(opts.outFile ?? null, () => {
       const strategy = connector.outputExtraction?.strategy ?? 'stdout';
-      const text = strategy === 'event-stream'
-        ? (eventDecoder?.output() || stdoutCapture.text() || '')
-        : strategy === 'stdout-tail'
-          ? (stdoutCapture.text() || '').split('\n').slice(-80).join('\n')
-          : (stdoutCapture.text() || stderrCapture.text() || '');
-      if (!text || text === lastLiveOutput) return;
-      lastLiveOutput = text;
-      try { writeFileSync(liveOutFile, text); } catch { /* live tail is best-effort */ }
-    };
+      if (strategy === 'event-stream') return eventDecoder?.output() || rawPreview();
+      if (strategy === 'stdout-tail') return rawPreview().split('\n').slice(-80).join('\n');
+      return rawPreview() || stderrCapture.tailFromLine(LIVE_OUTPUT_CHARS);
+    });
     const eventDecoder = createAgentEventDecoder(connector.eventStream, {
       onEvent: (event, fullSummary) => {
         eventSequence += 1;
@@ -198,7 +192,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
           noteProviderRecord(recordText);
         }
         attemptStream?.event(event, fullSummary);
-        persistLiveOutput();
+        liveOutput.changed();
         opts.onAgentEvent?.(event, fullSummary);
       },
       onProgress: (event) => {
@@ -310,7 +304,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         if (!eventDecoder) {
           const text = typeof d === 'string' ? d : d.toString();
           attemptStream?.stdout(text, stream);
-          persistLiveOutput();
+          liveOutput.changed();
           opts.onStdoutChunk?.(text, stream);
         }
         stopOnFatalSignature();
@@ -335,6 +329,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
     });
     const finishStream = () => {
       eventDecoder?.finish();
+      liveOutput.close();
       return {
         streamStats: attemptStream?.close() ?? null,
         reportedUsage: eventDecoder?.usage() ?? null,
