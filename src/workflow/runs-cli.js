@@ -413,7 +413,7 @@ function runsShow(idToken, opts, { ensureHome } = {}) {
   // A v3 run has only its implicit requirement: it reports steps, never requirements.
   if (!isProgramV3(state?.program)) say(`# requirements  ${Object.values(state.ledger?.requirements ?? {}).filter((requirement) => requirement.status === 'passed').length}/${Object.keys(state.ledger?.requirements ?? {}).length} passed`);
   const skippedSteps = (state.actions ?? []).filter((action) => action.status === 'succeeded' && action.skipped && !(action.acceptance && !Array.isArray(action.acceptance.requirements)));
-  say(`# actions  ${state.actions?.filter((action) => action.status === 'succeeded').length ?? 0}/${state.actions?.length ?? 0} succeeded${skippedSteps.length ? ` (${skippedSteps.length} skipped, nothing to fix: ${skippedSteps.map((action) => action.id).join(', ')})` : ''}`);
+  say(`# actions  ${state.actions?.filter((action) => action.status === 'succeeded').length ?? 0}/${state.actions?.filter((action) => action.status !== 'removed').length ?? 0} succeeded${skippedSteps.length ? ` (${skippedSteps.length} skipped, nothing to fix: ${skippedSteps.map((action) => action.id).join(', ')})` : ''}`);
   printV2ProgramRouting(state);
   // One line per attempt, so the pool, model and the reasoning level it
   // actually ran at are visible in text mode too — --json already carries
@@ -544,7 +544,8 @@ function runsResult(idToken, opts, { ensureHome } = {}) {
   // next to it holds the accepted program, so the routing each action ran
   // on — including its `kind` — is reported from there.
   if (Array.isArray(state?.program?.actions) && state.program.actions.length) {
-    say(`# actions  ${state.program.actions.length}`);
+    const removed = new Set((state.actions ?? []).filter((action) => action.status === 'removed').map((action) => action.id));
+    say(`# actions  ${state.program.actions.filter((action) => !removed.has(action.id)).length}`);
     printV2ProgramRouting(state);
   }
   printV2Advisories(state);

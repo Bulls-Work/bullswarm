@@ -173,8 +173,9 @@ function medianRunDuration(records, { from = null, to = null } = {}) {
 
 function runStepCounts(record) {
   const state = recordState(record);
-  const actions = Array.isArray(state.actions) ? state.actions : [];
-  const definitions = Array.isArray(state.program?.actions) ? state.program.actions : [];
+  const actions = (Array.isArray(state.actions) ? state.actions : []).filter((action) => action?.status !== 'removed');
+  const removed = new Set((Array.isArray(state.actions) ? state.actions : []).filter((action) => action?.status === 'removed').map((action) => action.id));
+  const definitions = (Array.isArray(state.program?.actions) ? state.program.actions : []).filter((action) => !removed.has(action?.id));
   const doneFromActions = actions.filter((action) => action?.status === 'succeeded').length;
   const totalFromActions = Math.max(actions.length, definitions.length);
   // Steps are actions, never requirements: a record that predates the

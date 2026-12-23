@@ -240,7 +240,7 @@ function attemptDurationText(attempt, options = {}) {
 /** `phase 2 of 4 · 5/8 steps`, plus the ETA when every remainder is measured. */
 function planProgress(row, { assignments = [], nowMs = Date.now() } = {}) {
   const state = row?.state ?? {};
-  const actions = state.actions ?? [];
+  const actions = (state.actions ?? []).filter((action) => action.status !== 'removed');
   // The phase count in the Run header must be the same presentation-stage
   // list the plan strip and timeline use, not a separately re-derived graph.
   const levels = planStages(row).stages.map((stage) => stage.actions ?? []);
@@ -546,7 +546,7 @@ function runAttemptMix(attempts) {
 /** Facts for the three-line Run header; no prose or money is inferred here. */
 function runHeaderFacts(row, { nowMs = Date.now(), rollup = null } = {}) {
   const state = row?.state ?? row ?? {};
-  const actions = Array.isArray(state.actions) ? state.actions : [];
+  const actions = (Array.isArray(state.actions) ? state.actions : []).filter((action) => action?.status !== 'removed');
   const attempts = allRunAttempts(row);
   const duration = runDurationFacts(row, { nowMs });
   const displaySpan = finiteOrNull(duration.spanMinutes) ?? finiteOrNull(duration.wallSpanMinutes);

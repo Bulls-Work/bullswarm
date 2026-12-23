@@ -84,7 +84,7 @@ function enrichRunRow(r, { withEvents = true } = {}) {
       : liveness.alive ? state.lifecycle.status : 'interrupted',
     phase: stage?.label ?? (state.preflight?.scout?.status === 'running' ? 'Preflight: Scout' : state.planner?.status === 'running' ? 'Workflow Planner' : 'starting'),
     stepsOk: actions.filter((action) => action.status === 'succeeded').length,
-    stepsTotal: actions.length,
+    stepsTotal: actions.filter((action) => action.status !== 'removed').length,
     activeAgents: runningAttempts,
     currentPhase: stage,
     currentStep: current ?? null,

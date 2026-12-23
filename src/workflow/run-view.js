@@ -995,7 +995,7 @@ function orchestratorDetailLines(model, width, spinnerFrame, { verbose = false }
   const lines = [
     `${statusIcon(orchestrator.active ? 'planning' : orchestrator.status, spinnerFrame)} ${plannerDisplayStatus(model)} · ${orchestrator.pool} · ${orchestrator.model}`,
     '', `Now · ${now}`,
-    `Progress · ${state.actions.filter((action) => ['succeeded', 'failed', 'blocked', 'cancelled'].includes(action.status)).length}/${state.actions.length} actions settled · ${orchestrator.attempts.length} planning checkpoint${orchestrator.attempts.length === 1 ? '' : 's'}`,
+    `Progress · ${state.actions.filter((action) => ['succeeded', 'failed', 'blocked', 'cancelled'].includes(action.status)).length}/${state.actions.filter((action) => action.status !== 'removed').length} actions settled · ${orchestrator.attempts.length} planning checkpoint${orchestrator.attempts.length === 1 ? '' : 's'}`,
     `Latest plan · ${state.planner.lastDecision?.summary ?? 'not created yet'}`,
   ];
   const event = orchestrator.active?.lastAgentEvent;
