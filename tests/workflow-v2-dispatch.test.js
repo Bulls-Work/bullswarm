@@ -24,6 +24,7 @@ import { retryPoolTiers, retryTierNote } from '../src/workflow/dispatch-pools.js
 import {
   createV2GoalDocument, createV2DurableState, deserializeV2DurableState,
 } from '../src/workflow/v2-state.js';
+import { removeSettled } from './fixtures/settled-cleanup.mjs';
 
 const action = { id: 'do-work', lane: 'build', effort: 'low' };
 const connector = (name, extra = {}) => ({
@@ -2585,7 +2586,7 @@ async function isolatedByProductRun(prefix, { keptBytes } = {}, check) {
       },
     });
     await check({ run, repo });
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally { removeSettled(root); }
 }
 
 test('evidence (runtime): an isolated run whose check rewrites a pre-existing untracked tsconfig.tsbuildinfo succeeds and merges the work back', async () => {

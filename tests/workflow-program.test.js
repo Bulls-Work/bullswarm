@@ -2,7 +2,7 @@ import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createV2GoalDocument, createV2State } from '../src/workflow/v2-state.js';
@@ -17,6 +17,7 @@ import { queueSteering } from '../src/workflow/steering.js';
 import { validateV2PlannerResponse } from '../src/workflow/v2-planner.js';
 import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 import { STAGE3_RUN_FEATURES, withProgramFormat } from '../src/workflow/run-features.js';
+import { removeSettled } from './fixtures/settled-cleanup.mjs';
 
 // Inside a worker, cancel refuses a run that worker did not start: these tests
 // act as the person outside one, also when the suite itself runs in a worker.
@@ -43,7 +44,8 @@ const programV3 = (steps) => ({
 
 function fixture(t, settings = {}, { v3 = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'bullswarm-program-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  // An isolated run starts a detached clean-up that may still be writing.
+  t.after(() => removeSettled(root));
   const workspace = join(root, 'repo');
   const bullswarmDir = join(root, 'home');
   mkdirSync(workspace); mkdirSync(bullswarmDir);
