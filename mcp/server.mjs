@@ -29,7 +29,7 @@ const TOOLS = [
   {
     name: 'bullswarm_health',
     description:
-      'Re-judge saved offload outputs against their verdicts; report verify-gate failures. Run after every offload round.',
+      'Re-judge the outputs saved before 0.37.0 against their verdicts; report verify-gate failures. Newer runs are not read.',
     inputSchema: { type: 'object', properties: {} },
   },
   {

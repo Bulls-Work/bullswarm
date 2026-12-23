@@ -132,6 +132,7 @@ test('health rejudges saved content instead of trusting the saved exit verdict',
     const human = run(f.home, ['health']);
     assert.equal(human.status, 1);
     assert.match(human.stdout, /bullswarm health — UNHEALTHY/);
+    assert.match(human.stdout, /outputs judged again: 1 /);
     assert.match(human.stdout, /gate failures: 1/);
     assert.match(human.stdout, /the verify gate ate real work/);
   } finally { f.cleanup(); }
@@ -146,13 +147,15 @@ test('health calls a fresh home with an empty decision log healthy', () => {
     assert.equal(report.healthy, true);
     assert.equal(report.decisionLogSize, 0);
     assert.equal(report.gateFailures.length, 0);
-    assert.deepEqual(Object.keys(report).sort(), ['decisionLogSize', 'gateFailures', 'healthy']);
+    assert.deepEqual(Object.keys(report).sort(), ['decisionLogSize', 'gateFailures', 'healthy', 'outputsJudged']);
+    assert.equal(report.outputsJudged, 0);
     // The human summary must agree with the document, and the fix hint only
     // belongs on a report that has something to fix.
     const human = run(f.home, ['health']);
     assert.equal(human.status, 0, human.stderr);
     assert.match(human.stdout, /bullswarm health — HEALTHY/);
     assert.match(human.stdout, /decision log: 0 entries/);
+    assert.match(human.stdout, /outputs judged again: 0 \(only those saved before 0\.37\.0\)/);
     assert.doesNotMatch(human.stdout, /fix:/);
   } finally { f.cleanup(); }
 });

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The README and the guide work line by line for a newcomer: Getting started prints a small complete v3 `plan.json`, the complete program in Workflows is v3, the output path is the real one, and the sign-off rule fits a v3 run. A test checks every command and program they print against the program itself.
+- `setup --yes` no longer switches on an agent whose program is not installed. A folder such as `~/.codex`, which `integrate install` writes too, was enough, so the next job could go to a program that is not there. A pool already in use stays on, and `doctor` names an agent of which only the folder is there.
+- `doctor` warns when no pool's meter answers (it printed a tick for `0/6`) and counts readings from a sampler folder. `health` says how many outputs it judged. The first `setup` screen is no longer empty on a terminal that reports 0 rows.
 - A task that begins with "read-only" but is not locked says so: `run` prints a hint that names `--read-only`, and `workflow plan validate` lists an advisory (`read-only-not-locked`). The words alone never lock a worker, since the locked mode has no commands and no git.
 - A read-only worker that stops on a tool call without an ID counts as cut off too.
 - The Claude add-on passes its type check again (`ui.open` answers whether the pane got a place), and its README says where the types come from. The full tests also run on macOS, every night and by hand before a release.

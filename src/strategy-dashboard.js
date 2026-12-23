@@ -492,7 +492,8 @@ export async function startStrategyDashboard({
   let progressHeading = 'Analyzing providers and models…';
   let progressStartedAt = Date.now();
   let progressTimer = null;
-  const dimensions = () => ({ width: output.columns ?? 100, height: output.rows ?? 30 });
+  // Some terminals report 0 columns or rows (one opened through `script`).
+  const dimensions = () => ({ width: output.columns || 100, height: output.rows || 30 });
   const renderChoice = () => output.write(`${CLEAR}${renderSetupChoice({
     selected: choiceIndex, title, ...dimensions(),
   })}`);
@@ -591,7 +592,7 @@ export async function startStrategyDashboard({
       if (screen === 'recommendations') {
         if (key === 'q' || key === 'Q') return finish();
         const details = recommendationLines(inventory);
-        const bodyHeight = Math.max(3, (output.rows ?? 30) - 10);
+        const bodyHeight = Math.max(3, dimensions().height - 10);
         if (down) recommendationOffset = Math.min(Math.max(0, details.length - bodyHeight), recommendationOffset + 1);
         if (up) recommendationOffset = Math.max(0, recommendationOffset - 1);
         if (key === 'y' || key === 'Y') {

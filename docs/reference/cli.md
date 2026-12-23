@@ -301,7 +301,7 @@ call a provider.
 
 ## health
 
-Re-judge every saved delegate output against the real verify gate and report where a logged FAIL verdict re-judges as a pass (the "gate ate real work" signal).
+Re-judge the outputs saved before 0.37.0 against the real verify gate and report where a logged FAIL verdict re-judges as a pass (the "gate ate real work" signal).
 
 ```bash
 # Re-judge saved outputs. Exit 1 means unhealthy, not a crash.

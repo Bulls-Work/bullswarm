@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import {
   Prompter,
   suggestRoutingTable,
@@ -18,6 +19,7 @@ import {
 } from '../src/setup.js';
 import { applyAwarenessBlock, awarenessBlockPresent } from '../src/integrate.js';
 import { decideBareCommand } from '../src/cli.js';
+import { startStrategyDashboard } from '../src/strategy-dashboard.js';
 import { loadState, saveState } from '../src/lib/state.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,6 +49,53 @@ test('auto setup never enables the packaged echo test fixture', () => {
     assert.equal(result.enabledPools.includes('echo'), false);
     assert.equal(state.pools.echo.enabled, false);
     assert.equal(state.config.testFixturesMigrated, true);
+  } finally { cleanup(); }
+});
+
+test('setup turns on no agent whose program is missing, and turns no pool in use off', () => {
+  // `integrate install` writes ~/.codex and ~/.grok on a machine that has
+  // neither program; the next `setup --yes` then turned both pools on.
+  const { d, cleanup } = tmp();
+  const before = { HOME: process.env.HOME, PATH: process.env.PATH };
+  try {
+    const home = join(d, 'home');
+    for (const dir of ['.codex', '.grok', 'bin']) mkdirSync(join(home, dir), { recursive: true });
+    writeFileSync(join(home, 'bin', 'grok'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    process.env.HOME = home;
+    process.env.PATH = `${join(home, 'bin')}:/usr/bin:/bin`;
+    const turnedOn = () => autoSetup(d, { reason: 'test' }).enabledPools.filter((p) => p === 'codex' || p === 'grok');
+    assert.deepEqual(turnedOn(), ['grok']);
+    assert.deepEqual(turnedOn(), ['grok'], 'the same on the next setup');
+    const poolsNow = () => JSON.parse(readFileSync(join(d, 'state.json'), 'utf8')).pools;
+    assert.equal(poolsNow().codex.enabled, false);
+    // Setup from a short PATH: grok is in use and signed in, so it stays on.
+    rmSync(join(home, 'bin', 'grok'));
+    assert.deepEqual(turnedOn(), ['grok']);
+    assert.equal(poolsNow().grok.enabled, true);
+    // So does a pool with no entry of its own: that one is on by default.
+    const state = loadState(d);
+    delete state.pools.grok;
+    saveState(d, state);
+    assert.deepEqual(turnedOn(), ['grok']);
+    // Without the folder too, the program is gone: off.
+    rmSync(join(home, '.grok'), { recursive: true });
+    autoSetup(d, { reason: 'test' });
+    assert.equal(poolsNow().grok.enabled, false);
+  } finally { Object.assign(process.env, before); cleanup(); }
+});
+
+test('the first setup screen is drawn on a terminal that reports 0 rows', async () => {
+  const { d, cleanup } = tmp();
+  try {
+    const input = new EventEmitter();
+    const frames = [];
+    const done = startStrategyDashboard({
+      bullswarmDir: d, loadInventory: async () => ({ providers: [] }), input, promptForAnalysis: true,
+      output: { columns: 0, rows: 0, write: (text) => frames.push(text) },
+    });
+    assert.match(frames.join(''), /How would you like to configure routing\?/);
+    input.emit('data', 'q');
+    await done;
   } finally { cleanup(); }
 });
 
