@@ -809,7 +809,7 @@ async function cmdSetup(opts) {
 // exactly which command fixes each gap. Never prompts.
 
 async function cmdDoctor(opts) {
-  const { discoverConnectors, isConfigured, autoSetup } = await import('./setup.js');
+  const { discoverConnectors, isConfigured, autoSetup, programMissing } = await import('./setup.js');
   const checks = [];
   let configured = isConfigured(getBullswarmDir());
 
@@ -833,7 +833,7 @@ async function cmdDoctor(opts) {
   checks.push({
     id: 'connectors',
     ok: found.length > 0,
-    detail: `${found.length} agent CLI(s) found: ${found.map((d) => (d.installed === false ? `${d.name} (only its folder, no program on the PATH)` : d.name)).join(', ') || '(none)'}`,
+    detail: `${found.length} agent CLI(s) found: ${found.map((d) => (programMissing(d) ? `${d.name} (only its folder, no program on the PATH)` : d.name)).join(', ') || '(none)'}`,
     fix: found.length ? null : 'install at least one agent CLI (codex, grok, opencode…)',
   });
 
@@ -882,7 +882,11 @@ async function cmdDoctor(opts) {
       ok: enabled.length > 0,
       warn: enabled.length > 0 && live.length === 0,
       detail: `${live.length}/${pools.length} pools with provider meters; ${enabled.length} enabled`,
-      fix: !enabled.length ? 'bullswarm setup --yes' : live.length ? null : 'bullswarm pools   # says why no meter answers',
+      fix: enabled.length
+        ? (live.length ? null : 'bullswarm pools   # says why no meter answers')
+        : found.length && found.every(programMissing)
+          ? `install the program of ${found.map((d) => d.name).join(' or ')}, then: bullswarm setup --yes`
+          : 'bullswarm setup --yes',
     });
     checks.push({
       id: 'offload-capable',

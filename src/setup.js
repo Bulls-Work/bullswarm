@@ -168,6 +168,16 @@ export function discoverConnectors(bullswarmDir = defaultBullswarmDir(), opts = 
   });
 }
 
+/**
+ * Found by its sign-in folder alone: the connector names a program and it is
+ * not on the PATH. A connector that names none, or whose provider answers
+ * with its own doctor(), has no program to miss.
+ */
+export function programMissing(d) {
+  return d.discovered === true && d.installed === false && d.health !== 'doctor'
+    && typeof d.bin === 'string' && d.bin !== '';
+}
+
 function laneFields(pool, strategy, poolName) {
   const { lanes, source } = resolvePoolLanes(pool, strategy, poolName);
   return { lanes, lanesSource: source };
@@ -445,7 +455,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
   const before = existsSync(join(bullswarmDir, 'state.json')) ? loadState(bullswarmDir) : null;
   const inUse = (pool) => before != null && before.pools?.[pool]?.enabled !== false;
   const usable = discovered.filter((d) => !d.broken && d.discovered && !d.testFixture
-    && (d.installed !== false || providerPoolNames(d).some(inUse)));
+    && (!programMissing(d) || providerPoolNames(d).some(inUse)));
   const found = new Set(usable.map((d) => d.name));
   const enabled = new Set(usable.flatMap((d) => providerPoolNames(d)));
 
@@ -476,7 +486,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       let why = 'not detected on this machine';
       if (on) why = 'detected on this machine';
       else if (d.testFixture && d.discovered) why = 'a test fixture, never turned on by automatic setup';
-      else if (d.discovered) why = 'its folder is here, its program is not on the PATH';
+      else if (programMissing(d)) why = 'its folder is here, its program is not on the PATH';
       for (const pool of providerPoolNames(d)) {
         setPoolEnabled(state, pool, on, {
           via: 'auto-setup',
