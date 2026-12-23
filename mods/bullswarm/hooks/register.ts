@@ -26,7 +26,7 @@ import {
   nextRefreshNote,
   rungErrorText,
 } from './pools'
-import { argvOf, byPerson, decide, routeToolAnswer, routingOn, type AgentArgs } from './route'
+import { argvOf, byPerson, decide, removeTaskFileArgv, routeToolAnswer, routingOn, TASK_FILE_ARGV, type AgentArgs } from './route'
 import { aliasesOf, displayNames, withDisplayNames } from './names'
 import { parseOverview, type OverviewLine } from './overview'
 import { type PaneScroll, paneView } from './pane'
@@ -486,14 +486,22 @@ export function register(on: On, options: PluginOptions = {}) {
   }
 
   async function run(h: Host, args: BullswarmRunArgs): Promise<BullswarmVerdict> {
-    const argv = argvOf({
-      lane: args.lane,
-      cwd: args.cwd,
-      task: args.task,
-      timeoutSec: args.timeoutSec ?? RUN_TIMEOUT_SEC,
-    })
-    const r = await h.run(argv, { timeoutMs: RUN_PROCESS_MS, cwd: args.cwd })
-    return parseVerdict(r.stdout || r.stderr, r.exitCode)
+    // The task goes in an owner-only temporary file, not on the command line.
+    const made = await h.run(TASK_FILE_ARGV, { stdin: args.task, timeoutMs: 10_000 })
+    const taskFile = made.exitCode === 0 ? made.stdout.trim() : ''
+    if (!taskFile) return parseVerdict(made.stderr, made.exitCode || 1)
+    try {
+      const argv = argvOf({
+        lane: args.lane,
+        cwd: args.cwd,
+        taskFile,
+        timeoutSec: args.timeoutSec ?? RUN_TIMEOUT_SEC,
+      })
+      const r = await h.run(argv, { timeoutMs: RUN_PROCESS_MS, cwd: args.cwd })
+      return parseVerdict(r.stdout || r.stderr, r.exitCode)
+    } finally {
+      await h.run(removeTaskFileArgv(taskFile), { timeoutMs: 10_000 }).catch(() => undefined)
+    }
   }
 
   /** Re-reads on a cadence that tightens while work is in flight. */

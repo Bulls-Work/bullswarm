@@ -16,6 +16,8 @@ import { runV2AutonomousWorkflow } from './v2-runtime.js';
 import { formatV2HandbackLines, formatV2ProofLine, summarizeV2Result } from './v2-outcome.js';
 import { BULLSWARM_DIR } from './cli-run-lookup.js';
 import { callerIdentity } from '../lib/caller.js';
+import { makeOwnerOnlyDir } from '../lib/private-dir.js';
+import { terminalText } from '../lib/terminal-text.js';
 
 export async function executeGoalDocument({ doc, pools, opts, runId, resumeRunId, initialPlannerResponse = null, advisories = null, caller = null }) {
   const result = await runV2AutonomousWorkflow({
@@ -43,19 +45,25 @@ export async function executeGoalDocument({ doc, pools, opts, runId, resumeRunId
     return 0;
   }
   if (opts.json) console.log(JSON.stringify(advisories ? { ...result.result, advisories } : result.result, null, 2));
-  else if (!opts.quiet) {
-    console.log(`workflow ${result.shortId ?? result.runId} ${result.result.status}; result: bullswarm workflow runs result ${result.shortId ?? result.runId} --json`);
-    if (result.result.executionMode === 'program') {
-      if (!isProgramV3(result.state?.program)) console.log(`verification: ${result.result.verified ? 'all mandatory requirements have passing evidence' : 'not independently verified; inspect action outputs and evidence'}`);
-      console.log(`workspace: ${result.result.workspace?.cwd ?? doc.intent.cwd}`);
-    }
-    console.log(`reason: ${result.result.reason}`);
-    const summary = summarizeV2Result(result.result, result.state, { runDir: result.runDir });
-    const proofLine = formatV2ProofLine(summary);
-    if (proofLine) console.log(proofLine);
-    for (const line of formatV2HandbackLines(summary)) console.log(line);
-  }
+  else if (!opts.quiet) for (const line of goalResultLines(result, doc)) console.log(line);
   return result.result.status === 'completed' ? 0 : 1;
+}
+
+/** The text a foreground `workflow goal` prints when its run ends. */
+export function goalResultLines(result, doc) {
+  const lines = [`workflow ${result.shortId ?? result.runId} ${result.result.status}; result: bullswarm workflow runs result ${result.shortId ?? result.runId} --json`];
+  if (result.result.executionMode === 'program') {
+    if (!isProgramV3(result.state?.program)) lines.push(`verification: ${result.result.verified ? 'all mandatory requirements have passing evidence' : 'not independently verified; inspect action outputs and evidence'}`);
+    lines.push(`workspace: ${result.result.workspace?.cwd ?? doc?.intent?.cwd}`);
+  }
+  // The reason and the step lines carry worker text: printed without
+  // control characters or keys.
+  lines.push(`reason: ${terminalText(result.result.reason)}`);
+  const summary = summarizeV2Result(result.result, result.state, { runDir: result.runDir });
+  const proofLine = formatV2ProofLine(summary);
+  if (proofLine) lines.push(terminalText(proofLine));
+  for (const line of formatV2HandbackLines(summary)) lines.push(terminalText(line));
+  return lines;
 }
 
 function spawnDetachedGoalChild(goalDir, argv, cwd) {
@@ -178,7 +186,7 @@ function goalObserveCommands(token, { callerPlanner = false, v3 = false } = {}) 
 
 export async function launchDetachedResume(doc, runId, opts) {
   const goalDir = join(BULLSWARM_DIR(), 'goals', runId);
-  mkdirSync(goalDir, { recursive: true });
+  makeOwnerOnlyDir(goalDir);
   const spawned = spawnDetachedGoalChild(goalDir, [
     'workflow', 'goal', '--resume', runId, '--json', '--quiet',
   ], doc.intent.cwd);
@@ -228,7 +236,7 @@ export async function launchDetachedGoal(doc, opts, {
 } = {}) {
   const runId = newRunId();
   const goalDir = join(BULLSWARM_DIR(), 'goals', runId);
-  mkdirSync(goalDir, { recursive: true });
+  makeOwnerOnlyDir(goalDir);
   const requestPath = join(goalDir, 'request.json');
   writeFileSync(requestPath, `${JSON.stringify({
     schemaVersion: 'bullswarm.goal.request.v2',

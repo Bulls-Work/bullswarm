@@ -22,6 +22,7 @@ import {
 import { helpText, usageLine } from './help.js';
 import { listRuns, resolveRunId } from './workflow/short-id.js';
 import { cmdReindex } from './workflow/runs-cli.js';
+import { makeOwnerOnlyDir } from './lib/private-dir.js';
 
 const VALUE_FLAGS = new Set(['runs', 'recent', 'since', 'days', 'trigger']);
 const BOOLEAN_FLAGS = new Set(['no-streams', 'json', 'dry-run', 'yes', 'auto']);
@@ -253,7 +254,7 @@ function directoryBytes(root) {
 
 function ensureEmptyDestination(destination) {
   if (!existsSync(destination)) {
-    mkdirSync(destination, { recursive: true });
+    makeOwnerOnlyDir(destination);
     return;
   }
   let entries;

@@ -11,6 +11,7 @@
 // budget-model and stats-model, and every one of them is painted with `≈` and
 // its basis, or as a blank with the reason it cannot be measured.
 // ---------------------------------------------------------------------------
+import { terminalText } from '../lib/terminal-text.js';
 import { legacyRunLine, startingRunLine } from './short-id.js';
 import { cut } from './dash-kit.js';
 import { PERIODS, TREND_METRICS } from './stats-model.js';
@@ -52,29 +53,48 @@ export function renderDashboardPage(model, options = {}) {
   const labels = new Map((model?.pools ?? [])
     .filter((pool) => pool?.name && pool?.poolLabel && pool.poolLabel !== pool.name)
     .map((pool) => [pool.name, pool.poolLabel]));
-  if (labels.size) {
-    const ordered = [...labels].sort((a, b) => b[0].length - a[0].length);
-    const signature = ordered.map(([pool, label]) => `${pool}\u0000${label}`).join('\u0001');
-    // Whole pool ids only: a label for `claude-code` leaves `claude-code:aurora` alone.
-    const replace = (text) => relabelPoolIds(text, ordered);
-    // The dashboard paints several times a second and most of the model (the
-    // rollup index, the cached aggregates, the active rows between refreshes)
-    // is the same object frame after frame. Copy each object once per label
-    // set and reuse the copy: re-copying the whole index on every spinner
-    // tick held two dashboards at 85-120% CPU (Audit 9, 26 Nov).
-    const visit = (value) => {
-      if (typeof value === 'string') return labels.get(value) ?? replace(value);
-      if (!value || typeof value !== 'object') return value;
-      const memo = RELABELLED.get(value);
-      if (memo && memo.signature === signature) return memo.copy;
-      const copy = Array.isArray(value)
-        ? value.map(visit)
-        : Object.fromEntries(Object.entries(value).map(([key, child]) => [labels.get(key) ?? key, visit(child)]));
-      RELABELLED.set(value, { signature, copy });
-      return copy;
-    };
-    model = visit(model);
-  }
+  const ordered = [...labels].sort((a, b) => b[0].length - a[0].length);
+  const signature = ordered.map(([pool, label]) => `${pool}\u0000${label}`).join('\u0001');
+  // Whole pool ids only: a label for `claude-code` leaves `claude-code:aurora` alone.
+  // Every string is also cleaned for the terminal: worker, provider and check
+  // text reaches the page without control characters or keys.
+  const replace = (text) => {
+    const relabelled = labels.size ? relabelPoolIds(text, ordered) : text;
+    const clean = terminalText(relabelled);
+    return clean === relabelled ? relabelled : clean;
+  };
+  // The dashboard paints several times a second and most of the model (the
+  // rollup index, the cached aggregates, the active rows between refreshes)
+  // is the same object frame after frame. Copy each object once per label
+  // set and reuse the copy: re-copying the whole index on every spinner
+  // tick held two dashboards at 85-120% CPU (Audit 9, 26 Nov).
+  const visit = (value) => {
+    if (typeof value === 'string') return labels.get(value) ?? replace(value);
+    if (!value || typeof value !== 'object') return value;
+    const proto = Object.getPrototypeOf(value);
+    if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return value;
+    // Labelled or not, each object is copied once per label set; an object
+    // whose strings need no change is kept as it is.
+    const memo = RELABELLED.get(value);
+    if (memo && memo.signature === signature) return memo.copy;
+    let copy;
+    if (Array.isArray(value)) {
+      const items = value.map(visit);
+      copy = items.every((item, index) => item === value[index]) ? value : items;
+    } else {
+      let changed = false;
+      const entries = Object.entries(value).map(([key, child]) => {
+        const name = labels.get(key) ?? key;
+        const next = visit(child);
+        if (next !== child || name !== key) changed = true;
+        return [name, next];
+      });
+      copy = changed ? Object.fromEntries(entries) : value;
+    }
+    RELABELLED.set(value, { signature, copy });
+    return copy;
+  };
+  if (model && typeof model === 'object') model = visit(model);
   const width = Math.max(20, Number(options.width) || 120);
   const height = Math.max(12, Number(options.height) || 36);
   const page = DASHBOARD_PAGES.includes(options.page)
@@ -148,7 +168,7 @@ export function renderDashboardPage(model, options = {}) {
         activityFilter: opts.stepFilter,
         follow: opts.stepFollow,
       });
-      header = renderStepPage(taskStep, { ...opts, bodyHeight }, body);
+      header = renderStepPage(visit(taskStep), { ...opts, bodyHeight }, body);
     } else {
       const stepPanel = workflowPanelModel(model.row, {
         phaseIndex: opts.phaseIndex,
@@ -169,7 +189,7 @@ export function renderDashboardPage(model, options = {}) {
         view: opts.stepView,
         expandedTurn: opts.stepExpandedTurn,
       });
-      header = renderStepPage(step, { ...opts, bodyHeight }, body);
+      header = renderStepPage(visit(step), { ...opts, bodyHeight }, body);
     }
   }
   else header = runPage(model, { ...opts, bodyHeight }, body);

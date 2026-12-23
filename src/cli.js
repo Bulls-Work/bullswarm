@@ -12,7 +12,7 @@ import { buildPoolsLive, loadConnectors } from './lib/config.js';
 import { getAllMeterReadings } from './meters/registry.js';
 import { LAPSED_KEY_ERROR, guessedRefusalWindow, refusalResetKnown, usedPctOf, windowSpent } from './meters/framework.js';
 import { judgeContent } from './lib/verify.js';
-import { readCache, writeCache, writePoolsCache } from './lib/pools-cache.js';
+import { poolsWithoutEnvValues, readCache, writeCache, writePoolsCache } from './lib/pools-cache.js';
 import { getVersion } from './lib/version.js';
 import { runUpdate } from './lib/update.js';
 import { cmdWorkflow } from './workflow/cli.js';
@@ -43,6 +43,7 @@ import { errorHoldActive, errorHoldText } from './lib/error-hold.js';
 // The lanes column of `bullswarm pools`, marked when strategy set-lanes chose it.
 export { poolLanesText };
 import { formatPlace, placeCaller } from './lib/place.js';
+import { makeOwnerOnlyDir } from './lib/private-dir.js';
 
 export function getBullswarmDir() {
   const h = process.env.BULLSWARM_HOME?.trim();
@@ -304,7 +305,7 @@ async function livePools(now, { force = false, only = null } = {}) {
 export async function liveDocForCache(name) {
   const { ensureSetup } = await import('./setup.js');
   ensureSetup(getBullswarmDir());
-  if (name === 'pools') return { pools: await livePools(Date.now()) };
+  if (name === 'pools') return { pools: poolsWithoutEnvValues(await livePools(Date.now())) };
   if (name === 'assignments') return { assignments: assignmentsJson(Date.now()) };
   if (name === 'runs') return (await import('./workflow/runs-cli.js')).ongoingRunsDoc();
   throw new Error(`no cache named ${name}`);
@@ -355,7 +356,8 @@ async function cmdPools(opts, { ensureHome } = {}) {
     if (!only) {
       try { writePoolsCache(getBullswarmDir(), pools, now); } catch { /* the answer still stands */ }
     }
-    console.log(JSON.stringify({ pools }, null, 2));
+    // Env settings show their names, never their values.
+    console.log(JSON.stringify({ pools: poolsWithoutEnvValues(pools) }, null, 2));
     return 0;
   }
   for (const p of pools) {
@@ -994,6 +996,7 @@ export async function main(argv) {
   const ensureHome = () => {
     if (!homeEnsured) {
       homeEnsured = true;
+      makeOwnerOnlyDir(getBullswarmDir());
       ensureSetup(getBullswarmDir());
     }
   };

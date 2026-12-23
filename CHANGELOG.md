@@ -3,6 +3,10 @@
 ## Unreleased
 
 - The README and the guide explain the read-only mode: what it stops, and that it does not stop a worker from sending what it has read to a web address.
+- Text from a worker, a provider or a check (reasons, notes, finding titles, output tails) is printed without escape sequences, other control characters or direction marks, and keys of well-known shape show as `[hidden key]`; failure reasons and check tails are stored with keys hidden. JSON output, files on disk and the worker's own answer and report are unchanged.
+- New home, run, goal and `home snapshot` folders are made for the owner only (0700); existing folders keep their rights. `workflow runs delete` also removes the run's `goals/<runId>` folder and says that its counts in the history and decision log stay.
+- The meters refuse a sign-in key with a line break or control character inside before any request, without quoting it. `pools --json`, its cache and the MCP answer show a connector's env names, not their values.
+- The Claude add-on hands the task to Bullswarm in an owner-only temporary file (`--task-file`), deleted afterwards, and a finding's title reaches the fixer as one plain line.
 
 ## 0.43.17 — A read-only mode for analyze steps; the Claude add-on starts switched off
 

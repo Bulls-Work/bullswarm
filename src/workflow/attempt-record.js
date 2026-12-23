@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { clone } from '../lib/clone.js';
 import { preferredUsage } from './usage-preference.js';
 import { parseNotDone } from './time-box.js';
+import { hideKeys } from '../lib/terminal-text.js';
 
 export function normalizeAttempt(record, { id, actionId, ordinal }) {
   return {
@@ -19,7 +20,8 @@ export function normalizeAttempt(record, { id, actionId, ordinal }) {
     taskFile: record.taskFile ?? null,
     outputFile: record.outFile ?? record.outputFile ?? null,
     failureKind: record.failureKind ?? null,
-    why: record.why ?? null,
+    // A failure reason can quote a worker's stderr: stored with keys hidden.
+    why: hideKeys(record.why ?? null),
     // Keep the complete v2 usage envelope exactly as watchOnce produced it:
     // token classes, API-rate basis, subscription snapshots, calibration
     // basis, and the provider session id are all needed by reprice and the

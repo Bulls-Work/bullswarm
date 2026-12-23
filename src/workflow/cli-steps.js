@@ -42,6 +42,7 @@ import { deserializeV2DurableState, serializeV2DurableState } from './v2-state.j
 import { invalidStateRefusal } from './invalid-state.js';
 import { formatDuration } from './format-duration.js';
 import { isResetHeld } from './reset-wait.js';
+import { terminalText } from '../lib/terminal-text.js';
 
 function readState(runDir) {
   return deserializeV2DurableState(readFileSync(join(runDir, 'state.json'), 'utf8'));
@@ -399,7 +400,7 @@ export async function wfAdd(opts, { bullswarmDir, ensureHome, helpText, flagErro
   }
   let state = null;
   try { state = readState(resolveRunId(bullswarmDir, id)?.runDir ?? ''); } catch { state = null; }
-  for (const line of addedLines(result, state)) console.log(`  added    ${line}`);
+  for (const line of addedLines(result, state)) console.log(`  added    ${terminalText(line)}`);
   for (const entry of result.waits ?? []) console.log(`  waits    step ${entry.step} now also waits for ${entry.waitsFor.join(', ')}`);
   for (const entry of result.waitsOnFinished ?? []) console.log(waitsOnFinishedLine(entry, (dependency) => `bullswarm workflow step rerun ${id} ${dependency}`));
   if (result.paused) console.log(`  resume   bullswarm workflow resume ${id}`);

@@ -23,6 +23,7 @@ import { BULLSWARM_DIR, drivableRunRefusal, goalCwdIssue } from './cli-run-looku
 import { routePoolIssues, configuredPools } from './cli-pool-checks.js';
 import { launchDetachedResume } from './cli-launch.js';
 import { formatDeadline, isResetHeld } from './reset-wait.js';
+import { terminalText } from '../lib/terminal-text.js';
 
 // --- workflow step restart ---------------------------------------------------
 // The caller's answer to a `looks stale` line. Nothing restarts on its own:
@@ -407,7 +408,7 @@ function printStepRerun(result, token) {
     : result.paused ? 'applied directly; the run stays paused' : 'applied directly; kernel relaunched';
   if (result.pending) console.log(`✓ ${result.step} of ${id} will avoid ${result.avoid.join(', ')} when it runs · revision ${result.programRevision}`);
   else console.log(`✓ ${result.step} of ${id} runs again${avoiding} · revision ${result.programRevision} (${by})`);
-  for (const note of result.notes ?? []) console.log(`  ${note}`);
+  for (const note of result.notes ?? []) console.log(`  ${terminalText(note)}`);
   for (const line of stepReopenedLines(result.reopened)) console.log(`  ${line}`);
   if (result.handoff) console.log(`  handoff  ${result.handoff.attemptId} (${result.handoff.failureKind}${result.handoff.pool ? ` on ${result.handoff.pool}` : ''}) goes to the next attempt`);
   if (result.leaves?.length) {

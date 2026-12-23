@@ -14,6 +14,7 @@ import {
   buildTranscriptIndex as buildCodexTranscriptIndex,
   readTranscriptUsage as readCodexTranscriptUsage,
 } from '../../lib/transcripts/codex.js';
+import { BAD_SIGN_IN_KEY, badSignInKey } from '../../lib/sign-in-key.js';
 
 export const name = 'codex';
 export const displayName = 'Codex';
@@ -351,6 +352,7 @@ export function parseCodexWhamUsage(body, headers = {}, nowMs = Date.now()) {
 // --- live fetch ----------------------------------------------------------------
 
 async function fetchUsageResponse(accessToken, accountId) {
+  if (badSignInKey(accessToken) || badSignInKey(accountId?.trim())) throw new CodexMeterError(BAD_SIGN_IN_KEY, 'no_auth');
   let res;
   try {
     res = await fetch(USAGE_URL, {

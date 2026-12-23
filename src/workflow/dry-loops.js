@@ -24,6 +24,10 @@
 import { createHash } from 'node:crypto';
 import { deliverableTypeOf } from './step-vocabulary.js';
 import { printedFileName, WORKER_TEXT_NOTE } from './worker-text.js';
+import { stripControls } from '../lib/terminal-text.js';
+
+// A finding's title reaches the fixer as one line: no line breaks, no control characters.
+const oneLine = (text) => stripControls(String(text).replace(/\s+/g, ' ')).trim();
 
 // The known list keeps at most this many titles; past it new titles are still
 // counted (knownDropped) and kept only as a short hash of their key
@@ -726,7 +730,7 @@ export function findingsToFixBlock(state, action, { readOnly = action?.lane === 
     const area = areaName(group, item.area);
     // One line, as on the known list: a title with its own line breaks would
     // otherwise leave the list and read as part of the task.
-    const row = `${index + 1}. ${area ? `[${area}] ` : ''}${item.reopened ? '(still open) ' : ''}${item.belowFloor ? '(minor, fix if cheap) ' : ''}${String(item.finding.title).replace(/\s+/g, ' ').trim()}\n   ${cut(JSON.stringify(item.finding), FINDING_SHOWN_CHARS)}`;
+    const row = `${index + 1}. ${area ? `[${area}] ` : ''}${item.reopened ? '(still open) ' : ''}${item.belowFloor ? '(minor, fix if cheap) ' : ''}${oneLine(item.finding.title)}\n   ${cut(JSON.stringify(item.finding), FINDING_SHOWN_CHARS)}`;
     if (used + row.length > FIX_BLOCK_CHARS) break;
     lines.push(row);
     used += row.length + 1;

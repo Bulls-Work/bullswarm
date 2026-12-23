@@ -2114,14 +2114,14 @@ const workflowRunsResultText = rich({
 
 const workflowRunsDeleteText = rich({
   usage: 'bullswarm workflow runs delete <shortId|runId> --yes [--force] [--json]',
-  purpose: "Permanently remove one run's directory (state, report, events, logs).",
+  purpose: "Permanently remove one run's directory (state, report, events, logs) and its goals/<runId> folder (goal text, result copy). Its counts in the history and the decision log stay.",
   args: [{ name: '<shortId|runId>', desc: 'run identifier' }],
   options: [
     { flag: '--yes', desc: 'required — approves the deletion', default: 'none; the command refuses without it' },
     { flag: '--force', desc: 'also delete an ongoing run', default: 'refuses to delete an ongoing run' },
     { flag: '--json', desc: 'machine-readable confirmation', default: 'human confirmation line' },
   ],
-  safety: ['irreversible — recursively deletes ~/.bullswarm/workflows/<runId>/ from disk; refuses on an ongoing run unless --force is also given', 'inside a worker it exits 2 for a run that worker did not start, also with --force'],
+  safety: ['irreversible — recursively deletes ~/.bullswarm/workflows/<runId>/ and ~/.bullswarm/goals/<runId>/ from disk (a goals path that is a link or lies outside goals/ is left alone); refuses on an ongoing run unless --force is also given', 'inside a worker it exits 2 for a run that worker did not start, also with --force'],
   examples: [{ cmd: 'bullswarm workflow runs delete ab12cd --yes' }],
   next: 'bullswarm workflow runs --historical to confirm it is gone.',
 });

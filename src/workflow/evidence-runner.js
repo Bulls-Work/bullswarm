@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { BoundedCapture } from '../lib/bounded-capture.js';
 import { clipUtf8 } from '../lib/attempt-stream.js';
 import { WORKER_ENV, workerId } from '../lib/caller.js';
+import { hideKeys } from '../lib/terminal-text.js';
 
 export const EVIDENCE_MAX_ITEMS = 5;
 export const EVIDENCE_DEFAULT_TIMEOUT_SEC = 120;
@@ -313,7 +314,8 @@ export function runEvidenceItem(item, {
       const durationMs = Math.max(0, now() - startedAt);
       const raw = capture.text();
       const log = writeLog(logFile, { header, body: raw, footer: `${footer} after ${seconds(durationMs)}` });
-      const tail = tailLines(stripAnsi(capture.tail(EVIDENCE_TAIL_BYTES * 4)), EVIDENCE_TAIL_BYTES).replace(/\s+$/, '');
+      // A key in the output is hidden before the tail is stored or handed on.
+      const tail = hideKeys(tailLines(stripAnsi(capture.tail(EVIDENCE_TAIL_BYTES * 4)), EVIDENCE_TAIL_BYTES).replace(/\s+$/, ''));
       resolvePromise({ ...result, durationMs, tail, log });
     };
 

@@ -13,6 +13,8 @@
 export { REASONING_LEVELS } from './lib/reasoning.js';
 import { REASONING_LEVELS } from './lib/reasoning.js';
 import { retryAfterMsFromHeaders } from './meters/framework.js';
+import { BAD_SIGN_IN_KEY, badSignInKey } from './lib/sign-in-key.js';
+export { BAD_SIGN_IN_KEY, badSignInKey } from './lib/sign-in-key.js';
 
 /** A meter failure. `code` is informational; the core never branches on it. */
 export class MeterError extends Error {
@@ -96,6 +98,7 @@ export function opencodeVariants(providerId, models) {
  * a message.
  */
 export async function bearerJson(url, token, { headers } = {}) {
+  if (badSignInKey(token)) throw new MeterError(BAD_SIGN_IN_KEY, 'no_auth');
   let res;
   try {
     res = await fetch(url, {

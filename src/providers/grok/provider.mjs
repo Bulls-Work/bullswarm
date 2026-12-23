@@ -12,6 +12,7 @@ import {
   buildTranscriptIndex as buildGrokTranscriptIndex,
   readTranscriptUsage as readGrokTranscriptUsage,
 } from '../../lib/transcripts/grok.js';
+import { BAD_SIGN_IN_KEY, badSignInKey } from '../../lib/sign-in-key.js';
 
 export const name = 'grok';
 export const displayName = 'Grok';
@@ -148,6 +149,7 @@ export function parseGrokCreditsConfig(body) {
 }
 
 async function fetchJson(url, token) {
+  if (badSignInKey(token.trim())) throw new GrokMeterError(BAD_SIGN_IN_KEY, 'no_auth');
   let res;
   try {
     res = await fetch(url, {

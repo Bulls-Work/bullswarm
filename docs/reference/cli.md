@@ -1474,7 +1474,7 @@ Read-only.
 
 ### runs delete
 
-Permanently remove one run's directory (state, report, events, logs).
+Permanently remove one run's directory (state, report, events, logs) and its goals/<runId> folder (goal text, result copy). Its counts in the history and the decision log stay.
 
 ```bash
 # Irreversible delete of a finished run directory.
@@ -1487,7 +1487,7 @@ bullswarm workflow runs delete ab12cd --yes
 | `--force` | also delete an ongoing run | refuses to delete an ongoing run |
 | `--json` | machine-readable confirmation | human confirmation line |
 
-Recursively deletes `~/.bullswarm/workflows/<runId>/`. Inside a worker it exits 2 for a run that worker did not start, also with `--force`.
+Recursively deletes `~/.bullswarm/workflows/<runId>/` and `~/.bullswarm/goals/<runId>/` (only a real folder inside `goals/`, never a link). Inside a worker it exits 2 for a run that worker did not start, also with `--force`.
 
 ## runs
 

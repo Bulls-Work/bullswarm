@@ -14,6 +14,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
+import { makeOwnerOnlyDir } from './private-dir.js';
 import { dirname, join } from 'node:path';
 
 /** An unreadable lock this old belongs to a refresher that died mid-write. A dead pid is cleared at once. */
@@ -65,6 +66,8 @@ export function readCache(home, name, now = Date.now) {
 /** Writes the cache whole or not at all: a reader never sees half a file. */
 export function writeCache(home, name, doc, savedAt = Date.now()) {
   const { dir, file } = cachePaths(home, name);
+  // This can be the first write to a new home: the home is made owner-only.
+  makeOwnerOnlyDir(home);
   mkdirSync(dir, { recursive: true });
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   const fd = openSync(tmp, 'w', 0o600);
@@ -223,6 +226,7 @@ export async function serveCached({
   for (;;) {
     const cached = readCache(home, name, now);
     if (cached && now() - cached.savedAt <= maxAgeMs) return { ...cached, source: 'cache' };
+    makeOwnerOnlyDir(home);
     mkdirSync(dir, { recursive: true });
     const token = takeLock(lock, ceilingMs);
     if (token) {
@@ -247,9 +251,32 @@ export async function serveCached({
   }
 }
 
+const HIDDEN_ENV_VALUE = '[hidden value]';
+const envNamesOnly = (env) => (env && typeof env === 'object' && !Array.isArray(env)
+  ? Object.fromEntries(Object.keys(env).map((name) => [name, HIDDEN_ENV_VALUE]))
+  : env);
+
+/**
+ * The pools as `pools --json`, its cache and the MCP answer show them: a
+ * connector's env settings keep their names, never their values.
+ */
+export function poolsWithoutEnvValues(pools) {
+  return (Array.isArray(pools) ? pools : []).map((pool) => {
+    if (!pool || typeof pool !== 'object') return pool;
+    const out = { ...pool };
+    if (out.env !== undefined) out.env = envNamesOnly(out.env);
+    if (out.connector && typeof out.connector === 'object') {
+      out.connector = { ...out.connector };
+      if (out.connector.env !== undefined) out.connector.env = envNamesOnly(out.connector.env);
+      if (out.connector.spawn?.env !== undefined) out.connector.spawn = { ...out.connector.spawn, env: envNamesOnly(out.connector.spawn.env) };
+    }
+    return out;
+  });
+}
+
 /** `pools --json` writes the cache as `{ pools }`, the shape its plain form prints. */
 export function writePoolsCache(home, pools, savedAt = Date.now()) {
-  writeCache(home, 'pools', { pools }, savedAt);
+  writeCache(home, 'pools', { pools: poolsWithoutEnvValues(pools) }, savedAt);
 }
 
 // --- the CLI forms the cache answers ------------------------------------------

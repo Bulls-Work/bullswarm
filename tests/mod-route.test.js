@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { argvOf, byPerson, decide, routeToolAnswer, routingOn } from '../mods/bullswarm/hooks/route.ts';
+import { argvOf, byPerson, decide, removeTaskFileArgv, routeToolAnswer, routingOn, TASK_FILE_ARGV } from '../mods/bullswarm/hooks/route.ts';
 
 const pools = [
   { name: 'claude-code', enabled: true, quarantine: false },
@@ -32,10 +32,37 @@ test('Explore and Plan still route on lane analyze; other types stay in-session'
 // 540 s attempt, and a failed run already falls back in-session, so the run
 // must not start a retry the mod would kill.
 test('the routed run asks for one attempt only', () => {
-  const argv = argvOf({ lane: 'analyze', cwd: '/tmp/acme', task: 'hi', timeoutSec: 540 });
+  const argv = argvOf({ lane: 'analyze', cwd: '/tmp/acme', taskFile: '/tmp/bullswarm-task.abc123', timeoutSec: 540 });
   assert.ok(argv.includes('--no-retry'), argv.join(' '));
   assert.deepEqual(argv.slice(0, 4), ['bullswarm', 'run', '--lane', 'analyze']);
-  assert.equal(argv.at(-1), 'hi');
+});
+
+// The task reaches Bullswarm in an owner-only temporary file, never on a
+// command line, and the file is deleted afterwards, also after a failure.
+test('the routed task goes in an owner-only file that is deleted afterwards', async () => {
+  const argv = argvOf({ lane: 'analyze', cwd: '/tmp/acme', taskFile: '/tmp/bullswarm-task.abc123', timeoutSec: 540 });
+  assert.deepEqual(argv.slice(-2), ['--task-file', '/tmp/bullswarm-task.abc123']);
+  assert.ok(!argv.includes('--prompt'), argv.join(' '));
+  assert.match(TASK_FILE_ARGV.join(' '), /umask 077/);
+  assert.match(TASK_FILE_ARGV.join(' '), /mktemp/);
+  assert.deepEqual(removeTaskFileArgv('/tmp/bullswarm-task.abc123'), ['rm', '-f', '--', '/tmp/bullswarm-task.abc123']);
+  // The writer command really makes a 0600 file holding the text it is given.
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, readFileSync: read, statSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(`${tmpdir()}/task-file-`);
+  try {
+    const made = spawnSync(TASK_FILE_ARGV[0], TASK_FILE_ARGV.slice(1), { input: 'the task text', env: { ...process.env, TMPDIR: dir }, encoding: 'utf8' });
+    assert.equal(made.status, 0, made.stderr);
+    const file = made.stdout.trim();
+    assert.ok(file.startsWith(dir), file);
+    assert.equal(read(file, 'utf8'), 'the task text');
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  // register.ts deletes it in a finally block.
+  const source = readFileSync(new URL('../mods/bullswarm/hooks/register.ts', import.meta.url), 'utf8');
+  assert.match(source, /finally \{\s*await h\.run\(removeTaskFileArgv\(taskFile\)/);
+  assert.match(source, /stdin: args\.task/);
 });
 
 // A routed helper runs with the account's rights, so nobody gets routing

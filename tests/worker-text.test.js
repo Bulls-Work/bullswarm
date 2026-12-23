@@ -1,0 +1,223 @@
+import './home-guard.mjs';
+import assert from 'node:assert/strict';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+import { hideKeys, stripControls, terminalLine, terminalText } from '../src/lib/terminal-text.js';
+import { runVerdictLines } from '../src/workflow/run-verdict.js';
+import { makeOwnerOnlyDir } from '../src/lib/private-dir.js';
+import { runGoalDir } from '../src/workflow/runs-cli.js';
+import { BAD_SIGN_IN_KEY, badSignInKey, bearerJson } from '../src/provider-kit.js';
+import { poolsWithoutEnvValues } from '../src/lib/pools-cache.js';
+import { renderDashboardPage } from '../src/workflow/dashboard-render.js';
+
+// Made-up keys, built from parts.
+const filler = 'Q7x' + 'a1B2c3D4e5F6g7H8j9K0mN';
+const KEYS = {
+  anthropic: 'sk-' + 'ant-' + filler,
+  plain: 'sk-' + filler,
+  github: 'gh' + 'p_' + filler,
+  githubPat: 'github' + '_pat_' + filler,
+  aws: 'AK' + 'IA' + 'ABCDEFGHIJKLMNOP',
+  slack: 'xo' + 'xb-' + '1234567890-abcdef',
+  google: 'AI' + 'za' + 'B'.repeat(35),
+  bearer: 'Bear' + 'er ' + filler,
+  pem: '-----BEGIN ' + 'PRIVATE KEY-----\nMIIabc\n-----END ' + 'PRIVATE KEY-----',
+};
+
+test('worker text is printed without escape sequences, control characters or direction marks', () => {
+  const esc = '\u001b';
+  const text = `a${esc}[31mred${esc}[0m ${esc}]0;title\u0007${esc}]52;c;Zm9v${esc}\\ ${esc}[2J${esc}Pdcs${esc}\\ x\u202ey\u2066z\r\n\tnext\u0000\u009b1m`;
+  assert.equal(stripControls(text), 'ared   xyz\n\tnext');
+  assert.equal(terminalLine('one\ntwo\tthree'), 'one two three');
+  assert.equal(stripControls('plain words stay: héllo, 日本'), 'plain words stay: héllo, 日本');
+});
+
+test('keys of well-known shape are shown as [hidden key]; ordinary text stays', () => {
+  for (const [kind, key] of Object.entries(KEYS)) {
+    const shown = hideKeys(`before ${key} after`);
+    assert.ok(!shown.includes(key), kind);
+    assert.match(shown, /\[hidden key\]/, kind);
+    assert.match(shown, /^before .*after$/s, kind);
+  }
+  const ordinary = 'uses sk-learn, commit 3f2a9c1d4b5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a, id 123e4567-e89b-12d3-a456-426614174000, task-abcdefghijklmnopqrstuvwxyz';
+  assert.equal(hideKeys(ordinary), ordinary);
+  assert.equal(terminalText(`x ${KEYS.anthropic}`), 'x [hidden key]');
+});
+
+test('a run verdict prints the worker reason without control characters or keys', () => {
+  const lines = runVerdictLines({ ok: false, why: `failed \u001b]0;owned\u0007${KEYS.github}`, notDone: { count: 1, items: ['\u001b[2Jitem'] } });
+  const all = lines.join('\n');
+  assert.ok(!all.includes('\u001b'), all);
+  assert.ok(!all.includes(KEYS.github), all);
+  assert.match(all, /FAIL failed \[hidden key\]/);
+  assert.match(all, /not done: item/);
+});
+
+test('folders Bullswarm makes are owner-only; existing folders keep their rights', () => {
+  const root = mkdtempSync(join(tmpdir(), 'owner-only-'));
+  try {
+    const made = join(root, 'home', 'workflows', 'wf-x');
+    assert.equal(makeOwnerOnlyDir(made), true);
+    assert.equal(statSync(made).mode & 0o777, 0o700);
+    const old = join(root, 'old');
+    mkdirSync(old, { mode: 0o755 });
+    assert.equal(makeOwnerOnlyDir(old), false);
+    assert.equal(statSync(old).mode & 0o777, 0o755);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('runs delete finds goals/<runId> only as a real folder inside the goals folder', () => {
+  const home = mkdtempSync(join(tmpdir(), 'goal-dir-'));
+  try {
+    const goals = join(home, 'goals');
+    mkdirSync(join(goals, 'wf-abc-123456'), { recursive: true });
+    writeFileSync(join(goals, 'wf-abc-123456', 'request.json'), '{}');
+    assert.equal(runGoalDir(home, 'wf-abc-123456'), join(goals, 'wf-abc-123456'));
+    assert.equal(runGoalDir(home, 'wf-none-000000'), null);
+    assert.equal(runGoalDir(home, '../goals'), null);
+    assert.equal(runGoalDir(home, '..'), null);
+    const outside = join(home, 'outside');
+    mkdirSync(outside);
+    symlinkSync(outside, join(goals, 'wf-link-654321'));
+    assert.equal(runGoalDir(home, 'wf-link-654321'), null);
+    assert.ok(lstatSync(join(goals, 'wf-link-654321')).isSymbolicLink());
+    assert.ok(existsSync(outside));
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a sign-in key with a line break or control character is refused before any request', async () => {
+  assert.equal(badSignInKey(`abc\ndef`), true);
+  assert.equal(badSignInKey('abc\u0000def'), true);
+  assert.equal(badSignInKey('abcdef'), false);
+  const realFetch = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = async () => { called += 1; throw new Error('no request expected'); };
+  try {
+    const key = `part-one\r\nX-Extra: part-two`;
+    await assert.rejects(bearerJson('https://example.invalid/usage', key), (error) => {
+      assert.equal(error.message, BAD_SIGN_IN_KEY);
+      assert.ok(!error.message.includes('part-one') && !error.message.includes('part-two'));
+      return true;
+    });
+    assert.equal(called, 0);
+  } finally { globalThis.fetch = realFetch; }
+});
+
+test('pools --json shows the names of a connector env, not its values', () => {
+  const pools = [{ name: 'p1', connector: { bin: 'claude', env: { CLAUDE_CONFIG_DIR: '/home/x/.claude-p1', API_TOKEN: 'value-not-shown' } } }, { name: 'p2', connector: { bin: 'codex' } }];
+  const shown = poolsWithoutEnvValues(pools);
+  assert.deepEqual(Object.keys(shown[0].connector.env), ['CLAUDE_CONFIG_DIR', 'API_TOKEN']);
+  assert.ok(!JSON.stringify(shown).includes('value-not-shown'));
+  assert.ok(!JSON.stringify(shown).includes('.claude-p1'));
+  assert.equal(shown[0].connector.bin, 'claude');
+  assert.deepEqual(shown[1], pools[1]);
+  // The live pools are not changed.
+  assert.equal(pools[0].connector.env.API_TOKEN, 'value-not-shown');
+});
+
+test('the dashboard task page prints a hostile worker stream without escape sequences or keys', () => {
+  const root = mkdtempSync(join(tmpdir(), 'hostile-stream-'));
+  try {
+    const esc = '\u001b';
+    const hostile = `ran ${esc}]0;owned\u0007${esc}]52;c;Zm9v\u0007${esc}[2J ${KEYS.github}`;
+    writeFileSync(join(root, 'task.md'), 'Run the bounded task.\n');
+    writeFileSync(join(root, 'out.md'), 'result text\n');
+    writeFileSync(join(root, 'stream.jsonl'), [
+      JSON.stringify({ at: '2026-09-19T23:58:10.000Z', kind: 'response', status: 'completed', summary: hostile }),
+      JSON.stringify({ at: '2026-09-19T23:58:20.000Z', kind: 'command_execution', status: 'completed', summary: hostile }),
+    ].join('\n'));
+    const task = {
+      id: 'hostile-task', lane: 'build', pool: 'codex', model: 'gpt-5.6-luna',
+      taskFile: 'task.md', outFile: 'out.md', streamFile: 'stream.jsonl',
+      startedAt: '2026-09-19T23:58:00.000Z', endedAt: '2026-09-20T00:00:00.000Z', ok: true,
+    };
+    for (const stepView of ['overview', 'events', 'activity']) {
+      const text = renderDashboardPage({ task, taskRoot: root, nowMs: Date.parse('2026-09-20T00:01:00Z') }, {
+        page: 'task', width: 160, height: 80, stepView, stepExpandedTurn: 0,
+      }).lines.join('\n');
+      assert.ok(!text.includes(`${esc}]`), `${stepView}: window title or clipboard sequence printed`);
+      assert.ok(!text.includes(`${esc}[2J`), `${stepView}: screen clear printed`);
+      assert.ok(!text.includes(KEYS.github), `${stepView}: key printed`);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('an attempt record stores its failure reason with keys hidden', async () => {
+  const { normalizeAttempt } = await import('../src/workflow/attempt-record.js');
+  const stored = normalizeAttempt({ status: 'failed', why: `spawn failed: ${KEYS.anthropic}` }, { id: 'a-1', actionId: 'a', ordinal: 1 });
+  assert.equal(stored.why, 'spawn failed: [hidden key]');
+  assert.equal(normalizeAttempt({ status: 'failed' }, { id: 'a-2', actionId: 'a', ordinal: 1 }).why, null);
+});
+
+test('a home first made by the cache or the meters is owner-only', async () => {
+  if (process.platform === 'win32') return;
+  const { serveCached, writeCache } = await import('../src/lib/pools-cache.js');
+  const { MeterCache } = await import('../src/meters/framework.js');
+  const root = mkdtempSync(join(tmpdir(), 'cache-home-'));
+  const old = process.umask(0o022);
+  try {
+    const served = join(root, 'served');
+    await serveCached({ home: served, name: 'pools', maxAgeMs: 1000, build: async () => ({ pools: [] }) });
+    assert.equal(statSync(served).mode & 0o777, 0o700);
+    const written = join(root, 'written');
+    writeCache(written, 'pools', { pools: [] });
+    assert.equal(statSync(written).mode & 0o777, 0o700);
+    const metered = join(root, 'metered');
+    new MeterCache(join(metered, 'meters'));
+    assert.equal(statSync(metered).mode & 0o777, 0o700);
+    const existing = join(root, 'existing');
+    mkdirSync(existing, { mode: 0o755 });
+    writeCache(existing, 'pools', { pools: [] });
+    assert.equal(statSync(existing).mode & 0o777, 0o755);
+  } finally {
+    process.umask(old);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a broken escape sequence keeps the text after it; long kebab-case names are not keys', () => {
+  assert.equal(stripControls('before\u001b]0;title and the rest'), 'before0;title and the rest');
+  assert.equal(stripControls('price \u009d rest'), 'price  rest');
+  assert.equal(stripControls('line1\u001b\nline2'), 'line1\nline2');
+  assert.equal(stripControls('a\u001b]0;t\u0007b'), 'ab');
+  assert.equal(hideKeys('see sk-learn-compatible-estimators here'), 'see sk-learn-compatible-estimators here');
+  assert.equal(hideKeys(`x ${KEYS.plain}`), 'x [hidden key]');
+});
+
+test('a foreground workflow goal prints its reason without control characters or keys', async () => {
+  const { goalResultLines } = await import('../src/workflow/cli-launch.js');
+  const lines = goalResultLines({
+    runId: 'wf-test', shortId: 'abc123',
+    result: { status: 'failed', requirements: [], actions: [], reason: `step failed \u001b]52;c;Zm9v\u0007${KEYS.github}` },
+    state: { actions: [], attempts: [] },
+  }, { intent: { cwd: '/tmp' } });
+  const text = lines.join('\n');
+  assert.ok(!text.includes('\u001b'), text);
+  assert.ok(!text.includes(KEYS.github), text);
+  assert.match(text, /reason: step failed \[hidden key\]/);
+});
+
+test('runs list cleans a goal before cutting it, so the columns stay in line', () => {
+  const home = mkdtempSync(join(tmpdir(), 'runs-list-'));
+  try {
+    const goals = { 'wf-plain': 'word '.repeat(8), 'wf-hostile': '\u001b[31mword\u001b[0m\u0007 '.repeat(8) };
+    for (const [id, goal] of Object.entries(goals)) {
+      const dir = join(home, 'workflows', id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'state.json'), JSON.stringify({ runId: id, workflow: goal, status: 'completed', startedAt: '2026-01-01T00:00:00.000Z' }));
+    }
+    const cli = fileURLToPath(new URL('../bin/bullswarm.js', import.meta.url));
+    const out = spawnSync(process.execPath, [cli, 'workflow', 'runs', 'list', '--all'], { encoding: 'utf8', env: { ...process.env, BULLSWARM_HOME: home } });
+    const rows = out.stdout.split('\n').filter((line) => line.includes('word'));
+    assert.equal(rows.length, 2, out.stdout + out.stderr);
+    assert.ok(!/[\u0007\u001b]/.test(out.stdout), out.stdout);
+    assert.equal(rows[0].indexOf('completed'), rows[1].indexOf('completed'), rows.join('\n'));
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
