@@ -268,6 +268,7 @@ async function runV2Kernel({
   const runnerStartedAt = now();
   let persistedAt = -Infinity; // performance.now(): a clock set back must not stop the writing
   const persist = () => {
+    persistedAt = performance.now(); // a write that fails counts too: no new try at every event while the disk is full
     lease.assertOwner();
     state = withV2Cancellation(state, runDir);
     state.runner = {
@@ -277,7 +278,6 @@ async function runV2Kernel({
     };
     serializeV2DurableState(state);
     writeJsonAtomic(statePath(runDir), state);
-    persistedAt = performance.now();
   };
   // For progress only; a fact calls persist() or emit() and is written at once.
   const persistProgress = () => { if (performance.now() - persistedAt >= PROGRESS_PERSIST_MS) persist(); };

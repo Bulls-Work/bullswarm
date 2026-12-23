@@ -4,7 +4,7 @@
 import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createV2GoalDocument } from '../src/workflow/v2-state.js';
@@ -34,6 +34,7 @@ async function threeBusySteps(t, body) {
   const stamp = () => { const stat = statSync(stateFile, { bigint: true }); return `${stat.ino}:${stat.mtimeNs}`; };
   const tools = {
     ids, steps, readState,
+    runDir: () => dirname(stateFile),
     wait: (ms) => { steady += ms; },
     // Each call is looked at by itself, so two writes never count as one.
     writes: (...calls) => calls.filter((call) => { const before = stamp(); call(); return stamp() !== before; }).length,
@@ -117,5 +118,21 @@ test('a computer clock that jumps back an hour does not stop the progress writes
     wait(EVERY_MS);
     assert.equal(writes(printed(steps.one)), 1);
     mocked.mock.restore();
+  });
+});
+
+test('a progress write that fails is tried again after five seconds, not at every event', async (t) => {
+  await threeBusySteps(t, ({ steps, wait, writes, attempt, runDir }) => {
+    const fails = (call) => { try { call(); return 0; } catch (error) { assert.equal(error.code, 'EACCES'); return 1; } };
+    let tries = 0;
+    wait(EVERY_MS);
+    chmodSync(runDir(), 0o500);
+    try {
+      for (let i = 0; i < 49; i += 1) { tries += fails(printed(steps.one)); wait(100); }
+    } finally { chmodSync(runDir(), 0o700); }
+    assert.equal(tries, 1, 'one try in five seconds');
+    wait(100);
+    assert.equal(writes(said(steps.one, 'the disk has room again')), 1);
+    assert.equal(attempt('one').lastAgentEvent.summary, 'the disk has room again');
   });
 });
