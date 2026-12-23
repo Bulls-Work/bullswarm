@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.20 — A failed check says why in full, and a failed job names the files it changed
+
 - A job whose check failed says why in full: the check, how it ended, the last lines it printed and the file with all of its output, in `bullswarm run`, in its `--json` (`failedChecks`) and in `workflow runs result`. The reason could end in the middle of a word.
 - `workflow runs result` of a job started with `bullswarm run` offers "run again" first, and no longer a workflow program. When the job changed files it says to look at them first, and to undo them before a new run.
 - `bullswarm run` prints the number a pool was picked by as `quota score -42, higher goes first` (it said `surplus -42`) and says when no price is known. `--json`, `pools` and the records keep their words.
