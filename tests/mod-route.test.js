@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { argvOf, decide, routeToolAnswer, routingOn } from '../mods/bullswarm/hooks/route.ts';
+import { argvOf, byPerson, decide, routeToolAnswer, routingOn } from '../mods/bullswarm/hooks/route.ts';
 
 const pools = [
   { name: 'claude-code', enabled: true, quarantine: false },
@@ -61,4 +61,16 @@ test("the model's route tool turns routing off, never on", () => {
   }
   assert.match(routeToolAnswer({ on: true }, false).result, /stays off.*type \/bullswarm on/);
   assert.match(routeToolAnswer({ on: true }, true).result, /already on/);
+});
+
+test('/bullswarm on counts only from the person', () => {
+  for (const kind of ['composer', 'bridge', 'sdk']) assert.equal(byPerson({ kind }), true, kind);
+  for (const kind of ['plugin', 'peer', 'peer-send-message', 'channel', 'scheduled-trigger', 'unclassified', 'new-kind']) {
+    assert.equal(byPerson({ kind }), false, kind);
+  }
+  assert.equal(byPerson(undefined), false);
+  // The check stands before the switch in register.ts.
+  const source = readFileSync(new URL('../mods/bullswarm/hooks/register.ts', import.meta.url), 'utf8');
+  const guard = source.indexOf("if (arg === 'on' && !byPerson(e.origin))");
+  assert.ok(guard > 0 && guard < source.indexOf("setAutoRoute(h, arg === 'on')"));
 });

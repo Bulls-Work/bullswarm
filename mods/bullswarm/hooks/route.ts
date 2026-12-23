@@ -35,6 +35,16 @@ export function routingOn(stored: unknown): boolean {
 }
 
 /**
+ * Whether a `/bullswarm on` was the person's own: typed at the prompt, sent
+ * from their phone or web client, or given to `claude -p`. Claude Code stamps
+ * where a command came from; another plugin, another session, a schedule or
+ * an unknown source does not count.
+ */
+export function byPerson(origin: { kind?: string } | undefined): boolean {
+  return origin?.kind === 'composer' || origin?.kind === 'bridge' || origin?.kind === 'sdk'
+}
+
+/**
  * What the model's own `route` tool may do: turn routing off, never on. Text
  * in a file or page could talk the model into it, so only the person turns
  * routing on, with `/bullswarm on`.

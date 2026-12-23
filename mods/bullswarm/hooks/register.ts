@@ -26,7 +26,7 @@ import {
   nextRefreshNote,
   rungErrorText,
 } from './pools'
-import { argvOf, decide, routeToolAnswer, routingOn, type AgentArgs } from './route'
+import { argvOf, byPerson, decide, routeToolAnswer, routingOn, type AgentArgs } from './route'
 import { aliasesOf, displayNames, withDisplayNames } from './names'
 import { parseOverview, type OverviewLine } from './overview'
 import { type PaneScroll, paneView } from './pane'
@@ -825,6 +825,8 @@ export function register(on: On, options: PluginOptions = {}) {
     }
     if (!SUBCOMMANDS.has(arg)) return next(e)
 
+    if (arg === 'on' && !byPerson(e.origin))
+      return { text: 'bullswarm auto-route unchanged: only the person can turn it on, by typing /bullswarm on' }
     if (h && (arg === 'on' || arg === 'off')) {
       await setAutoRoute(h, arg === 'on')
       return { text: `bullswarm auto-route ${arg}` }

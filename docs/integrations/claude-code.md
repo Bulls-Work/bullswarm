@@ -48,7 +48,7 @@ claude mcp list
 
 ## The Claude Mod
 
-`mods/bullswarm` brings Bullswarm into Claude Code's own engine as a Claude Mod; its routing starts off until you type `/bullswarm on` — a plugin of TypeScript function hooks, behind the early-access flag `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. Unlike the skill and the MCP server, it hooks the session itself. It is the terminal dashboard's read-only counterpart: the strip is the run list, the pane mirrors the dashboard's Run, Step, and Usage pages with the same meter colours, and nothing in it mutates — there is no Home or Help page and no `[edit]` or `[install]` action.
+`mods/bullswarm` brings Bullswarm into Claude Code's own engine as a Claude Mod — a plugin of TypeScript function hooks, behind the early-access flag `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. Its routing starts off until you type `/bullswarm on`. Unlike the skill and the MCP server, it hooks the session itself. It is the terminal dashboard's read-only counterpart: the strip is the run list, the pane mirrors the dashboard's Run, Step, and Usage pages with the same meter colours, and nothing in it mutates — there is no Home or Help page and no `[edit]` or `[install]` action.
 
 The terminal dashboard is the main screen after setup. Its sticky header and
 bottom nav (`[ <run> ] … [ usage ] [ help ] [ quit ]`) expose `q` (quit), `?` (Help), `u` (Usage), `e` (edit), `i`
