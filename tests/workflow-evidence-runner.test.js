@@ -785,3 +785,12 @@ test('BULLSWARM_EVIDENCE_SLOT_WAIT_SEC takes a whole number of seconds, 0-3600; 
     assert.equal(evidenceSlotWaitSec(env), expected, JSON.stringify(value));
   }
 });
+
+test('a suffix that quotes the worker gives way, never the check and how it ended', () => {
+  const results = [{ type: 'command', cmd: 'npm run lint', status: 'failed', exit: 1, why: 'exit 1', tail: 'Missing script' }];
+  const why = evidenceFailureWhy(results, { suffix: ` · retry skipped: the worker reported: ${'x'.repeat(300)}`, cutSuffix: true });
+  assert.match(why, /^npm run lint → exit 1.* · retry skipped: the worker reported: x+…$/);
+  assert.ok(why.length <= 240, String(why.length));
+  const short = evidenceFailureWhy(results, { suffix: ' · retry skipped: no', cutSuffix: true });
+  assert.equal(short, 'npm run lint → exit 1: Missing script · retry skipped: no');
+});

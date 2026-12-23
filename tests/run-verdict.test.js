@@ -136,3 +136,50 @@ test('a printed answer hides a key that spans lines, holds no line that reads as
     assert.ok(performance.now() - started < 5000, 'a crafted answer does not hold the command');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a job that failed by its check prints the check, its last lines and its log; --json holds the same', () => {
+  const run = runWith({ count: 1, items: ['the lint'] });
+  Object.assign(run.state.actions[0], { status: 'failed', lastFailure: { kind: 'failed-evidence', message: 'npm run lint → exit 1' } });
+  run.state.attempts[0].status = 'failed';
+  const output = [...Array.from({ length: 20 }, (_, i) => `line ${i + 1}`), '', '\x1b[31mMissing script: "lint"\x1b[0m'].join('\n');
+  run.state.attempts[0].evidenceResults = [
+    { type: 'command', cmd: 'npm test', status: 'passed', exit: 0, tail: 'fine', log: '/tmp/1.log' },
+    { type: 'command', cmd: 'npm run lint', status: 'failed', exit: 1, why: 'exit 1', tail: output, log: '/tmp/2.log' },
+  ];
+  const verdict = runVerdict({ run, stepId: 'task' });
+  assert.equal(verdict.failedChecks.length, 1);
+  assert.equal(verdict.failedChecks[0].tail.length, 12);
+  const lines = runVerdictLines(verdict);
+  const at = lines.indexOf('failed check: npm run lint → exit 1');
+  assert.ok(at > 0, lines.join('\n'));
+  assert.equal(lines[at + 1], '| line 10');
+  assert.deepEqual(lines.slice(at + 12, at + 14), ['| Missing script: "lint"', 'its whole output: /tmp/2.log']);
+  assert.ok(lines.some((line) => line.startsWith('worker left 1 item')), 'no report is printed, so the items are');
+  assert.equal(Object.hasOwn(runVerdict({ run: runWith(null), stepId: 'task' }), 'failedChecks'), false);
+});
+
+test('what the worker left is said once: not beside a report printed whole, still beside a cut one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bs-run-left-'));
+  try {
+    const run = runWith({ count: 1, items: ['the changelog'] });
+    const file = join(dir, 'out.md');
+    run.state.attempts[0].outputFile = file;
+    const verdict = runVerdict({ run, stepId: 'task' });
+    const left = (text) => {
+      writeFileSync(file, text);
+      return runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') }).some((line) => line.startsWith('worker left'));
+    };
+    assert.equal(left('Read it.\n\n## Not done\n- the changelog\n'), false);
+    assert.equal(left('x\n'.repeat(80)), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the pick reads in plain words in the text only: surplus and an unknown price', () => {
+  const said = (surplus) => runVerdictLines({ ok: true, why: 'done', routeWhy: `most-behind capable pool with 5h headroom (surplus ${surplus}, 5h used 3%)`,
+    usage: { attempts: 1, minutes: 1, tokens: { total: 5 }, tokenSource: 'unknown', money: 'api unknown' } });
+  assert.equal(said('-42.5')[1], 'route: most-behind capable pool with 5h headroom (used 42.5 points more than an even pace, 5h used 3%)');
+  assert.equal(said('11')[1], 'route: most-behind capable pool with 5h headroom (used 11 points less than an even pace, 5h used 3%)');
+  assert.equal(said('0')[1], 'route: most-behind capable pool with 5h headroom (used exactly at an even pace, 5h used 3%)');
+  assert.match(said('0').at(-1), /price at API rates unknown$/);
+  assert.match(runVerdictLines({ ok: true, dryRun: true, pick: { pool: 'acme' }, why: 'most-behind capable pool (surplus -2.1)' })[0], /used 2\.1 points more than an even pace/);
+});

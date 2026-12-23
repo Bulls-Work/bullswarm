@@ -304,7 +304,7 @@ grok             cost=2 lanes=analyze/build/chore weekly used 74% elapsed 72.5% 
 A dry run against this state picked grok and said why:
 
 ```text
-OK [grok] most-behind capable pool (surplus -2.1)
+OK [grok] most-behind capable pool (used 2.1 points more than an even pace)
 forecast: inflight=0 5h ?%->?% expected=5.67m rate=unmeasured basis=bootstrap
 ```
 

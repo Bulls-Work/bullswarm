@@ -759,7 +759,7 @@ export function decideBareCommand({
   return configured ? 'dashboard' : 'setup';
 }
 
-async function cmdSetup(opts) {
+async function cmdSetup(opts, { wasConfigured = false } = {}) {
   const { runWizard, autoSetup, openSetupTui } = await import('./setup.js');
   // Agent-friendly: --yes (or no TTY on stdin) initializes with discovered
   // defaults and never prompts.
@@ -780,12 +780,13 @@ async function cmdSetup(opts) {
     }
     if (opts.json) console.log(JSON.stringify({ ok: true, mode: 'auto', ...r, strategy, integration }, null, 2));
     else {
-      console.log(withPoolLabels(`setup complete (${r.reason}): enabled ${r.enabledPools.join(', ')}`, getBullswarmDir()));
+      console.log(withPoolLabels(`${wasConfigured ? 'already set up; checked again' : 'setup complete'} (${r.reason}): enabled ${r.enabledPools.join(', ')}`, getBullswarmDir()));
       for (const { pool, toggle } of r.leftOff) {
         console.log(withPoolLabels(`left off: ${pool}, disabled${disabledSinceText(toggle)} · turn on: bullswarm strategy set-provider ${pool} on --yes`, getBullswarmDir()));
       }
       if (r.repaired.length) console.log(`retired older connector copies (the packaged connectors load instead): ${r.repaired.join(', ')}`);
-      console.log(`model strategy: ${r.strategyCommand} (discovers models and refreshes tier suggestions)`);
+      console.log(`optional: ${r.strategyCommand} looks up which models each agent offers; jobs run without it`);
+      console.log('next: bullswarm doctor');
       if (strategy) {
         const { applySummaryLines } = await import('./strategy-cli.js');
         for (const line of applySummaryLines(strategy)) console.log(withPoolLabels(line, getBullswarmDir()));
@@ -1043,12 +1044,14 @@ export async function main(argv) {
         const { runDashboard } = await import('./workflow/dashboard.js');
         return runDashboard(getBullswarmDir(), { input: process.stdin, output: process.stdout });
       }
-      if (decision === 'setup-auto') return cmdSetup({ ...opts, yes: true });
-      return cmdSetup(opts);
+      if (decision === 'setup-auto') return cmdSetup({ ...opts, yes: true }, { wasConfigured });
+      return cmdSetup(opts, { wasConfigured });
     }
-    case 'setup':
+    case 'setup': {
+      const wasConfigured = isConfigured(getBullswarmDir());
       ensureHome();
-      return cmdSetup(opts);
+      return cmdSetup(opts, { wasConfigured });
+    }
     case 'run':
       return cmdRun(opts, { ensureHome });
     case 'health':

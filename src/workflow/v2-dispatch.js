@@ -1579,7 +1579,7 @@ async function dispatchUncapped({
         const suffix = ` · retry skipped: the worker reported a blocker outside this step: ${cutChars(blockers[0], OUTSIDE_WHY_CHARS)}`;
         verdict = {
           ...verdict,
-          why: (kind === 'failed-evidence' ? evidenceFailureWhy(evidenceResults, { suffix }) : null)
+          why: (kind === 'failed-evidence' ? evidenceFailureWhy(evidenceResults, { suffix, cutSuffix: true }) : null)
             ?? `${verdict.why ?? kind}${suffix}`,
         };
       } else if (failureClass === 'process') {

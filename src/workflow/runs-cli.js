@@ -39,6 +39,7 @@ import { poolLabel } from '../lib/pool-labels.js';
 import { routeSummary } from './step-route.js';
 import { parkedFailures, parkedWaitingFor, waitingDocument, waitingOutcomeLines } from './gates-loops.js';
 import { isProgramV3 } from './program-v3.js';
+import { failedCheckFacts, failedCheckLines } from './evidence-runner.js';
 import { resultAnswerLines } from './answers.js';
 import { writeCache } from '../lib/pools-cache.js';
 import { formatDeadline, isResetHeld } from './reset-wait.js';
@@ -539,6 +540,7 @@ function runsResult(idToken, opts, { ensureHome } = {}) {
   if (!v3 && stable.gaps?.summary) say(`# gaps  ${stable.gaps.summary}`);
   if (v3) for (const line of resultAnswerLines(stable.actions, resolved.shortId ?? runId)) say(line);
   if (v3) for (const action of stable.actions ?? []) if (action.readOnly) say(`# ${action.readOnly}  (step ${action.id})`);
+  if (stable.status !== 'completed') for (const line of failedCheckLines(runFailedChecks(state))) say(line);
   for (const line of formatV2HandbackLines(summary)) say(line);
   // The stable envelope records outcomes, not routing. The durable state
   // next to it holds the accepted program, so the routing each action ran
@@ -550,6 +552,13 @@ function runsResult(idToken, opts, { ensureHome } = {}) {
   }
   printV2Advisories(state);
   return stable.status === 'completed' ? 0 : 1;
+}
+
+// Each failed step's checks, from its last attempt; at most three in all.
+function runFailedChecks(state) {
+  return (state?.actions ?? []).filter((action) => action.status === 'failed' && action.lastFailure?.kind === 'failed-evidence')
+    .flatMap((action) => failedCheckFacts((state.attempts ?? []).findLast((attempt) => attempt.actionId === action.id)?.evidenceResults) ?? [])
+    .slice(0, 3);
 }
 
 function runsDelete(idToken, opts, rest, { ensureHome } = {}) {

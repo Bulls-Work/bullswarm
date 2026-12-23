@@ -174,6 +174,11 @@ test('run --check: a failing check fails the run failed-evidence with its tail; 
   assert.equal(verdict.failureKind, 'failed-evidence', verdict.why);
   assert.match(verdict.why, /acme-check-broke/);
   assert.equal(verdict.attempts, 1);
+  // The saved run says it as the job did, and offers the caller's own command first.
+  const saved = bullswarm(f, ['workflow', 'runs', 'result', verdict.shortId]);
+  assert.match(saved.stdout, /^failed check: echo acme-check-broke; exit 3 → exit 3\n\| acme-check-broke\nits whole output: \S+\.log$/m);
+  assert.match(saved.stdout, /^your call:\n  run again the same bullswarm run command; .*another --check/m);
+  assert.doesNotMatch(saved.stdout, /start a new run: bullswarm workflow goal/);
 
   const retried = bullswarm(f, ['run', '--lane', 'build', '--json', '--add-dir', f.repo,
     '--check', 'echo acme-check-broke; exit 3', '--prompt', 'Add the second file TOUCH:second.md']);

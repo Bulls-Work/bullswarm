@@ -98,7 +98,7 @@ bullswarm run --lane build --add-dir . --dry-run "Refactor the loader"
 ```
 
 ```text
-OK [grok] most-behind capable pool (surplus 0)
+OK [grok] most-behind capable pool (used exactly at an even pace)
 command: grok -p ~/.bullswarm/workflows/<run>/task-task-attempt-1.md --reasoning-effort medium --output-format streaming-json
 forecast: inflight=0 5h ?%->?% expected=6m rate=unmeasured basis=none
 reasoning: medium (connector)

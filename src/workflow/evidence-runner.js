@@ -858,14 +858,43 @@ function lastTailLine(tail) {
   return lines.length ? cutChars(lines[lines.length - 1], WHY_LINE_CHARS) : null;
 }
 
+const SHOWN_FAILED = 3;
+const SHOWN_TAIL_LINES = 12;
+
+/**
+ * What a person needs of each failed check, up to three: `{ check, why, tail,
+ * log }`, `tail` its last twelve non-empty lines and `log` the file that holds
+ * all of its output. Null when none failed.
+ */
+export function failedCheckFacts(results) {
+  const failed = (results ?? []).filter((result) => result?.status === 'failed').slice(0, SHOWN_FAILED);
+  if (!failed.length) return null;
+  return failed.map((result) => ({
+    check: evidenceItemLabel(result),
+    why: String(result.why ?? 'failed'),
+    tail: String(result.tail ?? '').split(/[\n\u2028\u2029]/).map((line) => line.trimEnd()).filter(Boolean).slice(-SHOWN_TAIL_LINES),
+    log: result.log ?? null,
+  }));
+}
+
+/** The same as printed lines, the check's own words behind a mark. */
+export function failedCheckLines(facts) {
+  return (facts ?? []).flatMap((item) => [
+    `failed check: ${item.check} → ${item.why}`,
+    ...item.tail.map((line) => `| ${line}`),
+    ...(item.log ? [`its whole output: ${item.log}`] : []),
+  ]);
+}
+
 /**
  * The §2.7 step why: `<label> → <item why>[: <detail>][ (+N more failed)]`,
  * led by the first check fault when any (`check could not run: ` first),
  * else the first failure, cut to 240 characters
  * before `suffix` (` · act steps are not retried`, ` · no retry: …`), which
- * is always kept.
+ * is always kept. With `cutSuffix` (a suffix that quotes the worker) the
+ * check and how it ended stay whole and the suffix is cut instead.
  */
-export function evidenceFailureWhy(results, { suffix = '' } = {}) {
+export function evidenceFailureWhy(results, { suffix = '', cutSuffix = false } = {}) {
   const failures = (results ?? []).filter((result) => result?.status === 'failed');
   if (!failures.length) return null;
   // A check that could not run is why there is no retry, so it leads.
@@ -878,9 +907,14 @@ export function evidenceFailureWhy(results, { suffix = '' } = {}) {
   } else if (/^not valid:/.test(itemWhy) && first.errors?.length) {
     detail = `: ${first.errors[0]}`;
   }
-  let body = `${evidenceItemLabel(first)} → ${itemWhy}${detail}`;
-  if (first.fault === 'check') body = `check could not run: ${body}`;
+  const lead = `${first.fault === 'check' ? 'check could not run: ' : ''}${evidenceItemLabel(first)} → ${itemWhy}`;
+  const body = `${lead}${detail}`;
   const more = failures.length > 1 ? ` (+${failures.length - 1} more failed)` : '';
+  if (cutSuffix && lead.length <= WHY_CHARS / 2) {
+    const quoted = cutChars(suffix, WHY_CHARS - lead.length - more.length);
+    const room = WHY_CHARS - more.length - quoted.length;
+    return `${room > lead.length + 3 ? cutChars(body, room) : lead}${more}${quoted}`;
+  }
   const kept = `${more}${suffix ?? ''}`;
   const room = Math.max(1, WHY_CHARS - kept.length);
   return `${cutChars(body, room)}${kept}`;

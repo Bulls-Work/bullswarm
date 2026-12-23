@@ -17,6 +17,7 @@ import { closeSync, openSync, readSync } from 'node:fs';
 import { terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
+import { failedCheckFacts, failedCheckLines } from './evidence-runner.js';
 import { notDoneSummary } from './time-box.js';
 import { formatV2ProofLabel, stepProof } from './v2-outcome.js';
 
@@ -79,6 +80,12 @@ function proofFacts(state, stepId) {
   return { proof: formatV2ProofLabel(stepProof(state, definition, { atFinish: true })) ?? 'unproven' };
 }
 
+// 0.43.20: the last attempt's failed checks, only on a job that failed by them.
+function failedChecks(ok, last) {
+  const facts = ok ? null : failedCheckFacts(last?.evidenceResults);
+  return facts ? { failedChecks: facts } : {};
+}
+
 const detailsCommand = (id) => `bullswarm workflow runs result ${id} --json`;
 
 /**
@@ -113,6 +120,7 @@ export function runVerdict({ run, dispatched = null, stepId }) {
     // change to it (QA-REPORT-3, B1).
     notDone: notDoneSummary(last),
     ...proofFacts(state, stepId),
+    ...failedChecks(ok, last),
     // D8: how a read-only worker was started; only on such a run.
     ...(last?.readOnly?.text ? { readOnly: last.readOnly.text } : {}),
   };
@@ -161,20 +169,32 @@ export function workerReport(verdict, lane) {
 // or as the verdict's JSON to the Claude Code mod, which looks for `{` at a
 // line start (mods/bullswarm/hooks/verdict.ts; to a regular expression a line
 // also starts after U+2028 and U+2029).
-function reportLines({ text, more }) {
+function shownReport({ text, more }) {
   const all = text.replace(/[\u2028\u2029]/g, '\n');
   const shown = all.slice(0, REPORT_CHARS).split('\n').slice(0, REPORT_LINES);
-  const cut = more || shown.join('\n').length < all.length;
+  return { shown, cut: more || shown.join('\n').length < all.length };
+}
+
+const reportCut = (report) => shownReport(report).cut;
+
+function reportLines(report) {
+  const { shown, cut } = shownReport(report);
   return ['', ...shown.map((line) => `| ${line}`.trimEnd()),
     ...(cut ? ['… cut here; the whole answer is in the output file'] : []), ''];
 }
+
+// The pick's reason as a person reads it. `surplus` is the share of the quota
+// window that has passed minus the share that is used; the record and --json
+// keep the word.
+const plainRoute = (text) => text.replace(/\bsurplus (-?)(\d+(?:\.\d+)?)/g, (_, minus, points) => (
+  Number(points) === 0 ? 'used exactly at an even pace' : `used ${points} points ${minus ? 'more' : 'less'} than an even pace`));
 
 /** The human lines for a verdict (without --json). */
 export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   const lines = [];
   const say = (line) => lines.push(withPoolLabels(line, bullswarmDir));
-  say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.why ?? ''].filter(Boolean).join(' '));
-  if (verdict.routeWhy && verdict.routeWhy !== verdict.why) say(`route: ${verdict.routeWhy}`);
+  say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.dryRun ? plainRoute(verdict.why ?? '') : verdict.why ?? ''].filter(Boolean).join(' '));
+  if (verdict.routeWhy && verdict.routeWhy !== verdict.why) say(`route: ${plainRoute(verdict.routeWhy)}`);
   if (verdict.readOnly) lines.push(verdict.readOnly);
   if (Array.isArray(verdict.pick?.command) && verdict.dryRun) lines.push(`command: ${verdict.pick.command.join(' ')}`);
   // The forecast the pick was made on, so a preview explains itself.
@@ -188,9 +208,11 @@ export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   }
   if (verdict.dryRun) for (const item of verdict.checks ?? []) lines.push(`check: ${item.cmd}`);
   if (verdict.dryRun) for (const line of verdict.checkAdvice ?? []) lines.push(`advisory: ${line}`);
+  if (verdict.failedChecks) lines.push(...failedCheckLines(verdict.failedChecks));
   if (verdict.proof) lines.push(`proof: ${verdict.proof}`);
   const notDone = verdict.notDone;
-  if (notDone?.count > 0) {
+  // Said once: a report printed whole below lists these items itself.
+  if (notDone?.count > 0 && !(report && !reportCut(report))) {
     const more = notDone.count - (notDone.items?.length ?? 0);
     const listed = [(notDone.items ?? []).join('; '), more > 0 ? `(and ${more} more)` : ''].filter(Boolean).join(' ');
     say(`worker left ${notDone.count} item${notDone.count === 1 ? '' : 's'} not done${listed ? `: ${listed}` : ''}`);
@@ -218,7 +240,7 @@ export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   if (usage) {
     const t = usage.tokens ?? {};
     const minutes = usage.minutes == null ? '? min' : `${usage.minutes} min`;
-    lines.push(`usage: ${usage.attempts} attempt${usage.attempts === 1 ? '' : 's'} · ${minutes} · ${t.total ?? '?'} tokens (${usage.tokenSource}) · ${usage.money}`);
+    lines.push(`usage: ${usage.attempts} attempt${usage.attempts === 1 ? '' : 's'} · ${minutes} · ${t.total ?? '?'} tokens (${usage.tokenSource}) · ${usage.money === 'api unknown' ? 'price at API rates unknown' : usage.money}`);
   } else if (verdict.meta?.usage) {
     // A verdict built elsewhere (a depth refusal carries none).
     lines.push(`cost: ${formatMoneyPair(verdict.meta.usage)}`);
