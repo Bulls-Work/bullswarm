@@ -365,6 +365,25 @@ test('setup leaves off every pool a person turned off, and names it', async () =
   }
 });
 
+test('a switch edited by hand after automatic setup turned the pool off is respected too', async () => {
+  const { autoSetup } = await import('../src/setup.js');
+  const { loadState, saveState } = await import('../src/lib/state.js');
+  const home = echoHome();
+  try {
+    const mine = { file: 'mine', name: 'mine', pools: ['mine'], broken: false, discovered: true, installed: true, loggedIn: true, lanes: ['analyze'], costRank: 3, health: 'default', bin: 'mine' };
+    const setup = (discovered) => autoSetup(home, { reason: 'flag', discover: () => [{ ...mine, discovered, installed: discovered, loggedIn: discovered }] });
+    const byHand = (enabled) => { const state = loadState(home); state.pools.mine.enabled = enabled; saveState(home, state); };
+    setup(false);
+    byHand(true);
+    assert.deepEqual(setup(true).enabledPools, ['mine']);
+    byHand(false);
+    assert.deepEqual(setup(true).leftOff.map((x) => x.pool), ['mine']);
+    assert.equal(readState(home).pools.mine.enabled, false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('a person\'s off is recorded on a pool automatic setup had turned off, by configure and by the wizard', () => {
   const setupUrl = new URL('../src/setup.js', import.meta.url).href;
   const ways = {
@@ -416,6 +435,7 @@ process.exitCode = await runWizard(process.env.BULLSWARM_HOME);`, `n\n${answer}\
     const kept = wizard('');
     assert.match(kept.stdout, /mine is disabled since .*: Off for good\./);
     assert.equal(on(), false);
+    assert.doesNotMatch(readFileSync(join(home, 'routing.json'), 'utf8'), /mine/);
     // The wizard did not ask about a program that is not there, so that is
     // no person's choice: the pool comes on once the program is.
     assert.equal(readState(home).pools.later.enabled, false);

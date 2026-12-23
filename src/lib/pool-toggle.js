@@ -31,7 +31,8 @@ export function toggleActor() {
  * the change. `onlyIfChanged` skips the record when the
  * pool is already in that state (configure and setup rewrite every pool),
  * except when a person says off to a pool automatic setup had turned off:
- * from then on it is their choice, and setup keeps to it (keptOff);
+ * from then on it is their choice, and setup keeps to it (keptOff); and when
+ * the last record says the opposite, because the switch was edited by hand;
  * `defaultEnabled` is what an unset switch means (false for a test fixture).
  *
  * @returns the record written, or null when nothing changed.
@@ -47,7 +48,9 @@ export function setPoolEnabled(state, pool, enabled, {
   // The switch is written either way, as every writer did before records.
   state.pools[pool].enabled = enabled;
   const confirmsOff = enabled === false && via !== 'auto-setup' && current === false && !keptOff(state, pool);
-  if (onlyIfChanged && before === enabled && !confirmsOff) return null;
+  const recorded = latestPoolToggle(state, pool)?.enabled;
+  const outdated = typeof recorded === 'boolean' && recorded !== enabled;
+  if (onlyIfChanged && before === enabled && !confirmsOff && !outdated) return null;
   const record = {
     enabled,
     at: new Date(now).toISOString(),

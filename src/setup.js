@@ -444,6 +444,16 @@ export function providerPoolNames(entry) {
   return pools.length ? [...new Set(pools)] : [entry?.name].filter(Boolean);
 }
 
+/** Providers with a pool that is on, under their own name unless the pool of that name is off. */
+function providersOn(entries, state) {
+  return entries.flatMap((d) => {
+    const pools = providerPoolNames(d);
+    const on = pools.filter((pool) => state.pools?.[pool]?.enabled === true);
+    if (!on.length) return [];
+    return [pools.includes(d.name) && !on.includes(d.name) ? { ...d, name: on[0] } : d];
+  });
+}
+
 // `discover` stands in for discoverConnectors (tests: no PATH or home scan).
 export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverConnectors, loaderOpts = { packaged: true } } = {}) {
   const discovered = discover(bullswarmDir);
@@ -470,7 +480,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
   // where a concurrent run's decision-log append is exactly what a stale copy
   // would drop. Pool entries are merged, never replaced, so a pool's
   // settings and meter survive a re-run.
-  updateState(bullswarmDir, (state) => {
+  const written = updateState(bullswarmDir, (state) => {
     state.pools ??= {};
     state.config ??= {};
     state.config.testFixturesMigrated = true;
@@ -517,12 +527,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       }
     }
   });
-  // A provider goes by its own name, unless the pool of that name is off.
-  const table = suggestRoutingTable(usable.flatMap((d) => {
-    const on = providerPoolNames(d).filter((pool) => enabled.has(pool));
-    if (!on.length) return [];
-    return [leftOff.some((x) => x.pool === d.name) ? { ...d, name: on[0] } : d];
-  }));
+  const table = suggestRoutingTable(providersOn(usable, written));
   writeFileSync(
     join(bullswarmDir, 'routing.json'),
     `${JSON.stringify(table, null, 2)}\n`,
@@ -777,18 +782,12 @@ export async function runWizard(bullswarmDir, opts = {}) {
     console.log('\nNo pools enabled — bullswarm will keep every task in-session.');
   }
 
-  // 3. Routing suggestion (editable artifact)
-  const chosen = discovered.filter((d) => enabled.includes(d.name));
-  const table = suggestRoutingTable(chosen);
-  console.log('\nSuggested routing table (edit ~/.bullswarm/routing.json to change):');
-  console.log(JSON.stringify(table, null, 2));
-
-  // 4. Write config
+  // 3. Write config
   mkdirSync(join(bullswarmDir, 'connectors'), { recursive: true });
   const repaired = repairConnectors(bullswarmDir);
   // Under the lock (S5) on a fresh load: the pool questions above sat waiting
   // for a human, so the copy loaded at the top of the wizard is stale.
-  updateState(bullswarmDir, (fresh) => {
+  const written = updateState(bullswarmDir, (fresh) => {
     fresh.pools ??= {};
     fresh.config ??= {};
     fresh.config.testFixturesMigrated = true;
@@ -807,6 +806,11 @@ export async function runWizard(bullswarmDir, opts = {}) {
       }
     }
   });
+
+  // 4. Routing suggestion (editable artifact), from the switches as saved
+  const table = suggestRoutingTable(providersOn(discovered.filter((d) => enabled.includes(d.name)), written));
+  console.log('\nSuggested routing table (edit ~/.bullswarm/routing.json to change):');
+  console.log(JSON.stringify(table, null, 2));
   writeFileSync(
     join(bullswarmDir, 'routing.json'),
     `${JSON.stringify(table, null, 2)}\n`,

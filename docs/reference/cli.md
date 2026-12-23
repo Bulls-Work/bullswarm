@@ -79,7 +79,7 @@ bullswarm setup --yes --integrate --agents claude,codex
 | `--agents <list>` | comma-separated agent list for `--integrate` (`codex`, `claude`, `grok`, `agy`) | `codex`, `claude`, `grok`, plus `agy` when installed |
 | `--json` | machine-readable result | human summary |
 
-Writes `state.json` and `routing.json`. With `--integrate --yes`, also writes under `~/.codex`, `~/.claude`, `~/.grok`, `~/.gemini/config`. A non-TTY caller auto-applies discovered defaults without prompting, even without `--yes`. A pool that a person turned off stays off: setup prints `left off: <pool>, disabled since …` with the command that turns it on (`leftOff` with `--json`), and the wizard asks about it with `[y/N]`.
+Writes `state.json` and `routing.json`. With `--integrate --yes`, also writes under `~/.codex`, `~/.claude`, `~/.grok`, `~/.gemini/config`. A non-TTY caller auto-applies discovered defaults without prompting, even without `--yes`. A pool that a person turned off stays off: setup prints `left off: <pool>, disabled since …` with the command that turns it on (`leftOff` with `--json`), and the wizard asks about it with `[y/N]`, or lists it and leaves it off when other pools of the same provider are on.
 
 ## home
 

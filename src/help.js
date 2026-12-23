@@ -126,7 +126,7 @@ const setupText = rich({
     'writes ~/.bullswarm/state.json and routing.json (or $BULLSWARM_HOME equivalents)',
     'with --integrate --yes, also writes symlinks and awareness-block markers under each selected agent\'s global config directory (~/.codex, ~/.claude, ~/.grok, ~/.gemini/config)',
     'a non-TTY caller (the common case for an agent) auto-applies discovered defaults without prompting, even without --yes',
-    'a pool that a person turned off stays off: setup names it with the command that turns it on (--json: leftOff), and the wizard asks about it with [y/N]',
+    'a pool that a person turned off stays off: setup names it with the command that turns it on (--json: leftOff), and the wizard asks about it with [y/N], or lists it and leaves it off when other pools of the same provider are on',
     '--wizard shows each suggested rung with its benchmark evidence and asks one reasoning level per configured effort tier; Enter keeps that connector\'s own default and writes nothing, and agents set the same values with bullswarm strategy set-reasoning or set-rung',
   ],
   examples: [
