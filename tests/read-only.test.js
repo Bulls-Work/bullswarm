@@ -147,7 +147,7 @@ test('D8: validate and preview say which tools offer the mode', () => {
 
 test('a task that begins with "read-only" and is not locked gets a hint; the words alone lock nothing', () => {
   const ask = (taskText, more = {}) => runReadOnlyHint({ lane: 'analyze', taskText, ...more }, MAC);
-  for (const text of ['Read-only: look at the diff.', 'read only review of src', '  **READ-ONLY** task', '# Read-only\nLook.']) {
+  for (const text of ['Read-only: look at the diff.', 'read only review of src', '  **READ-ONLY** task', '# Read-only\nLook.', '“Read-only”: look.', '- read-only review', '1. Read\u2011only look']) {
     assert.equal(ask(text), 'hint: the task begins with "read-only", but its worker is not locked and could change files; add --read-only to lock it (no commands, no git)', text);
   }
   for (const text of ['Explain the read-only mode.', 'Read-onlyish words', 'Read the only file', 'Review; read-only please']) assert.equal(ask(text), null, text);

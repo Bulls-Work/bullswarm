@@ -103,7 +103,7 @@ export function readOnlyPreviewLine(actions, pools) {
  */
 export function readOnlyWordsHint(text, action, { platform = process.platform } = {}) {
   if (!READ_ONLY_PLATFORMS.includes(platform) || action?.lane !== 'analyze' || action.readOnly === true) return null;
-  if (!/^[\s#*_>`"'([]*read[- ]only\b/i.test(String(text ?? ''))) return null;
+  if (!/^(?:[\s#*_>`"'“‘([+-]|\d+[.)]\s)*read[-\u2010\u2011 ]only\b/i.test(String(text ?? ''))) return null;
   return 'begins with "read-only", but its worker is not locked and could change files';
 }
 

@@ -32,7 +32,7 @@ function fixture(t) {
 }
 
 // Run cmdRun with fakes and capture what it prints, in order.
-async function run(t, args) {
+async function run(t, args, prompt = 'Fix the acme parser') {
   const f = fixture(t);
   const saved = { home: process.env.BULLSWARM_HOME, depth: process.env.BULLSWARM_DEPTH, log: console.log, error: console.error };
   const stdout = [];
@@ -45,7 +45,7 @@ async function run(t, args) {
   console.error = (...parts) => { stderr.push(parts.join(' ')); };
   let code;
   try {
-    const opts = parseArgs(['--add-dir', f.repo, ...args, '--prompt', 'Fix the acme parser'], { lists: ['check'] });
+    const opts = parseArgs(['--add-dir', f.repo, ...args, '--prompt', prompt], { lists: ['check'] });
     code = await cmdRun(opts, {
       buildPools: async () => ({ pools: [] }),
       refreshStrategy: async () => {},
@@ -113,4 +113,23 @@ test('run --lane build --dry-run prints no hint: a preview dispatches nothing', 
   assert.equal(result.calls.length, 0, 'a dry run never reaches runOneStep');
   assert.deepEqual(hints(result.stderr), []);
   assert.deepEqual(hints(result.stdout), []);
+});
+
+// A task that begins with "read-only" and is not locked (macOS only: elsewhere there is no lock to offer).
+const lockHints = (lines) => lines.filter((line) => line.startsWith('hint: the task begins with "read-only"'));
+const LOCK_LINES = process.platform === 'darwin' ? 1 : 0;
+
+test('run of a task that begins with "read-only" prints one hint on stderr, also with --json and --dry-run', async (t) => {
+  for (const more of [[], ['--json'], ['--json', '--dry-run']]) {
+    const result = await run(t, ['--lane', 'analyze', ...more], 'Read-only: look at the acme parser');
+    assert.equal(lockHints(result.stderr).length, LOCK_LINES, more.join(' '));
+    assert.equal(lockHints(result.stdout).length, 0, more.join(' '));
+    if (more.length) JSON.parse(result.stdout.join('\n'));
+    if (result.calls.length) {
+      assert.equal(lockHints(result.calls[0].stderrSoFar).length, LOCK_LINES, 'before the step is dispatched');
+      assert.equal(result.calls[0].input.request.readOnly, undefined, 'the words lock nothing');
+    }
+  }
+  const plain = await run(t, ['--lane', 'analyze'], 'Explain the read-only mode');
+  assert.deepEqual(lockHints(plain.stderr), []);
 });

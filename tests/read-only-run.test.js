@@ -195,6 +195,17 @@ test('D6: a complete reply followed only by a late tool result is not cut off', 
   assert.equal(result.ok, true, result.attempts.at(-1)?.why);
 });
 
+test('D6: a complete reply followed only by a late tool result without an ID is not cut off', { timeout: 30_000 }, async (t) => {
+  const f = fixture(t, [{ stream: [
+    { type: 'assistant', uuid: 'a1', message: { id: 'm1', content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'a.js' } }] } },
+    { type: 'assistant', uuid: 'a2', message: { id: 'm2', content: [{ type: 'text', text: TEXT.repeat(6) }] } },
+    { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', content: 'x', is_error: false }] } },
+    { type: 'result', result: TEXT.repeat(6), stop_reason: 'end_turn' },
+  ] }]);
+  const result = await run(f, { retries: 0 });
+  assert.equal(result.ok, true, result.attempts.at(-1)?.why);
+});
+
 test('D6: a reply that hit the output limit fails, however long it is', { timeout: 30_000 }, async (t) => {
   const long = `${TEXT} `.repeat(9);
   const reply = (text, more = {}) => ({ type: 'assistant', uuid: `u${text.length}`, message: { id: `m${text.length}`, content: [{ type: 'text', text }] }, ...more });
