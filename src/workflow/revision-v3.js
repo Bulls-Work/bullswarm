@@ -14,6 +14,7 @@
 // a step the fragment adds, so that step's dependsOn grows and nothing else.
 
 import { PROGRAM_V3_SCHEMA_VERSION, isProgramV3, storedProgramV3 } from './program-v3.js';
+import { removedActionIds } from './execution-policy.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -35,6 +36,13 @@ export function exportedProgramV3(state, liveActions) {
 }
 
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+// The steps a revision compares with: a step withdrawn by `step cancel`
+// (status removed) is history, never part of the exported program.
+function liveStored(state) {
+  const removed = removedActionIds(state);
+  return state.program.actions.filter((action) => !removed.has(action.id));
+}
 
 // The request's own gates and loops, normalised, or null when the request does
 // not validate with them (a missing or broken control reads as a change).
@@ -67,7 +75,7 @@ export function desiredActionsV3(state, program, runtime, { avoidRoute = [] } = 
   } catch (error) {
     return { issues: Array.isArray(error?.issues) ? error.issues : [error.message] };
   }
-  const stored = state.program.actions;
+  const stored = liveStored(state);
   const rerouted = new Set(avoidRoute);
   const sameStep = (action, index) => (rerouted.has(action.id) && action.id === stored[index].id
     ? same(withoutPoolRoute(action), withoutPoolRoute(stored[index]))
@@ -197,7 +205,8 @@ function fragmentWording(issue, counts) {
  * the v3 validator, or `issues`. `program` is appendedProgramV3's output.
  */
 export function appendedActionsV3(state, program, runtime) {
-  const stored = state.program.actions;
+  const stored = liveStored(state);
+  const withdrawn = state.program.actions.filter((action) => !stored.includes(action));
   const control = state.program.control ?? { gates: [], loops: [] };
   const counts = { steps: stored.length, gates: (control.gates ?? []).length, loops: (control.loops ?? []).length };
   const requested = {
@@ -226,6 +235,8 @@ export function appendedActionsV3(state, program, runtime) {
     requested[list].slice(counts[list]).forEach((item, index) => {
       if (isObject(item) && existing.has(item.id)) {
         issues.push(`fragment ${list}[${index}] uses the id "${item.id}", which the run already has; workflow add never changes an existing step, gate or loop (rerun a step with bullswarm workflow step rerun)`);
+      } else if (isObject(item) && withdrawn.some((action) => action.id === item.id)) {
+        issues.push(`fragment ${list}[${index}] uses the id "${item.id}" of a step withdrawn from the run; a withdrawn id is never used again, so give it a new id`);
       }
     });
   }

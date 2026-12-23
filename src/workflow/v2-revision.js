@@ -39,6 +39,7 @@ import { v2LiveProgramRuntime, validateV2DurableState } from './v2-state.js';
 import { revisedVerifyRounds } from './legacy-verification.js';
 import { appendedActionsV3, appendedProgramV3, blocksIssues, desiredActionsV3, exportedProgramV3, isV3Revision } from './revision-v3.js';
 import { controlReachEdges } from './control-nodes.js';
+import { withdrawIssues } from './step-withdraw.js';
 
 export const V2_REVISION_SCHEMA_VERSION = 'bullswarm.workflow.revision.v1';
 const PLANNER_RESPONSE_SCHEMA_VERSION = 'bullswarm.workflow.planner-response.v2';
@@ -126,6 +127,8 @@ export function createRevisionRequest(body, { source = 'cli', now = () => new Da
     ...(body.append === true && plain(body.fragment) ? { fragment: clone(body.fragment) } : {}),
     // `step rerun --avoid` (v3): the one step whose pools route may change.
     ...(Array.isArray(body.avoidRoute) && body.avoidRoute.length ? { avoidRoute: [...body.avoidRoute] } : {}),
+    // `step cancel` (v3): the steps it withdraws; written only when used.
+    ...(Array.isArray(body.withdraw) && body.withdraw.length ? { withdraw: [...body.withdraw] } : {}),
   };
 }
 
@@ -361,7 +364,9 @@ export function planV2Revision(state, request, { pendingSteeringIds = [], featur
   }
   let desired = [];
   let appended = null;
-  if (request.append === true && !isV3Revision(state)) {
+  if (request.withdraw !== undefined && (!isV3Revision(state) || request.append === true)) {
+    issues.push('step cancel withdraws steps of a v3 run only, in a revision of its own');
+  } else if (request.append === true && !isV3Revision(state)) {
     issues.push('workflow add appends to a v3 run; change a v2 run\'s plan with bullswarm workflow plan export, then plan revise');
   } else if (isV3Revision(state)) {
     const v3 = request.append === true
@@ -371,6 +376,12 @@ export function planV2Revision(state, request, { pendingSteeringIds = [], featur
       });
     if (v3.issues) issues.push(...v3.issues);
     else desired = v3.desired;
+    // `step cancel`: checked again here, since a step may have started since it was queued.
+    if (request.withdraw !== undefined && !v3.issues) {
+      const refusals = withdrawIssues(state, request.withdraw);
+      if (refusals.length) issues.push(...refusals);
+      else desired = desired.filter((action) => !request.withdraw.includes(action.id));
+    }
     if (rebased && issues.length) issues.push(ADD_AGAIN);
     if (request.append === true && !v3.issues) appended = v3;
   } else try {
