@@ -578,19 +578,18 @@ const NAMED_WINDOWS = Object.freeze([
 ]);
 
 /**
- * The usage window a limit notice names, by meter snapshot key: `hit your
- * session limit`, `5-hour limit`, `weekly limit`, `Opus weekly limit`, `weekly
- * Sonnet 4.5 limit`, `monthly usage limit`. The one named first is the one
- * that was hit. Null when the notice names none, or two as one
- * (`Weekly/Monthly Limit Exhausted`).
+ * The usage windows a limit notice names, by meter snapshot key, in the order
+ * it names them: `hit your session limit`, `5-hour limit`, `weekly limit`,
+ * `Opus weekly limit`, `weekly Sonnet 4.5 limit`, `monthly usage limit`. The
+ * one named first is normally the one that was hit. Empty when the notice
+ * names none, or two as one (`Weekly/Monthly Limit Exhausted`).
  */
-export function limitWindowNamed(text) {
-  let first = null;
-  for (const [key, wording] of NAMED_WINDOWS) {
-    const at = String(text ?? '').search(wording);
-    if (at >= 0 && (!first || at < first.at)) first = { key, at };
-  }
-  return first?.key ?? null;
+export function limitWindowsNamed(text) {
+  return NAMED_WINDOWS
+    .map(([key, wording]) => ({ key, at: String(text ?? '').search(wording) }))
+    .filter(({ at }) => at >= 0)
+    .sort((a, b) => a.at - b.at)
+    .map(({ key }) => key);
 }
 
 /** Meter snapshot keys, in the order a reading is shown. */

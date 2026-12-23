@@ -345,10 +345,13 @@ ends it at once.
 A refusal whose reset the provider named outlives a successful meter read: a
 live reading (say 52% used) does not lift it, and routing, `pools --json`
 (`quotaRefusal`) and the dashboard keep showing the pool refused until that
-reset. Only a read that shows the refused window began again lifts it earlier
-(the window's reset is more than 60 seconds later than the named one: a
-provider names its reset to the minute, the meter to the second). A refusal whose reset was measured or guessed
-is replaced by the next live read, as before.
+reset. Only a read that shows the refused window began again lifts it earlier:
+its reset is so much later that the window started after the refusal, or its
+usage fell by at least 10 points, or to 2% or less, from what was read before
+(a window reset early by hand keeps its reset date). The refusal is shown on
+the window the notice names, and a second notice that says less does not
+replace it. A refusal whose reset was measured or guessed is replaced by the
+next live read.
 
 A limit notice that says a usage window, a quota or a balance is spent is a
 usage limit, with or without a reset named. In a workflow started by this
