@@ -289,6 +289,29 @@
         "d23fd1f532affb6c"
       ]
     },
+    "readOnly": {
+      "absent": true,
+      "values": [
+        "15146ec811b35892"
+      ],
+      "keys": {
+        "cmd": [
+          "cc0b86a103c10261"
+        ],
+        "enforcedBy": [
+          "29637df13764aa31"
+        ],
+        "limits": [
+          "6b4ae179599f2258"
+        ],
+        "minVersion": [
+          "6337f0adfcc5caa7"
+        ],
+        "started": [
+          "0f24d5571e71bc25"
+        ]
+      }
+    },
     "reasoning": {
       "absent": true,
       "values": [

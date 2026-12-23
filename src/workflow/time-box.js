@@ -171,9 +171,11 @@ export function timeBoxClocks({ minutes, wrapUpMinutes, startedAt, timeZone = nu
  * have as `blocked` and add the same sections after the preflight's
  * confirmation (D7: the candidate file stays the contract).
  */
-export function timeBoxParagraph({ minutes, wrapUpMinutes = wrapUpMinutesFor(minutes), startedAt, evidence = false, timeZone = null }) {
+export function timeBoxParagraph({ minutes, wrapUpMinutes = wrapUpMinutesFor(minutes), startedAt, evidence = false, readOnly = false, timeZone = null }) {
   const { startClock, wrapClock, endClock } = timeBoxClocks({ minutes, wrapUpMinutes, startedAt, timeZone });
-  const opening = `Time box: ${minutes} minutes, starting at ${startClock}. It is a guide, not a hard stop. Run \`date +%T\` every few turns to keep track.`;
+  // A read-only worker cannot run `date`, so it is not asked to.
+  const opening = `Time box: ${minutes} minutes, starting at ${startClock}. It is a guide, not a hard stop.`
+    + (readOnly ? ' Keep your reading to it.' : ' Run `date +%T` every few turns to keep track.');
   if (evidence) {
     return `${opening} Judge the requirements one at a time and settle each before starting the next. `
       + `At about ${wrapUpMinutes} minutes (${wrapClock}), stop opening new lines of inspection and settle what you have. `
@@ -181,8 +183,13 @@ export function timeBoxParagraph({ minutes, wrapUpMinutes = wrapUpMinutesFor(min
       + 'Then end with the preflight\'s confirmation and three sections: `## Done`, `## Not done` and `## Suggested next step`. '
       + 'An honest `blocked` is better than running long, and much better than a guess.';
   }
+  // D7: a read-only worker runs nothing and changes nothing, so its wrap-up
+  // asks for no passing tests.
+  const wrapUp = readOnly
+    ? 'stop opening new lines of inspection and settle what you have read'
+    : 'stop starting new work and wrap up: make what you have consistent and its tests passing';
   return `${opening} Work through the items in order and finish each before starting the next. `
-    + `At about ${wrapUpMinutes} minutes (${wrapClock}), stop starting new work and wrap up: make what you have consistent and its tests passing. `
+    + `At about ${wrapUpMinutes} minutes (${wrapClock}), ${wrapUp}. `
     + `At ${minutes} minutes (${endClock}), stop and write the report with three sections: \`## Done\`, \`## Not done\` (one line per unfinished item, or \`- none\`), and \`## Suggested next step\`. `
     + 'If something you may not change blocks an item, list it under `## Not done` starting with `outside:` and name the file or fact, e.g. `- outside: tests/router.test.js fails on main before this change`. '
     + 'An honest partial report, with unfinished items listed under `## Not done`, is better than running long, and much better than calling unfinished work done.';
@@ -203,7 +210,7 @@ export function timeBoxForAttempt({ action, pool = null, startedAt, evidence = f
   if (capped) box = withWrapUp({ ...box, minutes: capMinutes });
   const { startClock } = timeBoxClocks({ ...box, startedAt, timeZone });
   return {
-    text: timeBoxParagraph({ ...box, startedAt, evidence, timeZone }),
+    text: timeBoxParagraph({ ...box, startedAt, evidence, readOnly: action?.readOnly === true, timeZone }),
     record: {
       minutes: box.minutes, wrapUpMinutes: box.wrapUpMinutes, source: box.source,
       n: box.n, medianMinutes: box.medianMinutes, startClock,

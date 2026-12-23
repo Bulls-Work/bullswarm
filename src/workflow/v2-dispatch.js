@@ -18,6 +18,7 @@ import {
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { watchOnce } from '../lib/watch.js';
 import { connectorForStep } from '../lib/worker-argv.js';
+import { readOnlyStartedFact } from './read-only.js';
 import { MAX_THROTTLE_RETRIES, throttleBackoffMs } from '../lib/quota.js';
 import {
   expectedMinutesFromSpendModel, registerAssignment, releaseAssignment, updateAssignment,
@@ -1167,6 +1168,9 @@ async function dispatchUncapped({
       },
       ...(session ? { session: clone(session.durable), continued: session.invocation.resume } : {}),
     };
+    // D8: a locked attempt records how it was started, for the verdict and runs show/result.
+    const lockedFact = action.readOnly === true ? readOnlyStartedFact(connectorForStep(connector, action)) : null;
+    if (lockedFact) record.readOnly = lockedFact;
     attempts.push(record);
     tried.add(pool.name);
     if (retryOf && retryOf.how !== 'wait' && retryOf.how !== 'refused') retriesStarted += 1;
@@ -1441,12 +1445,17 @@ async function dispatchUncapped({
     // Later runs learn of it too: the pool and its credential group are held
     // out of their picks (auth-hold.js). A success clears the hold.
     // A refused login is held with the error hold instead (countProviderErrors).
-    if (kind === 'auth' && !verdict.ok && !verdict.loginRefused) holdSignIn(pool, true);
+    // D9: a read-only start ignores personal settings, so a sign-in or
+    // provider kept only in a settings file is missing. The failure is named
+    // for this step and never holds the pool for other work.
+    const readOnlyAuth = kind === 'auth' && !verdict.ok && action.readOnly === true;
+    if (readOnlyAuth) verdict = { ...verdict, readOnlySettings: true, why: `${verdict.why ?? 'sign-in failed'} · read-only mode ignores personal settings; a sign-in kept only there is missing (pool not held)` };
+    if (kind === 'auth' && !verdict.ok && !verdict.loginRefused && !readOnlyAuth) holdSignIn(pool, true);
     else if (verdict.ok) holdSignIn(pool, false);
     // Every throttle cools the pool for other picks, an act step's and a
     // long named wait's included (throttle-cool.js); a usage limit never.
     const coolUntil = kind === 'throttle' && !verdict.ok ? coolPool(pool, verdict) : null;
-    const holdStarted = countProviderErrors(pool, verdict, kind, errorTrial === 'won' ? errorTrialId : null);
+    const holdStarted = readOnlyAuth ? null : countProviderErrors(pool, verdict, kind, errorTrial === 'won' ? errorTrialId : null);
     if (holdStarted) verdict = { ...verdict, why: `${verdict.why ?? kind} · no job goes to ${pool.name} until ${holdStarted.until}, then one trial` };
     if (verdict.ok) resetCoolLevel(pool);
     // A refusal at start: the provider refused the sign-in or the model before

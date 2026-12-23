@@ -78,6 +78,8 @@ const ATTEMPT_FIELDS = new Set([
   // on an analyze step that only repeated earlier work for that long
   // (BULLSWARM_WORKER_NO_NEW_GROUND_SEC).
   'stalled', 'partialOutput', 'silentSec', 'noProgressSec', 'noNewGroundSec',
+  // A read-only attempt (readOnly: true): how its worker was started (read-only.js readOnlyStartedFact).
+  'readOnly',
   // Prior-attempt handoff: the finished attempt records the out file byte
   // count (whenever the file exists, including failures), the persisted
   // stream path, the diff snapshot taken at worker exit, and the file
@@ -1144,8 +1146,9 @@ function validateOutputRecovery(attempt, at) {
   }
   if (attempt.outputSource !== undefined) {
     nullableString(attempt.outputSource, `${at}.outputSource`);
-    if (attempt.outputSource !== null && !['follow-up', 'derived'].includes(attempt.outputSource)) {
-      fail(`${at}.outputSource must be follow-up or derived`);
+    // cut-off: a read-only worker's reply that ended early (watch.js, D6).
+    if (attempt.outputSource !== null && !['follow-up', 'derived', 'cut-off'].includes(attempt.outputSource)) {
+      fail(`${at}.outputSource must be follow-up, derived or cut-off`);
     }
   }
 }

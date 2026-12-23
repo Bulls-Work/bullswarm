@@ -15,7 +15,7 @@ import { parseFlags, flagErrors, removedFlagExit } from './workflow-flags.js';
 import { drivableRunRefusal } from './cli-run-lookup.js';
 import {
   modelPoolIssues, pinnedPoolIssues, programNamesModel, programRoutes, routePoolIssues, livePoolNames,
-  configuredPools, connectedToolsAdvisories,
+  configuredPools, connectedToolsAdvisories, readOnlyAdvisories,
 } from './cli-pool-checks.js';
 import { buildNewGoalDocument } from './cli-goal-document.js';
 import {
@@ -23,6 +23,7 @@ import {
   ProgramV2RefusedError, refuseProgramV2,
 } from './cli-program-checks.js';
 import { checksCannotRun } from './check-can-run.js';
+import { readOnlyPreviewLine } from './read-only.js';
 import { CHECKS_NOT_RUN_LINE, commandCheckCount, tryCommandChecks, tryLine } from './plan-try-checks.js';
 
 // Flags that only make sense on a launch have no meaning for the read-only
@@ -160,6 +161,8 @@ async function planValidate(opts, { ensureHome } = {}) {
   // exit code.
   const commands = commandCheckCount(accepted.program.actions);
   const tried = commands && opts['try-checks'] ? await tryCommandChecks(accepted.program.actions, { cwd: doc.intent.cwd }) : null;
+  // Configured pools only (no meter read), as the connected-tools advice.
+  const readOnlyLine = readOnlyPreviewLine(accepted.program.actions, configuredPools());
   const payload = {
     action: 'plan-valid',
     requirements: doc.intent.requirements,
@@ -189,7 +192,10 @@ async function planValidate(opts, { ensureHome } = {}) {
       // The configured pools only (no meter read): who could start them at all.
       ...(accepted.program.actions.some((action) => action.connectedTools === true)
         ? connectedToolsAdvisories(accepted.program.actions, configuredPools()) : []),
+      ...(readOnlyLine ? readOnlyAdvisories(accepted.program.actions, configuredPools()) : []),
     ],
+    // Which enabled tools can start a read-only step (only when a step is one).
+    ...(readOnlyLine ? { readOnly: readOnlyLine } : {}),
     ...(commands ? { checks: tried ? { tried: true, results: tried } : { tried: false, commands } } : {}),
     next: { launch: next.launch },
   };
@@ -199,11 +205,12 @@ async function planValidate(opts, { ensureHome } = {}) {
     const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
     console.log(`✓ program v3 valid: ${count(payload.program.actions.length, 'step')}, ${count(control.gates.length, 'gate')}, ${count(control.loops.length, 'loop')} (nothing launched)`);
     for (const action of payload.program.actions) {
-      console.log(`  ${action.id.padEnd(24)} ${action.lane}/${action.effort}${action.deliverable ? ` deliverable=${action.deliverable.type}${action.deliverable.paths?.length ? `:${action.deliverable.paths.join(',')}` : ''}` : ''}${action.evidence ? ` evidence=${action.evidence.map((item) => item.type).join(',')}` : ''}${action.reasoning ? ` reasoning=${action.reasoning}` : ''}${action.answer ? ' answer' : ''}${action.dependsOn.length ? ` after ${action.dependsOn.join(', ')}` : ''}${action.route ? ` route: ${routeSummary(action.route)}` : ''}${action.blindTo?.length ? ` blind to ${action.blindTo.join(', ')}` : ''}${action.connectedTools ? ' connected tools' : ''}`);
+      console.log(`  ${action.id.padEnd(24)} ${action.lane}/${action.effort}${action.readOnly === true ? ' read-only' : ''}${action.deliverable ? ` deliverable=${action.deliverable.type}${action.deliverable.paths?.length ? `:${action.deliverable.paths.join(',')}` : ''}` : ''}${action.evidence ? ` evidence=${action.evidence.map((item) => item.type).join(',')}` : ''}${action.reasoning ? ` reasoning=${action.reasoning}` : ''}${action.answer ? ' answer' : ''}${action.dependsOn.length ? ` after ${action.dependsOn.join(', ')}` : ''}${action.route ? ` route: ${routeSummary(action.route)}` : ''}${action.blindTo?.length ? ` blind to ${action.blindTo.join(', ')}` : ''}${action.connectedTools ? ' connected tools' : ''}`);
       for (const result of tried ?? []) if (result.step === action.id) console.log(tryLine(result));
     }
     if (commands && !tried) console.log(CHECKS_NOT_RUN_LINE);
     for (const line of controlSummaryLines(control, accepted.program.actions)) console.log(line);
+    if (readOnlyLine) console.log(`  ${readOnlyLine}`);
     printAdvisories(payload.advisories);
     console.log(`  launch   ${next.launch}`);
   }

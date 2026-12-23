@@ -2,6 +2,7 @@
 // the enabled pools outside a spent window that pass the step's route, the
 // caller's exact model and the pool's plan exclusions, with the tier's model
 // resolved per pool (preparePools, selectedModel).
+import { readOnlyRefusal } from './read-only.js';
 import { modelBaseId, poolCanRunModel } from '../lib/model-pin.js';
 import { modelFamily } from '../lib/model-family.js';
 import { isFree, modelFamilyOf } from '../lib/route.js';
@@ -129,6 +130,8 @@ export function preparePools(pools, action, effort, {
     if (routeFilter && !poolPassesRoute(pool, routeFilter)) continue;
     if (buildCheckRefusal(pool, action)) continue;
     if (connectedToolsRefusal(pool, action)) continue;
+    // A read-only step goes only to a pool that can lock it (read-only.js).
+    if (readOnlyRefusal(pool, action)) continue;
     // A rung limited to some lanes (strategy set-rung --lanes) leaves the pool
     // out of this tier for other lanes; a caller's exact model pin is not held to it.
     // An action with no lane runs as chore, as everywhere else (v2-dispatch.js, pick-preview.js).

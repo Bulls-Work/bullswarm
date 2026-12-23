@@ -34,7 +34,10 @@ function ownerRules(path) {
   return text || cut ? `Rules from the owner of this machine:\n${text}${cut}` : null;
 }
 
-export function machineRulesBlock(bullswarmDir) {
+// D7: a read-only worker cannot start a process, and these rules are about
+// the processes a worker starts, so it gets none of them.
+export function machineRulesBlock(bullswarmDir, { readOnly = false } = {}) {
+  if (readOnly) return '';
   const owner = ownerRules(join(bullswarmDir, WORKER_RULES_FILE));
   return ['Machine rules. Where they conflict with the instructions above, these rules win.', TEST_RUN_RULE, ...(owner ? [owner] : [])].join('\n');
 }

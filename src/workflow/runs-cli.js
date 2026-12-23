@@ -422,7 +422,9 @@ function runsShow(idToken, opts, { ensureHome } = {}) {
       const reasoning = applied
         ? `  reasoning ${applied} (${attempt.reasoning.source ?? 'unknown'}${attempt.reasoning.clamped ? ', clamped' : ''})`
         : '';
-      console.log(`  ${attempt.actionId ?? '?'} #${attempt.ordinal ?? '?'}  ${attempt.status ?? '?'}  ${attempt.pool ? poolLabel(attempt.pool, BULLSWARM_DIR()) : '—'}  ${attempt.model ?? 'connector model'}${reasoning}${attemptBytesText(attempt.bytes)}`);
+      // D8: a read-only attempt says how its worker was started.
+      const locked = attempt.readOnly?.text ? `  ${attempt.readOnly.text}` : '';
+      console.log(`  ${attempt.actionId ?? '?'} #${attempt.ordinal ?? '?'}  ${attempt.status ?? '?'}  ${attempt.pool ? poolLabel(attempt.pool, BULLSWARM_DIR()) : '—'}  ${attempt.model ?? 'connector model'}${reasoning}${locked}${attemptBytesText(attempt.bytes)}`);
     }
   }
   printV2Advisories(state);
@@ -532,6 +534,7 @@ function runsResult(idToken, opts, { ensureHome } = {}) {
   // A v3 run reports facts per step, not requirements: its steps' answers instead of gaps.
   if (!v3 && stable.gaps?.summary) console.log(`# gaps  ${stable.gaps.summary}`);
   if (v3) for (const line of resultAnswerLines(stable.actions, resolved.shortId ?? runId)) console.log(line);
+  if (v3) for (const action of stable.actions ?? []) if (action.readOnly) console.log(`# ${action.readOnly}  (step ${action.id})`);
   for (const line of formatV2HandbackLines(summary)) console.log(line);
   // The stable envelope records outcomes, not routing. The durable state
   // next to it holds the accepted program, so the routing each action ran

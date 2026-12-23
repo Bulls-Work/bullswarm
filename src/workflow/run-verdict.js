@@ -111,6 +111,8 @@ export function runVerdict({ run, dispatched = null, stepId }) {
     // change to it (QA-REPORT-3, B1).
     notDone: notDoneSummary(last),
     ...proofFacts(state, stepId),
+    // D8: how a read-only worker was started; only on such a run.
+    ...(last?.readOnly?.text ? { readOnly: last.readOnly.text } : {}),
   };
   const lastMeta = worker.meta ?? {};
   const reasoning = last?.reasoning ?? lastMeta.reasoning ?? null;
@@ -136,6 +138,7 @@ export function runVerdictLines(verdict, bullswarmDir) {
   const say = (line) => lines.push(withPoolLabels(line, bullswarmDir));
   say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.why ?? ''].filter(Boolean).join(' '));
   if (verdict.routeWhy && verdict.routeWhy !== verdict.why) say(`route: ${verdict.routeWhy}`);
+  if (verdict.readOnly) lines.push(verdict.readOnly);
   if (Array.isArray(verdict.pick?.command) && verdict.dryRun) lines.push(`command: ${verdict.pick.command.join(' ')}`);
   // The forecast the pick was made on, so a preview explains itself.
   if (verdict.forecast && verdict.dryRun) {

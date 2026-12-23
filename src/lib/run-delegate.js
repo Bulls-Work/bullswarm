@@ -17,6 +17,8 @@ import {
 import { MAX_CAPTURED_STREAM_BYTES, BoundedCapture } from './bounded-capture.js';
 import { argvWithModel, workerEnv } from './worker-argv.js';
 
+const TOOL_KINDS = new Set(['command', 'read', 'edit', 'search', 'other']);
+
 function toolOrCommandEvent(event) {
   const kind = `${event?.kind ?? ''} ${event?.providerType ?? ''}`
     .toLowerCase().replace(/[_-]/g, ' ');
@@ -92,6 +94,9 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
     let eventSequence = 0;
     let lastResponseSequence = 0;
     let lastToolSequence = 0;
+    // Any tool call (a read or search too): a read-only worker has no command
+    // tool, so its cut-off turn ends on one of these (watch.js, D6).
+    let lastAnyToolSequence = 0;
     // Assistant prose only. Tool results are quoted file/command output and
     // routinely contain limit wording that says nothing about OUR quota.
     let responseText = '';
@@ -164,6 +169,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventSequence += 1;
         if (event?.kind === 'response') lastResponseSequence = eventSequence;
         if (toolOrCommandEvent(event)) lastToolSequence = eventSequence;
+        if (toolOrCommandEvent(event) || TOOL_KINDS.has(event?.kind) || event?.toolCallId != null) lastAnyToolSequence = eventSequence;
         if (event?.kind === 'response' && typeof event.summary === 'string'
           // A truncation marker means a long answer, not a bare limit notice;
           // judging the collapsed head of a real report would kill a healthy
@@ -365,7 +371,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventOutput: eventDecoder?.output() ?? '',
         stopReason: eventDecoder?.stopReason() ?? null,
         reportedUsage: finishedStream.reportedUsage,
-        eventTimeline: { lastResponseSequence, lastToolSequence },
+        eventTimeline: { lastResponseSequence, lastToolSequence, lastAnyToolSequence },
         detectedModel,
         providerFailureType,
         providerFailureAt,
@@ -396,7 +402,7 @@ export function runDelegate(connector, taskFile, targetDir, opts = {}) {
         eventOutput: eventDecoder?.output() ?? '',
         stopReason: eventDecoder?.stopReason() ?? null,
         reportedUsage: finishedStream.reportedUsage,
-        eventTimeline: { lastResponseSequence, lastToolSequence },
+        eventTimeline: { lastResponseSequence, lastToolSequence, lastAnyToolSequence },
         detectedModel,
         providerFailureType,
         providerFailureAt,
