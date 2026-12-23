@@ -377,6 +377,7 @@ test('a switch edited by hand after automatic setup turned the pool off is respe
     byHand(true);
     assert.deepEqual(setup(true).enabledPools, ['mine']);
     byHand(false);
+    setup(false); // its program is away for one setup
     assert.deepEqual(setup(true).leftOff.map((x) => x.pool), ['mine']);
     assert.equal(readState(home).pools.mine.enabled, false);
   } finally {

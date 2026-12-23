@@ -489,7 +489,8 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
     // why: a re-run that no longer finds a CLI disables its pool here.
     // Every pool of a provider follows it: a sibling pool (agy:claude) is
     // never left on for a CLI that is not there, nor off for one that is.
-    // A pool a person turned off stays off; the caller is told which.
+    // A pool a person turned off stays off, and its switch is not written at
+    // all, found or not; the caller is told which of the found ones are off.
     for (const pool of [...enabled].filter((name) => keptOff(state, name))) {
       enabled.delete(pool);
       leftOff.push({ pool, toggle: latestPoolToggle(state, pool) });
@@ -501,7 +502,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       else if (d.testFixture && d.discovered) why = 'a test fixture, never turned on by automatic setup';
       else if (programMissing(d)) why = 'its folder is here, its program is not on the PATH';
       for (const pool of providerPoolNames(d)) {
-        if (leftOff.some((x) => x.pool === pool)) continue;
+        if (keptOff(state, pool)) continue;
         setPoolEnabled(state, pool, on, {
           via: 'auto-setup',
           reason: `${source}: ${why}`,
