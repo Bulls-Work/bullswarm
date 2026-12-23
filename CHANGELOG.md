@@ -13,6 +13,9 @@
 - Two `workflow add` calls queued before the run took the first are now both applied, in the order given, also when the run's kernel had stopped and a later add applies them, or both were queued in the same millisecond. A real clash (the same step id, a step that is gone) is still rejected, and the reason says to run `workflow add` again.
 - A reset time a provider sends that is no real date (a number far out of range, a millisecond value, a Codex reset more than a year ahead, a billing end like `soon`) is read as no reset; the Codex and Grok meters and the pacing no longer fail on it.
 - A citation whose range runs backwards (`a.js:100-3`) no longer counts as checked, and the reason names the bad line; `multipleOf: 1` no longer accepts near-whole numbers like `1e-10`.
+- A login whose usage window was reset early is used again at the next meter reading. Bullswarm kept it out until the date the limit notice had named, because an early reset lowers the usage and leaves that date as it was.
+- A weekly or monthly limit notice now blocks that window. It was written on the 5-hour window, so `pools` showed `5h=100%` for days; a login already blocked that way is put right after the update.
+- A second refusal that says less (`You've hit your limit`, from an attempt in flight at the same time) no longer replaces a weekly one, which let a refused login be picked again.
 
 ## 0.43.17 — A read-only mode for analyze steps; the Claude add-on starts switched off
 

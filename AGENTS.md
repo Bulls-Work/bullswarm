@@ -71,6 +71,8 @@ first, and a failure that recorded no model stays with that provider
    outlives a step is the 100% refusal marker a usage limit writes when the
    meter cannot be read, and it counts only when its reset was named or
    measured, never guessed (`refusalResetKnown` in `src/meters/framework.js`).
+   It sits on the window the notice names, and ends early when a live reading
+   shows that window began again (`namedRefusalHolds` in `src/meters/registry.js`).
    Beside it sits one plan fact: `state.strategy.planExcludedModels[pool]`,
    the models a provider said that pool's subscription does not include
    (failure kind `model-not-in-plan`). It is a fact about the plan, like its

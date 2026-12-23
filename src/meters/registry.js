@@ -9,8 +9,9 @@ import {
   LAPSED_KEY_ERROR,
   MeterCache, paceSnapshot, FRESH_MS, STALE_MS, WINDOW_MS,
   normalizePacingWindow, meterResolutionPct, usedPctOf, monotonicIntervalDelta, refusalResetKnown,
-  declaredWindowMs,
+  declaredWindowMs, guessedRefusalWindow, monthlyWindowMs,
 } from './framework.js';
+import { limitWindowsNamed, QUOTA_METER_SPENT_PCT } from '../lib/quota.js';
 import { loadProviders, providerFor } from '../lib/providers.js';
 import { migratePoolNameHome } from '../lib/state.js';
 import { isoOrNull } from '../lib/num.js';
@@ -89,7 +90,7 @@ function snapshotReading(external, cached, nowMs) {
       if (key !== 'five_hour') snapshot[key] = windowBeforeReset(snapshot[key], nowMs);
       continue;
     }
-    if (windowUsable(cached?.[key], nowMs)) {
+    if (windowUsable(cached?.[key], nowMs) && !guessedRefusalWindow(cached[key])) {
       snapshot[key] = { ...cached[key], source: 'cache' };
       filled.push(key);
     }
@@ -307,21 +308,102 @@ const MARKER_WINDOW_KEYS = Object.freeze({ '5h': 'five_hour', weekly: 'seven_day
 const NEW_WINDOW_SLACK_MS = 60_000;
 
 /**
+ * How far a reading of the refused window must fall, in percentage points, to
+ * prove that the window began again. Usage only grows inside a window, but two
+ * readings can still disagree a little: rounding is 1 point, and an answer a
+ * few minutes late is a few points behind under heavy use. A window reset
+ * early falls to about 0 from near its limit.
+ */
+const RESET_DROP_PCT = 10;
+/** A refused window that reads this little began again (0-1% on 2026-12-23), unless it read as little before. */
+const ABOUT_EMPTY_PCT = 2;
+
+/** Is reset `a` later than reset `b` by more than a rounding? False when either is unknown. */
+function resetLater(a, b) {
+  return a != null && b != null && a > b + NEW_WINDOW_SLACK_MS;
+}
+
+/**
+ * The marker's `window_seen` is the refused window as last read before the
+ * refusal: `{used_pct, resets_at}`, or null without a reading of a window that
+ * was running then. While an earlier marker still covers this window, its own
+ * `window_seen` stands.
+ */
+function windowSeenBefore(cached, key, nowMs) {
+  const window = cached?.[key];
+  if (window?.source === 'quota-refusal') {
+    const prior = cached.quota_refusal;
+    return MARKER_WINDOW_KEYS[prior?.window] === key && finiteMs(prior.resets_at) > nowMs ? prior.window_seen ?? null : null;
+  }
+  return windowUsable(window, nowMs) ? { used_pct: usedPctOf(window.utilization), resets_at: window.resets_at } : null;
+}
+
+/** `window_seen` after one more reading that did not lift the marker: the newest window, at its highest usage. */
+function windowSeenAfter(seen, window) {
+  const usedPct = usedPctOf(window?.utilization);
+  if (usedPct == null) return seen;
+  const readMs = finiteMs(window.resets_at);
+  const seenMs = finiteMs(seen?.resets_at);
+  if (!seen || resetLater(readMs, seenMs)) return { used_pct: usedPct, resets_at: window.resets_at ?? null };
+  if (resetLater(seenMs, readMs) || usedPct <= seen.used_pct) return seen;
+  return { used_pct: usedPct, resets_at: seen.resets_at ?? window.resets_at ?? null };
+}
+
+/**
+ * Does this reading, taken after the refusal, prove that the refused window
+ * began again? Either of two facts does:
+ * - its reset is later than the named one and than the one read before, by so
+ *   much that the window began after the refusal. A reset that is only later
+ *   than the named one proves nothing: a notice may round its wait, and one
+ *   model's week can end before the whole week the meter reads.
+ * - its usage fell by RESET_DROP_PCT, or to about nothing. A window reset
+ *   early by hand keeps its reset date, so only the usage shows it.
+ */
+function windowBeganAgain(marker, reading, nowMs) {
+  const key = MARKER_WINDOW_KEYS[marker.window];
+  const window = reading?.[key];
+  const refusedMs = finiteMs(marker.refused_at) ?? 0;
+  if (!window || (finiteMs(reading.captured_at) ?? nowMs) < refusedMs) return false;
+  const namedMs = finiteMs(marker.resets_at);
+  const readMs = finiteMs(window.resets_at);
+  let seen = marker.window_seen ?? null;
+  const seenEndMs = finiteMs(seen?.resets_at);
+  if (resetLater(namedMs, seenEndMs) && (readMs == null ? nowMs >= seenEndMs : resetLater(readMs, seenEndMs))) {
+    // The window read before ended ahead of the named reset. If the reading is
+    // now of the window the notice named, the old usage says nothing about it.
+    // If the old window was not full and ended on its own date, the refused
+    // one is another that the meter does not show (one model's week), and it
+    // still runs. An unused window can read 0% with no date at all.
+    if (readMs != null && !resetLater(readMs, namedMs)) seen = null;
+    else if (nowMs >= seenEndMs && seen.used_pct < QUOTA_METER_SPENT_PCT) return false;
+  }
+  const seenMs = finiteMs(seen?.resets_at);
+  const lengthMs = declaredWindowMs(window) ?? QUOTA_WINDOWS[key].ms ?? monthlyWindowMs(readMs);
+  if (resetLater(readMs, Math.max(namedMs, seenMs ?? 0)) && readMs - lengthMs >= refusedMs - NEW_WINDOW_SLACK_MS) return true;
+  const usedPct = usedPctOf(window.utilization);
+  // A window that is over, or older than the one read before, is no news.
+  if (usedPct == null || (readMs != null && readMs <= nowMs) || resetLater(seenMs, readMs)) return false;
+  const seenPct = usedPctOf(seen?.used_pct);
+  if (usedPct <= ABOUT_EMPTY_PCT) return seenPct == null || seenPct > ABOUT_EMPTY_PCT;
+  return seenPct != null && usedPct <= seenPct - RESET_DROP_PCT;
+}
+
+/** The cached marker while the reset its provider named is still ahead, else null. */
+function runningNamedMarker(cached, nowMs) {
+  const marker = cached?.quota_refusal;
+  return marker?.reset_source === 'named' && MARKER_WINDOW_KEYS[marker.window] && finiteMs(marker.resets_at) > nowMs
+    ? marker
+    : null;
+}
+
+/**
  * Does the cached refusal marker still hold against a successful live read?
- * Only a marker whose reset the provider named does, while now is before that
- * reset, and not when the live reading shows the refused window began again:
- * its reset is later than the marker's by more than 60 s.
+ * Only one whose reset the provider named does, until that reset or until the
+ * live reading shows the refused window began again.
  */
 function namedRefusalHolds(cached, live, nowMs) {
-  const marker = quotaRefusalOf(cached);
-  if (marker?.resetSource !== 'named') return false;
-  const resetMs = finiteMs(Date.parse(marker.resetsAt ?? ''));
-  const key = MARKER_WINDOW_KEYS[marker.window];
-  if (resetMs == null || !key || nowMs >= resetMs) return false;
-  const liveResetMs = finiteMs(Date.parse(live[key]?.resets_at ?? ''));
-  // The provider names its reset to the minute and the meter's carries
-  // seconds: within 60 s it is the same window, for 5h as for weekly.
-  return !(liveResetMs != null && liveResetMs > resetMs + NEW_WINDOW_SLACK_MS);
+  const marker = runningNamedMarker(cached, nowMs);
+  return marker != null && !windowBeganAgain(marker, live, nowMs);
 }
 
 /** The live reading with the cached marker and its refused window put back. */
@@ -331,8 +413,72 @@ function withNamedRefusal(live, cached) {
   return {
     ...live,
     source: 'quota-refusal',
-    quota_refusal: marker,
+    quota_refusal: { ...marker, window_seen: windowSeenAfter(marker.window_seen ?? null, live[key]) },
     [key]: { ...(live[key] ?? {}), ...cached[key] },
+  };
+}
+
+/**
+ * The refused window's usage from before the refusal, out of the reading
+ * history: the highest since that window last fell. A 100 is left out, since
+ * an older marker may have written it.
+ */
+function windowSeenInHistory(pool, dir, key, refusedMs) {
+  const name = HISTORY_WINDOWS.find(([, source]) => source === key)[0];
+  let seen = null;
+  for (const entry of readMeterHistory(pool, { dir, untilMs: refusedMs })) {
+    const window = entry[name];
+    const usedPct = usedPctOf(window?.utilization);
+    if (usedPct == null || usedPct >= 100 || !(finiteMs(window.resets_at) > refusedMs)) continue;
+    seen = windowSeenAfter(seen && usedPct <= seen.used_pct - RESET_DROP_PCT ? null : seen, window);
+  }
+  return seen;
+}
+
+/**
+ * The pool's cached snapshot, with a named marker of 0.43.17 or older put
+ * right (the next live read replaces any other). That code wrote every refusal
+ * onto the 5h window when the pool had one, and kept no `window_seen`. The
+ * notice's text, or a reset further away than the window is long, shows the
+ * wrong window; the usage before the refusal comes from the reading history.
+ * The week the old snapshot kept is either from before the refusal
+ * (`captured_at` is then the refusal's own time) or from a live read after it,
+ * which can already show that the login is free.
+ */
+function readCached(cache, pool) {
+  const cached = cache.get(pool);
+  const marker = cached?.quota_refusal;
+  const from = MARKER_WINDOW_KEYS[marker?.window];
+  const refusedMs = finiteMs(marker?.refused_at);
+  const resetMs = finiteMs(marker?.resets_at);
+  if (!from || refusedMs == null || resetMs == null || marker.reset_source !== 'named' || marker.window_seen !== undefined) return cached;
+  const { reason } = marker;
+  const key = limitWindowsNamed(reason).length || !windowFits(cached, from, resetMs - refusedMs)
+    ? quotaWindowFor(cached, null, null, { reason, resetMs, nowMs: refusedMs })
+    : from;
+  const fixed = { ...marker, window: QUOTA_WINDOWS[key].name, window_seen: windowSeenInHistory(pool, cache.dir, key, refusedMs) };
+  if (key === from) return { ...cached, quota_refusal: fixed };
+  const moved = { ...cached, [from]: { utilization: null, resets_at: null } };
+  const capturedMs = finiteMs(cached.captured_at);
+  if (cached[key]?.source !== 'quota-refusal') {
+    if (capturedMs > refusedMs && windowBeganAgain(fixed, cached, capturedMs)) {
+      delete moved.quota_refusal;
+      delete moved.source;
+      return moved;
+    }
+    // A week that was over at the refusal says nothing about the refused one.
+    if (windowUsable(cached[key], refusedMs)) fixed.window_seen = windowSeenAfter(fixed.window_seen, cached[key]);
+  }
+  return {
+    ...moved,
+    [key]: {
+      ...(cached[key] ?? {}),
+      utilization: 100,
+      resets_at: marker.resets_at,
+      source: 'quota-refusal',
+      reset_source: marker.reset_source,
+    },
+    quota_refusal: fixed,
   };
 }
 
@@ -381,7 +527,7 @@ export async function getMeterReading(pool, opts = {}) {
   const home = opts.bullswarmDir ?? METERS_DIR();
   migratePoolNameHome(home);
   const cache = new MeterCache(join(home, 'meters'));
-  const cached = cache.get(pool);
+  const cached = readCached(cache, pool);
 
   // An external sampler owns the network read: a fresh file answers an
   // unforced read with no provider call. A forced read (an attempt's start
@@ -477,7 +623,7 @@ export async function getMeterReading(pool, opts = {}) {
       }
       // A provider reader is authoritative, with one exception: a refusal
       // marker whose reset the provider NAMED outlives a successful live read
-      // until that reset, unless the read proves a new window began
+      // until that reset, unless the read proves the window began again
       // (namedRefusalHolds). Otherwise the pool reads 43% while its provider
       // keeps refusing, and routing picks it again. Any other marker is
       // cleared here, including one a test adapter or an older provider
@@ -485,6 +631,7 @@ export async function getMeterReading(pool, opts = {}) {
       let snapshot = rawSnapshot && typeof rawSnapshot === 'object'
         ? { ...rawSnapshot }
         : rawSnapshot;
+      let measured = snapshot;
       const heldMarker = snapshot && typeof snapshot === 'object'
         ? namedRefusalHolds(cached, snapshot, nowMs)
         : false;
@@ -493,12 +640,14 @@ export async function getMeterReading(pool, opts = {}) {
       } else if (snapshot && typeof snapshot === 'object' && quotaRefusalOf(snapshot)) {
         delete snapshot.quota_refusal;
         if (snapshot.source === 'quota-refusal') delete snapshot.source;
+        measured = snapshot;
       }
       cache.put(pool, snapshot);
       try { cache.clearHold(pool); } catch { /* a later live read can retry cleanup */ }
       // The cache keeps only the latest reading; the spend model needs the
-      // series, so every LIVE reading is also appended to the history log.
-      appendMeterHistory(pool, snapshot, {
+      // series, so every LIVE reading is also appended to the history log, as
+      // the provider gave it: a held marker's 100% was never measured.
+      appendMeterHistory(pool, measured, {
         dir: cache.dir,
         source: force ? 'forced' : 'live',
       });
@@ -532,7 +681,7 @@ export async function getMeterReading(pool, opts = {}) {
  * no older than shareMs. Null means call the provider.
  */
 function sharedReading(cache, pool, cachedBefore, { force, nowMs, waited, shareMs }) {
-  const after = cache.get(pool);
+  const after = readCached(cache, pool);
   const afterMs = Date.parse(after?.captured_at ?? '');
   const beforeMs = Date.parse(cachedBefore?.captured_at ?? '');
   const changed = Number.isFinite(afterMs) && (!Number.isFinite(beforeMs) || afterMs > beforeMs);
@@ -607,10 +756,16 @@ function finiteMs(value) {
   return null;
 }
 
-function windowDeclaredByConnector(connector, subscription) {
+/** Can the reset of this window be `aheadMs` away? Not when the window is shorter. */
+function windowFits(snapshot, key, aheadMs) {
+  const lengthMs = declaredWindowMs(snapshot?.[key]) ?? QUOTA_WINDOWS[key].ms;
+  return aheadMs == null || lengthMs == null || aheadMs <= lengthMs + NEW_WINDOW_SLACK_MS;
+}
+
+function windowDeclaredByConnector(connector, subscription, fits) {
   const raw = connector?.meter?.window;
   const values = typeof raw === 'string' ? raw.toLowerCase().split(/[+,_\s]+/) : [];
-  if (values.includes('5h') || values.includes('five_hour') || values.includes('five-hour')) return 'five_hour';
+  if (fits('five_hour') && (values.includes('5h') || values.includes('five_hour') || values.includes('five-hour'))) return 'five_hour';
   if (values.includes('weekly') || values.includes('7d') || values.includes('seven_day')) return 'seven_day';
   if (values.includes('monthly') || values.includes('mo')) return 'monthly';
   const pacing = normalizePacingWindow(subscription?.quotaWindow ?? connector?.subscription?.quotaWindow);
@@ -623,17 +778,35 @@ export function windowHasData(snapshot, key) {
   return usedPctOf(window.utilization) != null || finiteMs(window.resets_at) != null;
 }
 
-function quotaWindowFor(snapshot, connector, subscription) {
+/** The window whose own last read reset is this one, if any. */
+function windowWithReset(snapshot, resetMs) {
+  return resetMs == null ? undefined : Object.keys(QUOTA_WINDOWS).find((key) => {
+    const readMs = snapshot?.[key]?.source === 'quota-refusal' ? null : finiteMs(snapshot?.[key]?.resets_at);
+    return readMs != null && Math.abs(readMs - resetMs) <= NEW_WINDOW_SLACK_MS;
+  });
+}
+
+/**
+ * The window a refusal is about: the first one the notice names; else the one
+ * whose last read reset is the refusal's own; else the shortest the pool has.
+ * Always one long enough for a reset that far ahead (`resetMs`, when known).
+ */
+function quotaWindowFor(snapshot, connector, subscription, { reason = null, resetMs = null, nowMs } = {}) {
+  const sameReset = windowWithReset(snapshot, resetMs);
+  const fits = (key) => key === sameReset || windowFits(snapshot, key, resetMs == null ? null : resetMs - nowMs);
+  const named = limitWindowsNamed(reason).find(fits);
+  if (named) return named;
+  if (sameReset) return sameReset;
   // The provider snapshot is the most concrete declaration. A present 5h
   // field with actual usage/reset data wins. Normalized weekly-only provider
   // snapshots still carry a null-shaped five_hour field, which is not a real
   // shorter quota and must not turn a weekly refusal into a fictitious 5h wall.
-  if (windowHasData(snapshot, 'five_hour')) return 'five_hour';
-  const declared = windowDeclaredByConnector(connector, subscription);
-  if (declared) return declared;
-  if (windowHasData(snapshot, 'seven_day')) return 'seven_day';
+  if (fits('five_hour') && windowHasData(snapshot, 'five_hour')) return 'five_hour';
+  const declared = windowDeclaredByConnector(connector, subscription, fits);
+  if (declared && fits(declared)) return declared;
+  if (fits('seven_day') && windowHasData(snapshot, 'seven_day')) return 'seven_day';
   if (windowHasData(snapshot, 'monthly')) return 'monthly';
-  return 'seven_day';
+  return fits('seven_day') ? 'seven_day' : 'monthly';
 }
 
 function addCalendarMonth(ms) {
@@ -652,7 +825,9 @@ function addCalendarMonth(ms) {
  * window said so; a marker's reset keeps the source it was written with).
  * Rolled forward from a reading whose reset passed, or a whole window from
  * now with no reading at all, it is `guessed`, and routing does not count a
- * guessed marker (framework.js windowSpent).
+ * guessed marker (framework.js windowSpent). So a notice that names the week
+ * without a reset, on a pool whose week was never read, keeps no pool out: the
+ * 5h reset is known then, but it is not the week's.
  */
 function nextResetForWindow(windowKey, prior, nowMs) {
   const info = QUOTA_WINDOWS[windowKey] ?? QUOTA_WINDOWS.seven_day;
@@ -680,10 +855,18 @@ function nextResetForWindow(windowKey, prior, nowMs) {
 function quotaRefusalSnapshot(pool, {
   cached, connector, subscription, nowMs, resetAtMs, resetSource = 'named', reason,
 } = {}) {
-  const windowKey = quotaWindowFor(cached, connector, subscription);
+  const givenReset = finiteMs(resetAtMs);
+  let knownReset = givenReset != null && givenReset > nowMs ? givenReset : null;
+  const named = limitWindowsNamed(reason);
+  // A measured reset is that of the fullest window on the meter, which need
+  // not be the one the notice names.
+  if (resetSource === 'measured' && named.length) {
+    const measuredOn = windowWithReset(cached, knownReset);
+    if (measuredOn && measuredOn !== named[0]) knownReset = null;
+  }
+  const windowKey = quotaWindowFor(cached, connector, subscription, { reason, resetMs: knownReset, nowMs });
   const info = QUOTA_WINDOWS[windowKey] ?? QUOTA_WINDOWS.seven_day;
-  const knownReset = finiteMs(resetAtMs);
-  const next = knownReset != null && knownReset > nowMs
+  const next = knownReset != null
     ? { resetsAtMs: knownReset, resetSource: resetSource === 'measured' ? 'measured' : 'named' }
     : nextResetForWindow(windowKey, cached, nowMs);
   const resetsAt = new Date(next.resetsAtMs).toISOString();
@@ -692,21 +875,37 @@ function quotaRefusalSnapshot(pool, {
   snapshot.pool ??= pool;
   snapshot.captured_at = refusedAt;
   snapshot.source = 'quota-refusal';
-  snapshot.quota_refusal = {
-    source: 'quota-refusal',
-    refused_at: refusedAt,
-    resets_at: resetsAt,
-    reset_source: next.resetSource,
-    window: info.name,
-    reason: reason ? String(reason).slice(0, 300) : null,
-  };
-  snapshot[windowKey] = {
-    ...(snapshot[windowKey] && typeof snapshot[windowKey] === 'object' ? snapshot[windowKey] : {}),
-    utilization: 100,
-    resets_at: resetsAt,
-    source: 'quota-refusal',
-    reset_source: next.resetSource,
-  };
+  // There is one marker. A running one whose reset was named gives way only to
+  // a named reset that is later. Attempts in flight together are refused
+  // together, and the second notice can say no more than "You've hit your
+  // limit", or name a model's week that ends sooner.
+  const running = runningNamedMarker(cached, nowMs);
+  const runningKey = MARKER_WINDOW_KEYS[running?.window];
+  const replaces = !running || (next.resetSource === 'named' && resetLater(next.resetsAtMs, finiteMs(running.resets_at)));
+  snapshot.quota_refusal = replaces
+    ? {
+      source: 'quota-refusal',
+      refused_at: refusedAt,
+      resets_at: resetsAt,
+      reset_source: next.resetSource,
+      window: info.name,
+      window_seen: windowSeenBefore(cached, windowKey, nowMs),
+      reason: reason ? String(reason).slice(0, 300) : null,
+    }
+    : { ...running, refused_at: refusedAt };
+  // Behind the running marker, another window is shown full only when this
+  // notice was about it, and only until the next live reading.
+  const shown = replaces || (windowKey !== runningKey && next.resetSource !== 'guessed'
+    && (named.includes(windowKey) || next.resetSource === 'named'));
+  if (shown) {
+    snapshot[windowKey] = {
+      ...(snapshot[windowKey] && typeof snapshot[windowKey] === 'object' ? snapshot[windowKey] : {}),
+      utilization: 100,
+      resets_at: resetsAt,
+      source: 'quota-refusal',
+      reset_source: next.resetSource,
+    };
+  }
   return { snapshot, marker: quotaRefusalOf(snapshot), windowKey };
 }
 
@@ -714,8 +913,8 @@ function quotaRefusalSnapshot(pool, {
  * Refresh a pool immediately after a quota refusal. The forced read bypasses
  * FRESH_MS. A live reading wins and naturally replaces any prior marker; when
  * the reader is absent or fails, the refusal is persisted as a synthetic 100%
- * reading for the shortest available window so stale low usage cannot route
- * another attempt back to the refused pool. `resetAtMs` is the limit's known
+ * reading for the refused window (quotaWindowFor) so stale low usage cannot
+ * route another attempt back to the refused pool. `resetAtMs` is the limit's known
  * reset and `resetSource` how it is known: `named` (the provider's notice,
  * the default) or `measured` (a meter reading). With neither the marker's
  * reset is guessed, and the marker then keeps no pool out
@@ -742,7 +941,7 @@ export async function refreshMeterAfterQuota(pool, opts = {}) {
   const home = opts.bullswarmDir ?? opts.home ?? METERS_DIR();
   migratePoolNameHome(home);
   const cache = new MeterCache(join(home, 'meters'));
-  const cached = cache.get(pool);
+  const cached = readCached(cache, pool);
   const marker = quotaRefusalSnapshot(pool, {
     cached,
     connector: opts.connector ?? null,
