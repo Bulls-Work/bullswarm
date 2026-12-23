@@ -703,7 +703,8 @@ const doctorText = rich({
   purpose: 'Report installation readiness — config present, at least one agent CLI discovered, '
     + 'meters reachable, at least one delegate pool enabled — with the exact fix command for '
     + 'anything failing, and warn about any edited copy of a packaged connector left in '
-    + '<home>/connectors/ by an install older than 0.29.0.',
+    + '<home>/connectors/ by an install older than 0.29.0. The meters check only warns when pools '
+    + 'are on and none of their meters answers.',
   args: [],
   options: [
     { flag: '--json', desc: 'machine-readable { version, configured, ok, checks[], nextActions[] }', default: 'human-readable checklist with ✓/!/✗ per check' },

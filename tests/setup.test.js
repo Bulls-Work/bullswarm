@@ -84,6 +84,21 @@ test('setup turns on no agent whose program is missing, and turns no pool in use
   } finally { Object.assign(process.env, before); cleanup(); }
 });
 
+test('setup turns on a signed-in connector that names no program, or has its own doctor()', () => {
+  const { d, cleanup } = tmp();
+  try {
+    const pool = (name, extra) => ({
+      file: name, name, pools: [name], broken: false, discovered: true, installed: false, loggedIn: true, lanes: ['analyze'], costRank: 3, ...extra,
+    });
+    const discover = () => [
+      pool('no-bin', { health: 'default', bin: undefined }),
+      pool('own-doctor', { health: 'doctor', bin: 'not-there' }),
+      pool('folder-only', { health: 'default', bin: 'not-there' }),
+    ];
+    assert.deepEqual(autoSetup(d, { reason: 'test', discover }).enabledPools, ['no-bin', 'own-doctor']);
+  } finally { cleanup(); }
+});
+
 test('the first setup screen is drawn on a terminal that reports 0 rows', async () => {
   const { d, cleanup } = tmp();
   try {

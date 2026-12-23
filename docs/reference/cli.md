@@ -890,7 +890,7 @@ Argument: a pool name; contrib providers are probed even when not enabled. Spawn
 
 ## doctor
 
-Report installation readiness — config present, at least one agent CLI discovered, meters reachable, at least one delegate pool enabled — with the exact fix command for anything failing. The `connector-copies` check warns (`!`, never a failure) about an edited copy of a packaged connector that an install older than 0.29.0 left in `<home>/connectors/`, naming its stale fields and whether it is read at all.
+Report installation readiness — config present, at least one agent CLI discovered, meters reachable, at least one delegate pool enabled — with the exact fix command for anything failing. The `connector-copies` check warns (`!`, never a failure) about an edited copy of a packaged connector that an install older than 0.29.0 left in `<home>/connectors/`, naming its stale fields and whether it is read at all. The `meters` check warns the same way when pools are on and none of their meters answers.
 
 ```bash
 # Machine-readable { version, configured, ok, checks[], nextActions[] }.
