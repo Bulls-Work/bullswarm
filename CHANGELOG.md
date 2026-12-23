@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.18 — A login is free again as soon as its week is reset; setup leaves off what you turned off
+
 - `setup` never turns on a pool that a person turned off. `setup --yes` turned on every agent it found, also one switched off for good; it now names each pool it leaves off, with the command that turns it on. In the wizard, Enter leaves such a pool off.
 - `workflow watch` ends with exit 1 and says so when its run is deleted. It waited forever without a word.
 - The README and the guide work line by line for a newcomer: Getting started prints a small complete v3 `plan.json`, the complete program in Workflows is v3, the output path is the real one, and the sign-off rule fits a v3 run. A test checks every command and program they print against the program itself.
