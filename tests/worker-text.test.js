@@ -247,13 +247,18 @@ test('ordinary lines near the END mark of a private key stay', () => {
     `commit ${sha}\n${end}`,
     `sha ${sha} ${end}`,
     `Results\n${end}`,
+    `/opt/homebrew/bin/openssl\n${end}`,
+    `ok\n    testParsePkcs8PrivateKeyRoundTrip\n    ${end}`,
+    `Checking key.pem\n${'='.repeat(40)}\n${end} expected at line 30`,
+    `${sha}\n${end} is missing`,
+    `id\n12345678901234567890123\n${end}`,
     `  received: ${sha}${sha}\n  expected: ${end}`,
     `SHA=${sha}\n    ${end}`,
     `digest:\n${sha}${sha}\nthe file must end with ${end}`,
   ]) assert.equal(hideKeys(text), text);
-  assert.equal(hideKeys(`Results\n${'A'.repeat(64)}\n${end}`), 'Results\n[hidden key]');
+  assert.equal(hideKeys(`Results\n${'MIIEfak3'.repeat(8)}\n${end}`), 'Results\n[hidden key]');
   const start = Date.now();
-  hideKeys(`${`${'A'.repeat(64)}\n`.repeat(16000)}${end}\n${'A'.repeat(1_000_000)} ${end}`);
+  hideKeys(`${`${'MIIEfak3'.repeat(8)}\n`.repeat(16000)}${end}\n${'A'.repeat(1_000_000)} ${end}`);
   hideKeys(`${'AAAA\\n'.repeat(4000)}${end}`);
   assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
 });

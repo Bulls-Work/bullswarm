@@ -51,6 +51,10 @@ function inlineKeyStart(text) {
   return text.length - at >= KEY_ROW ? at : null;
 }
 
+// Capitals, small letters and digits: 40 characters of a key hold them all but
+// for one time in thousands; a hash, a ruler or most names do not.
+const mixed = (row) => /[A-Z]/.test(row) && /[a-z]/.test(row) && /[0-9]/.test(row);
+
 // What stands before a key's row in a log, with every digit alike, so that a
 // time of day in it may change from row to row.
 const shape = (prefix) => prefix.replace(/\d/g, '0');
@@ -58,7 +62,8 @@ const shape = (prefix) => prefix.replace(/\d/g, '0');
 // A private key of which only the end is here, because the text is the tail of
 // a longer one: its END mark and the rows of the key above it. A row is a line
 // that starts as the END mark's line does and then holds nothing but key
-// characters, so a hash, a list or a sentence near a mark stays.
+// characters, a long one of every sort, so a hash, a path, a name, a ruler or
+// a sentence near a mark stays.
 function hideKeyEnds(text) {
   if (!KEY_END.test(text)) return text;
   const out = [];
@@ -72,7 +77,8 @@ function hideKeyEnds(text) {
     const start = shape(before);
     const rowLength = (index) => {
       const rest = index >= 0 && shape(out[index].slice(0, before.length)) === start ? out[index].slice(before.length).trimEnd() : '';
-      return KEY_ONLY.test(rest) ? rest.length : 0;
+      if (!KEY_ONLY.test(rest) || (rest.length >= KEY_ROW && !mixed(rest))) return 0;
+      return rest.length;
     };
     let first = out.length;
     // At most two short rows end a key: the rest of its data and a checksum.
@@ -80,8 +86,6 @@ function hideKeyEnds(text) {
     while (short < 2 && rowLength(first - 1 - short) > 0 && rowLength(first - 1 - short) < KEY_ROW) short += 1;
     if (rowLength(first - 1 - short) >= KEY_ROW) first -= short;
     while (rowLength(first - 1) >= KEY_ROW) first -= 1;
-    // The last row alone, when a cut took all above it.
-    if (first === out.length && rowLength(first - 1) >= KEY_ROW / 2) first -= 1;
     if (first === out.length) { out.push(line); continue; }
     out.length = first;
     out.push(`${before}${HIDDEN}${after}`);
