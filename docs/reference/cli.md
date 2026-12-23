@@ -915,9 +915,9 @@ Plan, execute, observe, and audit durable multi-agent workflows of steps, phases
 bullswarm workflow goal "1. Fix the parser. 2. Verify it." --cwd . --program plan.json
 ```
 
-Only a v3 run is driven. A run an earlier Bullswarm started (v2, earlier formats, legacy) is view-only: `runs`, `show`, `result`, `watch` and the dashboard keep reading it, and resume, `goal --resume`, pause, steer and `step rerun`/`accept`/`restart` exit 2 with `run <id> was started by an earlier Bullswarm and is view-only; start a new run: bullswarm workflow goal "<goal>" --cwd <run folder> --program <file.json>`. Goal dispatches real coding-agent CLI processes and writes durable state under `~/.bullswarm/workflows/<runId>/`. How to author a program is in [Workflows](/guide/workflows); the JSON fields are in [Workflow program](/reference/program).
+Only a v3 run is driven. A run an earlier Bullswarm started (v2, earlier formats, legacy) is view-only: `runs`, `show`, `result`, `watch` and the dashboard keep reading it, and resume, `goal --resume`, pause, steer and `step rerun`/`accept`/`restart`/`cancel` exit 2 with `run <id> was started by an earlier Bullswarm and is view-only; start a new run: bullswarm workflow goal "<goal>" --cwd <run folder> --program <file.json>`. Goal dispatches real coding-agent CLI processes and writes durable state under `~/.bullswarm/workflows/<runId>/`. How to author a program is in [Workflows](/guide/workflows); the JSON fields are in [Workflow program](/reference/program).
 
-Inside a worker (`BULLSWARM_DEPTH` set), `continue`, `add`, `steer`, `pause`, `resume`, `goal --resume`, `plan revise`, the `step` commands (`accept`, `rerun`, `restart`), `cancel` (`tui --cancel` too) and `runs delete` act only on a run that worker started itself. Bullswarm gives each worker `BULLSWARM_WORKER=<runId>/<stepId>`, and a run started inside a worker records it in its `caller.json` (`worker`). Any other run, and a run with no such record, exits 2 before anything is written, with `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=<n>), and run <id> was not started by this worker; only the one who started a run steers it`; `--json` prints `{"refused":"inside-worker","verb":…,"runId":…,"shortId":…,"dir":…,"message":…}`. `watch`, `wait`, `result` and `status` are unchanged, and outside a worker nothing changes.
+Inside a worker (`BULLSWARM_DEPTH` set), `continue`, `add`, `steer`, `pause`, `resume`, `goal --resume`, `plan revise`, the `step` commands (`accept`, `rerun`, `restart`, `cancel`), `cancel` (`tui --cancel` too) and `runs delete` act only on a run that worker started itself. Bullswarm gives each worker `BULLSWARM_WORKER=<runId>/<stepId>`, and a run started inside a worker records it in its `caller.json` (`worker`). Any other run, and a run with no such record, exits 2 before anything is written, with `✗ refused: this command runs inside a Bullswarm worker (BULLSWARM_DEPTH=<n>), and run <id> was not started by this worker; only the one who started a run steers it`; `--json` prints `{"refused":"inside-worker","verb":…,"runId":…,"shortId":…,"dir":…,"message":…}`. `watch`, `wait`, `result` and `status` are unchanged, and outside a worker nothing changes.
 
 ### goal
 
@@ -1320,6 +1320,35 @@ bullswarm workflow step accept ab12cd verify --requirement requirement-2 --reaso
 
 Accepting a failed step lets its dependents run. A later rerun clears the
 acceptance. An isolated writer whose work was never merged cannot be accepted.
+
+### step cancel
+
+Withdraw a step of a v3 run that is not running and has not finished (pending, ready or blocked),
+for example one you added with `workflow add` and no longer need. It never
+runs, its status becomes `removed`, it does not count toward the result, and
+its history stays.
+
+```bash
+bullswarm workflow step cancel ab12cd check-f2
+bullswarm workflow step cancel ab12cd check-f2 --with-dependents --json
+```
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `--with-dependents` | also withdraw every step that depends on it, directly or through others, in the same revision | refuse when anything depends on it |
+| `--wait <seconds>` | wait for a live kernel to apply the revision | `120` |
+| `--json` | `{action: "workflow-step-cancel", status, runId, shortId, step, withdrawn, dependents, programRevision, next}` | `– <step> withdrawn before it started` (or `– <step> withdrawn; its <n> earlier attempt(s) stay in the record`), one line per step |
+
+It exits 1 and changes nothing for a running step (use `step restart`, or
+`workflow cancel` for the whole run), a step that has already run, a finished
+run, a step in a loop, a loop's until step, an area reviewer, a step a gate's
+`when` reads, and a step that steps, gates or loops depend on (each is named;
+`--with-dependents` takes the dependent steps, never a gate, a loop or a step
+that is running or has finished), and a withdrawal that would leave the run
+with no step (use `workflow cancel <id>`). A remaining step's `dependsOn` is never edited. The kernel
+checks the request again when it applies it, so a step that started in
+between is not withdrawn. `workflow add` refuses a withdrawn id. Withdrawing
+the last unfinished step lets the run finish; a paused run stays paused.
 
 ### step restart
 

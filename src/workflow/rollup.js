@@ -183,7 +183,7 @@ export function rollupRecord(state, result, { project = null, cwd, now = Date.no
     requirements: requirementTotals(state, result),
     steps: {
       done: (state?.actions ?? []).filter((action) => action?.status === 'succeeded').length,
-      total: Array.isArray(state?.actions) ? state.actions.length : null,
+      total: Array.isArray(state?.actions) ? state.actions.filter((action) => action?.status !== 'removed').length : null,
     },
     minutes: {
       active: minutes.active,

@@ -201,7 +201,7 @@ test('F1: 8 node processes at a cap of 1 over several rounds never hold the slot
     const env = childEnv(dir, {
       CAPS_DIR: dir, CAPS_START: String(start), CAPS_ROUNDS: String(ROUNDS), CAPS_ROUND_MS: String(ROUND_MS),
     });
-    const results = await Promise.all(Array.from({ length: PROCS }, () => runChild(code, env).done));
+    const results = await Promise.all(Array.from({ length: PROCS }, () => runChild(code, env, { timeoutMs: 60_000 }).done)); // only ends a hang: a busy machine needs over 8 s
     let violations = 0; let acquired = 0; let uncapped = 0;
     for (const result of results) {
       assert.equal(result.code, 0, `child exited cleanly: ${result.stderr}`);

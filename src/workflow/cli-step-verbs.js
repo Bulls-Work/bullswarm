@@ -24,6 +24,8 @@ import { routePoolIssues, configuredPools } from './cli-pool-checks.js';
 import { launchDetachedResume } from './cli-launch.js';
 import { formatDeadline, isResetHeld } from './reset-wait.js';
 import { terminalText } from '../lib/terminal-text.js';
+import { planStepWithdrawal } from './step-withdraw.js';
+import { isProgramV3 } from './program-v3.js';
 
 // --- workflow step restart ---------------------------------------------------
 // The caller's answer to a `looks stale` line. Nothing restarts on its own:
@@ -143,15 +145,15 @@ function loadStepRun(bullswarmDir, token, stepId, verb) {
   try { state = deserializeV2DurableState(readFileSync(join(resolved.runDir, 'state.json'), 'utf8')); }
   catch (err) { return { refusal: { code: 1, why: `run "${token}" has no readable state.json (${err.message})` } }; }
   const id = state.shortId ?? state.runId;
-  if (!isProgramWorkflow(state)) return { refusal: { code: 1, why: `run ${id} is not a program-mode run; step ${verb} needs a run started with --program` } };
+  if (!isProgramWorkflow(state)) return { refusal: { code: 1, why: `run ${id} is not a program-mode run; step ${verb} needs a run started with --program`, state } };
   const runtime = state.actions.find((action) => action.id === stepId);
   // A dry loop's review group (0.38.12) is no step: its area reviewers are.
   const reviewers = state.program.actions.filter((action) => action.areaOf?.step === stepId).map((action) => action.id);
   if (!runtime && reviewers.length) {
-    return { refusal: { code: 1, why: `${stepId} is a group of area reviewers (${reviewers[0]} to ${reviewers.at(-1)}); name one of them` } };
+    return { refusal: { code: 1, why: `${stepId} is a group of area reviewers (${reviewers[0]} to ${reviewers.at(-1)}); ${verb === 'cancel' ? 'they never change, so none can be withdrawn' : 'name one of them'}`, state } };
   }
   if (!runtime || runtime.status === 'removed' || !state.program.actions.some((action) => action.id === stepId)) {
-    return { refusal: { code: 1, why: `run ${id} has no step "${stepId}"` } };
+    return { refusal: { code: 1, why: `run ${id} has no step "${stepId}"`, state } };
   }
   return { resolved, state, id, runtime };
 }
@@ -378,6 +380,87 @@ export async function acceptV2Step({
 }
 
 /**
+ * `workflow step cancel`: withdraw a step that has not started (and, with
+ * withDependents, every dependent step that has not started) from a v3 run.
+ * Resolves {code, status: applied|queued|rejected|error, ...}: exit 1 for a
+ * step or run in the wrong state, 2 for usage.
+ */
+export async function cancelV2Step({
+  bullswarmDir, token, stepId, withDependents = false,
+  waitMs = 120_000, pollMs = 250, now = () => new Date().toISOString(), relaunch = null,
+} = {}) {
+  const loaded = loadStepRun(bullswarmDir, token, stepId, 'cancel');
+  if (loaded.refusal) {
+    const known = loaded.refusal.state ? { runId: loaded.refusal.state.runId, shortId: loaded.refusal.state.shortId ?? null } : {};
+    return stepError(loaded.refusal.code, loaded.refusal.why, { ...known, step: stepId, withdrawn: [], dependents: [] });
+  }
+  const { resolved, state, id } = loaded;
+  const base = { runId: state.runId, shortId: state.shortId ?? null, step: stepId };
+  if (!isProgramV3(state.program)) return stepError(1, `run ${id} is not a v3 run; step cancel withdraws steps of a v3 run only`, { ...base, withdrawn: [], dependents: [] });
+  const plan = planStepWithdrawal(state, stepId, { withDependents, alive: v2RunnerLiveness(state, { runDir: resolved.runDir }).alive });
+  if (!plan.ok) return stepError(1, plan.why, { ...base, withdrawn: [], dependents: plan.dependents });
+  const body = {
+    summary: `step cancel ${plan.withdraw.join(', ')}`,
+    baseRevision: state.program.revision,
+    program: exportV2Plan(state).program,
+    rerun: [],
+    steeringIds: [],
+    withdraw: plan.withdraw,
+  };
+  const precheck = planV2Revision(state, body, { features: runFeatureFlags(readRunFeatures(resolved.runDir)) });
+  if (!precheck.ok) return { code: 1, status: 'rejected', issues: precheck.issues, ...base, withdrawn: [], dependents: plan.dependents };
+  const cwdIssue = goalCwdIssue(resolved.runDir, id);
+  if (cwdIssue) return stepError(1, `${cwdIssue}; nothing was withdrawn`, { ...base, withdrawn: [], dependents: plan.dependents });
+  const request = createRevisionRequest(body, { source: 'step-cancel', now });
+  let outcome;
+  try { outcome = await reviseV2Program({ bullswarmDir, runId: state.runId, request, waitMs, pollMs, now }); }
+  catch (err) { return stepError(1, err.message, { ...base, withdrawn: [], dependents: plan.dependents }); }
+  const earlierAttempts = Object.fromEntries(plan.withdraw.map((step) => [step, (state.attempts ?? []).filter((attempt) => attempt.actionId === step).length]));
+  const result = {
+    ...base, requestId: request.id, withdrawn: plan.withdraw, dependents: plan.dependents, earlierAttempts,
+    next: { watch: `bullswarm workflow watch ${id} --until trouble` },
+  };
+  if (outcome.status === 'rejected') return { code: 1, status: 'rejected', issues: outcome.record?.issues ?? [], programRevision: null, ...result, withdrawn: [] };
+  if (outcome.status === 'queued') return { code: 0, status: 'queued', programRevision: null, appliedBy: null, ...result };
+  const paused = outcome.state?.lifecycle?.status === 'paused';
+  let relaunched = null;
+  if (outcome.appliedBy === 'offline' && !paused && typeof relaunch === 'function') {
+    try { relaunched = await relaunch(state.runId); }
+    catch (err) {
+      return stepError(1, `${plan.withdraw.join(', ')} withdrawn from ${id} (revision ${outcome.record.programRevision}) but ${err.message}`, {
+        programRevision: outcome.record.programRevision, appliedBy: outcome.appliedBy, paused, ...result,
+      });
+    }
+  }
+  return {
+    code: 0, status: 'applied', programRevision: outcome.record.programRevision,
+    appliedBy: outcome.appliedBy, paused, relaunch: relaunched, ...result,
+  };
+}
+
+export function withdrawnLine(step, attempts) {
+  if (!attempts) return `– ${step} withdrawn before it started`;
+  return `– ${step} withdrawn; its ${attempts} earlier ${attempts === 1 ? 'attempt stays' : 'attempts stay'} in the record`;
+}
+
+function printStepCancel(result, token) {
+  const id = result.shortId ?? token;
+  if (result.status === 'error') { console.error(`✗ ${result.why}`); return; }
+  if (result.status === 'rejected') {
+    console.error(`✗ cancel of ${result.step} rejected (run unchanged)`);
+    for (const issue of result.issues ?? []) console.error(`  - ${issue}`);
+    return;
+  }
+  if (result.status === 'queued') {
+    console.log(`✓ cancel of ${result.withdrawn.join(', ')} queued for ${id}; the running kernel applies it at its next check, and watch prints "plan revised"`);
+    return;
+  }
+  for (const step of result.withdrawn) console.log(withdrawnLine(step, result.earlierAttempts?.[step] ?? 0));
+  if (result.paused) console.log(`  resume   bullswarm workflow resume ${id}`);
+  else console.log(`  watch    ${result.next.watch}`);
+}
+
+/**
  * F22: what reopening a finished run by `step rerun` / `step accept` does:
  * the steps queued again, and each act step kept cancelled because its
  * worker had started (it may have acted).
@@ -462,7 +545,7 @@ async function relaunchRun(runId) {
   return launchDetachedResume(doc, runId, {});
 }
 
-const STEP_VERBS = ['restart', 'rerun', 'accept'];
+const STEP_VERBS = ['restart', 'rerun', 'accept', 'cancel'];
 
 export async function wfStep(opts, { ensureHome } = {}) {
   const verb = opts.rest[0];
@@ -471,7 +554,7 @@ export async function wfStep(opts, { ensureHome } = {}) {
   const flagExit = flagErrors(opts, path);
   if (flagExit !== null) return flagExit;
   const [, token, stepId] = opts.rest;
-  if (!STEP_VERBS.includes(verb) || !token || !stepId) { const synopsis = usageLine(STEP_VERBS.includes(verb) ? path : ['workflow', 'step', 'restart']); console.error(`usage: ${synopsis}`); reportUsageError({ message: 'missing or invalid arguments', usage: synopsis }); return 2; }
+  if (!STEP_VERBS.includes(verb) || !token || !stepId || (verb === 'cancel' && opts.rest.length > 3)) { const synopsis = usageLine(STEP_VERBS.includes(verb) ? path : ['workflow', 'step', 'restart']); console.error(`usage: ${synopsis}`); reportUsageError({ message: 'missing or invalid arguments', usage: synopsis }); return 2; }
   const viewOnly = drivableRunRefusal(token, opts, `step ${verb}`);
   if (viewOnly !== null) return viewOnly;
   const waitSec = opts.wait == null ? (verb === 'restart' ? 60 : 120) : Number(opts.wait);
@@ -484,6 +567,16 @@ export async function wfStep(opts, { ensureHome } = {}) {
     });
     if (opts.json) console.log(stepJson('step-rerun', result));
     else printStepRerun(result, token);
+    return result.code;
+  }
+  if (verb === 'cancel') {
+    ensureHome?.();
+    const result = await cancelV2Step({
+      bullswarmDir: BULLSWARM_DIR(), token, stepId, withDependents: opts['with-dependents'] === true,
+      waitMs: waitSec * 1000, relaunch: relaunchRun,
+    });
+    if (opts.json) console.log(stepJson('workflow-step-cancel', { programRevision: null, ...result }));
+    else printStepCancel(result, token);
     return result.code;
   }
   if (verb === 'accept') {

@@ -83,7 +83,7 @@ export function startingRunRefusal(resolved, { json = false } = {}, verb = null)
 // --resume`) follows a verb that passed this guard and inherits its
 // environment, so it passes too.
 export const WORKER_STEER_VERBS = Object.freeze([
-  'continue', 'step accept', 'step rerun', 'step restart', 'add', 'plan revise', 'steer', 'pause', 'resume', 'goal --resume',
+  'continue', 'step accept', 'step rerun', 'step restart', 'step cancel', 'add', 'plan revise', 'steer', 'pause', 'resume', 'goal --resume',
   'cancel', 'runs delete',
 ]);
 

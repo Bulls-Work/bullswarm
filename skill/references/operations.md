@@ -29,7 +29,15 @@ bullswarm workflow continue <shortId> <loop> [--rounds <1-5>]                   
 # by default (--out-of-rounds end) a run never waits here: the loop ends by itself (rounds-spent, condition not met), a dry loop's findings are in the result, and the steps behind it run; --out-of-rounds wait parks it
 bullswarm workflow step rerun <shortId> <step> [--avoid <pool>]                        # run a step again with its handoff
 bullswarm workflow step accept <shortId> <step> --reason '<why>'                       # keep a failed step, as your choice
+bullswarm workflow step cancel <shortId> <step> [--with-dependents]                    # withdraw a step not running or finished
 ```
+
+**step cancel** withdraws a step that is not running and has not finished, such as one added with
+`add` that you no longer need: it never runs and does not count toward the
+result. It is refused for a running or finished step, a step in a loop or one
+a gate's `when` reads, and a step that others depend on unless
+`--with-dependents` takes those steps too (never a gate or loop). The id
+cannot be added again.
 
 **add** appends a fragment: new steps, gates or loops whose ids the run does
 not have. They may depend on existing steps, gates and loops (a loop's steps
@@ -175,10 +183,10 @@ parked with status `waiting`: `goal --foreground`, `watch` and `runs` print
 continue commands (plus `step rerun` and `step accept` for any step that
 failed on another branch).
 
-A v3 run's steps are never changed or removed: add steps, gates or loops with
+A v3 run's steps are never edited: add steps, gates or loops with
 `bullswarm workflow add`, rerun one with `bullswarm workflow step rerun`,
-accept one with `bullswarm workflow step accept`, or cancel and start a new
-run. A completed v3 run hands nothing back;
+accept one with `bullswarm workflow step accept`, or withdraw one that has
+not started with `bullswarm workflow step cancel`. A completed v3 run hands nothing back;
 a partial one hands back `add`, `retry`, `rerun`, `accept`, `take over` and a
 `restart` line that names the run's folder.
 
@@ -482,7 +490,7 @@ run is view-only now, so act on the finding in a new v3 run.
 Only a run marked `programFormat: 3` in its `features.json` is driven. Every
 other run (v2, the earlier formats, legacy) was started by an earlier
 Bullswarm and is view-only. `workflow resume`, `workflow goal --resume`,
-`pause`, `steer` and `step rerun`/`accept`/`restart` exit 2 and change
+`pause`, `steer` and `step rerun`/`accept`/`restart`/`cancel` exit 2 and change
 nothing:
 
 ```text

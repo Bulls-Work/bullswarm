@@ -189,6 +189,7 @@ const TABLE = {
   'workflow step restart': ['pool', 'wait', 'json'],
   'workflow step rerun': ['avoid', 'wait', 'json'],
   'workflow step accept': ['reason', 'requirement', 'wait', 'json'],
+  'workflow step cancel': ['with-dependents', 'wait', 'json'],
   'workflow continue': ['rounds', 'wait', 'json'],
   'workflow add': ['steps', 'from-answer', 'summary', 'wait', 'json'],
   'workflow wait': ['timeout', 'json'],
