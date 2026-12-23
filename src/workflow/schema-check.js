@@ -273,7 +273,8 @@ function cutJson(value, max = 80) {
 function isMultiple(value, divisor) {
   const quotient = value / divisor;
   if (!Number.isFinite(quotient)) return false;
-  return Math.abs(quotient - Math.round(quotient)) < 1e-9;
+  // Tolerance relative to the numbers, so 0.3/0.1 passes and 1e-10/1 does not.
+  return Math.abs(value - Math.round(quotient) * divisor) <= 4 * Number.EPSILON * Math.max(Math.abs(value), Math.abs(divisor));
 }
 
 class SchemaCheckFault extends Error {}

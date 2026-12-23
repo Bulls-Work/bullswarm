@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { writeJsonAtomic } from '../lib/fsjson.js';
 import { appendEvent } from './events.js';
 import {
-  commitV2Revision, planV2Revision, queueRevisionRequest, rejectedRevisionRecord, removeStaleReceipts,
+  commitV2Revision, pendingRevisionRequests, planV2Revision, queueRevisionRequest, rejectedRevisionRecord, removeStaleReceipts,
   revisionEventPayload, acceptedEventPayloads,
 } from './v2-revision.js';
 import { actionDefinition, deserializeV2DurableState, statePath, writeRunState } from './v2-state.js';
@@ -242,6 +242,16 @@ export function reopenV2RunForRetry({ bullswarmDir, runId, now = () => new Date(
   } finally { lease.release(); }
 }
 
+// Queued requests no kernel applied that come before `request`: all of them
+// when it is not queued itself (applied directly), else those ahead of it.
+function earlierQueuedRequests(runDir, request) {
+  const state = readRunStateLoose(runDir);
+  if (!state || !isProgramWorkflow(state)) return [];
+  const pending = pendingRevisionRequests(state, runDir);
+  const at = pending.findIndex((entry) => entry.id === request.id);
+  return at === -1 ? pending : pending.slice(0, at);
+}
+
 /**
  * Revise a run's plan. Applies directly when no kernel owns the run; otherwise
  * queues the request for the live kernel and waits up to waitMs for it to be
@@ -254,8 +264,16 @@ export async function reviseV2Program({ bullswarmDir, runId, request, waitMs = 1
   const applyOffline = () => {
     const lease = tryRunLease(runDir);
     if (!lease) return null;
-    try { return { ...commitRevisionUnderLease(runDir, request, { now }), appliedBy: 'offline' }; }
-    finally { lease.release(); }
+    try {
+      // Requests a stopped kernel left queued go first, in the order given,
+      // as the kernel would apply them (an earlier `workflow add` stays ahead).
+      let reopened = null;
+      for (const earlier of earlierQueuedRequests(runDir, request)) {
+        reopened ??= commitRevisionUnderLease(runDir, earlier, { now }).reopened;
+      }
+      const outcome = commitRevisionUnderLease(runDir, request, { now });
+      return { ...outcome, reopened: outcome.reopened ?? reopened, appliedBy: 'offline' };
+    } finally { lease.release(); }
   };
   const direct = applyOffline();
   if (direct) return direct;

@@ -13,6 +13,7 @@ import {
 } from './framework.js';
 import { loadProviders, providerFor } from '../lib/providers.js';
 import { migratePoolNameHome } from '../lib/state.js';
+import { isoOrNull } from '../lib/num.js';
 
 export const METERS_DIR = () =>
   process.env.BULLSWARM_HOME?.trim() || join(homedir(), '.bullswarm');
@@ -597,7 +598,8 @@ const QUOTA_WINDOWS = Object.freeze({
 
 function finiteMs(value) {
   if (value instanceof Date) return value.getTime();
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  // A number outside the range of dates (1e100) is no reset at all.
+  if (typeof value === 'number') return isoOrNull(value) ? value : null;
   if (typeof value === 'string') {
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : null;

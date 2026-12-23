@@ -7,6 +7,9 @@
 - New home, run, goal and `home snapshot` folders are made for the owner only (0700); existing folders keep their rights. `workflow runs delete` also removes the run's `goals/<runId>` folder and says that its counts in the history and decision log stay.
 - The meters refuse a sign-in key with a line break or control character inside before any request, without quoting it. `pools --json`, its cache and the MCP answer show a connector's env names, not their values.
 - The Claude add-on hands the task to Bullswarm in an owner-only temporary file (`--task-file`), deleted afterwards, and a finding's title reaches the fixer as one plain line.
+- Two `workflow add` calls queued before the run took the first are now both applied, in the order given, also when the run's kernel had stopped and a later add applies them, or both were queued in the same millisecond. A real clash (the same step id, a step that is gone) is still rejected, and the reason says to run `workflow add` again.
+- A reset time a provider sends that is no real date (a number far out of range, a millisecond value, a Codex reset more than a year ahead, a billing end like `soon`) is read as no reset; the Codex and Grok meters and the pacing no longer fail on it.
+- A citation whose range runs backwards (`a.js:100-3`) no longer counts as checked, and the reason names the bad line; `multipleOf: 1` no longer accepts near-whole numbers like `1e-10`.
 
 ## 0.43.17 — A read-only mode for analyze steps; the Claude add-on starts switched off
 

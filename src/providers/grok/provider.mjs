@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { retryAfterMsFromHeaders } from '../../meters/framework.js';
 import { assertLoginAccess } from '../../lib/login-access.js';
+import { isoOrNull } from '../../lib/num.js';
 import {
   buildTranscriptIndex as buildGrokTranscriptIndex,
   readTranscriptUsage as readGrokTranscriptUsage,
@@ -138,12 +139,11 @@ export function parseGrokCreditsConfig(body) {
     utilization = Math.min(100, Math.max(0, n));
   }
 
-  const end =
-    typeof period.end === 'string' && period.end ? new Date(period.end).toISOString() : null;
+  const end = isoOrNull(typeof period.end === 'string' && period.end ? Date.parse(period.end) : NaN);
 
   return {
     utilization,
-    resets_at: end && !Number.isNaN(Date.parse(end)) ? end : null,
+    resets_at: end,
     period_type: periodType,
   };
 }

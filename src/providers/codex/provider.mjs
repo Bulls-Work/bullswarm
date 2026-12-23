@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { retryAfterMsFromHeaders } from '../../meters/framework.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
+import { isoOrNull } from '../../lib/num.js';
 import { assertCliAccess, assertLoginAccess } from '../../lib/login-access.js';
 import {
   buildTranscriptIndex as buildCodexTranscriptIndex,
@@ -286,16 +287,26 @@ function windowSeconds(raw) {
   return undefined;
 }
 
+// A Codex window is at most a month, so a reset more than a year ahead is a
+// unit mistake (1e13, or ms read as seconds), not a date: no reset.
+const MAX_RESET_AHEAD_MS = 366 * 86_400_000;
+
+function plausibleReset(ms, nowMs) {
+  const base = Number.isFinite(nowMs) ? nowMs : Date.now();
+  return Number.isFinite(ms) && ms - base <= MAX_RESET_AHEAD_MS ? isoOrNull(ms) : null;
+}
+
 function normalizeWindow(raw, headerPercent, nowMs) {
   const used = numberOf(raw?.used_percent) ?? headerPercent;
   if (used === undefined) return null;
   let resetsAt = null;
   const resetUnix = numberOf(raw?.reset_at) ?? numberOf(raw?.resets_at);
   if (resetUnix !== undefined) {
-    resetsAt = new Date(resetUnix * 1000).toISOString();
+    // Epoch seconds, or milliseconds from 1e12 up (as normalizeResetsAt reads them).
+    resetsAt = plausibleReset(resetUnix >= 1e12 ? resetUnix : resetUnix * 1000, nowMs);
   } else {
     const after = numberOf(raw?.reset_after_seconds);
-    if (after !== undefined) resetsAt = new Date(nowMs + after * 1000).toISOString();
+    if (after !== undefined) resetsAt = plausibleReset(nowMs + after * 1000, nowMs);
   }
   return { utilization: Math.min(100, Math.max(0, used)), resets_at: resetsAt };
 }

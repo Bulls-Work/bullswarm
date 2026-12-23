@@ -37,7 +37,7 @@ import { deriveV2LiveStages } from './v2-presentation.js';
 import * as v2State from './v2-state.js';
 import { v2LiveProgramRuntime, validateV2DurableState } from './v2-state.js';
 import { revisedVerifyRounds } from './legacy-verification.js';
-import { appendedActionsV3, desiredActionsV3, exportedProgramV3, isV3Revision } from './revision-v3.js';
+import { appendedActionsV3, appendedProgramV3, blocksIssues, desiredActionsV3, exportedProgramV3, isV3Revision } from './revision-v3.js';
 import { controlReachEdges } from './control-nodes.js';
 
 export const V2_REVISION_SCHEMA_VERSION = 'bullswarm.workflow.revision.v1';
@@ -111,6 +111,8 @@ export function createRevisionRequest(body, { source = 'cli', now = () => new Da
     schemaVersion: V2_REVISION_SCHEMA_VERSION,
     id: `rev-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`,
     queuedAt: now(),
+    // Sub-millisecond wall time: orders two requests queued in the same ms.
+    order: performance.timeOrigin + performance.now(),
     source,
     summary: body.summary ?? null,
     baseRevision: body.baseRevision ?? null,
@@ -120,9 +122,23 @@ export function createRevisionRequest(body, { source = 'cli', now = () => new Da
     ...(Array.isArray(body.accept) && body.accept.length ? { accept: clone(body.accept) } : {}),
     // `workflow add` (v3): an append-only revision.
     ...(body.append === true ? { append: true } : {}),
+    // Its fragment, so a kernel can rebuild the program on a newer revision.
+    ...(body.append === true && plain(body.fragment) ? { fragment: clone(body.fragment) } : {}),
     // `step rerun --avoid` (v3): the one step whose pools route may change.
     ...(Array.isArray(body.avoidRoute) && body.avoidRoute.length ? { avoidRoute: [...body.avoidRoute] } : {}),
   };
+}
+
+const ADD_AGAIN = 'another addition was applied after this one was queued; check the run and run bullswarm workflow add again';
+
+// The request rebased on the live revision, or null when it needs no rebase
+// (not an append, already current, or queued without a fragment by an older
+// Bullswarm, which is judged as before).
+function rebasedAppend(state, request) {
+  if (request.append !== true || !plain(request.fragment) || !isV3Revision(state)) return null;
+  if (request.baseRevision == null || request.baseRevision === state.program.revision) return null;
+  const live = exportV2Plan(state).program.actions;
+  return { ...request, baseRevision: state.program.revision, program: appendedProgramV3(state, live, request.fragment) };
 }
 
 export function revisionRequestsDir(runDir) {
@@ -153,7 +169,14 @@ export function pendingRevisionRequests(state, runDir) {
     try { body = JSON.parse(readFileSync(join(dir, name), 'utf8')); } catch { body = null; }
     pending.push({ ...(plain(body) ? body : {}), id: match[1], queuedAt: plain(body) && typeof body.queuedAt === 'string' ? body.queuedAt : '' });
   }
-  return pending.sort((left, right) => left.queuedAt.localeCompare(right.queuedAt) || left.id.localeCompare(right.id));
+  return pending.sort(byQueueOrder);
+}
+
+// Oldest first: by queuedAt, then by `order` (sub-ms, absent on a request an
+// older Bullswarm queued), then by id.
+export function byQueueOrder(left, right) {
+  const orders = Number.isFinite(left.order) && Number.isFinite(right.order) ? left.order - right.order : 0;
+  return left.queuedAt.localeCompare(right.queuedAt) || Math.sign(orders) || left.id.localeCompare(right.id);
 }
 
 // Stored definitions normalized the way a submitted program is, so an action
@@ -326,7 +349,13 @@ export function planV2Revision(state, request, { pendingSteeringIds = [], featur
     return { ok: false, issues: ['only program-mode workflows can be revised; this run uses the older verified execution mode'] };
   }
   if (!plain(request) || !plain(request.program)) return { ok: false, issues: ['the revision carries no program object'] };
-  const issues = [];
+  // A `workflow add` queued before an earlier one applied: its program is
+  // rebuilt from its fragment on the run as it is now. An append changes no
+  // existing step, so this is safe; a clash with the earlier add still rejects.
+  const rebased = rebasedAppend(state, request);
+  if (rebased) request = rebased;
+  // A step its blocks name may be gone since it was queued.
+  const issues = rebased ? blocksIssues(state, rebased.fragment) : [];
   if (request.baseRevision != null && request.baseRevision !== state.program.revision) {
     issues.push(`the plan changed since revision ${request.baseRevision} (the run is now at revision ${state.program.revision}); export it again and reapply your edits`);
   }
@@ -342,6 +371,7 @@ export function planV2Revision(state, request, { pendingSteeringIds = [], featur
       });
     if (v3.issues) issues.push(...v3.issues);
     else desired = v3.desired;
+    if (rebased && issues.length) issues.push(ADD_AGAIN);
     if (request.append === true && !v3.issues) appended = v3;
   } else try {
     desired = validateActionProgram(request.program, v2LiveProgramRuntime(state)).actions;
