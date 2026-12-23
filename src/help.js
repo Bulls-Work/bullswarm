@@ -2021,10 +2021,10 @@ const workflowWaitText = rich({
   ],
   options: [
     { flag: '--timeout <seconds>', desc: 'stop waiting after this long', default: 'no limit' },
-    { flag: '--json', desc: 'print {action: "workflow-wait", status: settled|stopped|timeout, run, nodes: [{id, type, status, pool, model, durationSec, evidence, deliverable, answer, ...}], waitingFor?: [{id, type, status, next, ...}] when the run parked}', default: 'human text' },
+    { flag: '--json', desc: 'print {action: "workflow-wait", status: settled|stopped|deleted|timeout, run, nodes: [{id, type, status, pool, model, durationSec, evidence, deliverable, answer, ...}], waitingFor?: [{id, type, status, next, ...}] when the run parked}', default: 'human text' },
   ],
   safety: [
-    'exit 0 when no named id failed or was blocked (each succeeded, passed, or waits for you); 1 when one failed, was blocked or cancelled, or the run stopped short of one; 2 on a timeout or an id the run does not have',
+    'exit 0 when no named id failed or was blocked (each succeeded, passed, or waits for you); 1 when one failed, was blocked or cancelled, or the run stopped short of one or was deleted; 2 on a timeout or an id the run does not have',
     'read-only',
   ],
   examples: [

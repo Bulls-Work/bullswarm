@@ -21,6 +21,7 @@ import { STAGE3_RUN_FEATURES, readRunFeatures, withProgramFormat } from '../src/
 import { formatV2ProofLabel, v2RetryPlan } from '../src/workflow/v2-outcome.js';
 import { implicitV3Requirements } from '../src/workflow/program-v3.js';
 import { staleScore } from '../src/lib/stale.js';
+import { removeSettled } from './fixtures/settled-cleanup.mjs';
 
 const REQUIREMENT = { id: 'deliver', text: 'Deliver the requested files and validate them.' };
 
@@ -40,7 +41,8 @@ function gitRepo(workspace) {
 // `v3`: the goal carries the implicit requirement a v3 program needs.
 function fixture(t, settings = {}, { v3 = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'bullswarm-evidence-runtime-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  // An isolated run starts a detached clean-up that may still be writing.
+  t.after(() => removeSettled(root));
   const workspace = join(root, 'repo');
   const bullswarmDir = join(root, 'home');
   mkdirSync(workspace, { recursive: true });

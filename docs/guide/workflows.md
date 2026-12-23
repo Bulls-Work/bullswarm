@@ -149,7 +149,7 @@ next: bullswarm workflow continue 2fne62 approve
 
 `bullswarm workflow wait <run> <id...>` reads until the named steps, gates or
 loops settle, and prints their facts and checked answers (exit 0, 1 when one
-failed or the run stopped short, 2 on a timeout or an unknown id):
+failed, the run stopped short or was deleted, 2 on a timeout or an unknown id):
 
 ```text
 ✓ count succeeded · grok · grok-4.7 · 35s

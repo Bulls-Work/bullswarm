@@ -80,7 +80,8 @@ kernel checks it again against its own state when it applies the addition.
 `failed`, `blocked`, `cancelled` or `removed`; a gate or loop `passed`,
 `waiting` or `blocked`. It changes nothing. Exit 0 when none failed or was
 blocked, cancelled or removed; 1 when one was, or the run stopped short of them (it then names each
-gate or loop the run waits on, with its `continue` command); 2 on a timeout or
+gate or loop the run waits on, with its `continue` command) or was deleted
+(`--json`: `status` `deleted`); 2 on a timeout or
 an unknown id. `--json` gives per step `status`, `pool`, `model`,
 `durationSec`, `attempts`, `evidence`, `deliverable` (with `produced`, and
 `carried: true` when the attempt changed nothing and an earlier attempt's work

@@ -366,6 +366,22 @@ test('compact heartbeat separates semantic quiet from live agent output', async 
   } finally { f.cleanup(); }
 });
 
+test('a classic watch prints the waiting actions in one heartbeat once its interval has passed', async () => {
+  const f = v2Fixture({ shortId: 'bea234' });
+  let nowMs = f.nowMs;
+  const watch = startWatch(f, { classic: true, heartbeatMs: 60_000, intervalMs: 10, now: () => nowMs });
+  try {
+    await waitUntil(() => watch.lines().length === 1, `no first line: ${watch.output}`);
+    f.emit('attempt.agent_action', { actionId: 'write-report' });
+    f.emit('attempt.agent_action', { actionId: 'write-report' });
+    await sleep(350);
+    assert.equal(watch.lines().length, 1, `an action woke it: ${watch.output}`);
+    nowMs += 60_000;
+    await waitUntil(() => /♡.*2 new events/.test(watch.output), `no heartbeat: ${watch.output}`);
+    assert.equal(watch.lines().length, 2);
+  } finally { await settleWatch(f, watch); f.cleanup(); }
+});
+
 test('a live workflow.completed event delivers the terminal status', async () => {
   const f = v2Fixture({ shortId: 'evt234' });
   try {
@@ -393,11 +409,12 @@ test('a watch ends when its run is deleted', async () => {
     const f = v2Fixture({ shortId: 'del234' });
     let output = '';
     const watching = runWorkflowWatch(f.home, f.runId, {
-      jsonl, intervalMs: 10, now: () => f.nowMs, output: { write: (text) => { output += text; } },
+      jsonl, intervalMs: 5000, now: () => f.nowMs, output: { write: (text) => { output += text; } },
     });
     await new Promise((resolve) => setTimeout(resolve, 150));
     f.cleanup();
-    const code = await Promise.race([watching, new Promise((resolve) => { setTimeout(resolve, 8000, 'still waiting').unref(); })]);
+    // First look at 5 s, the next a second later; without that, at 10 s.
+    const code = await Promise.race([watching, new Promise((resolve) => { setTimeout(resolve, 8500, 'still waiting').unref(); })]);
     assert.equal(code, 1);
     const last = output.trim().split('\n').at(-1);
     if (jsonl) assert.equal(JSON.parse(last).type, 'deleted');

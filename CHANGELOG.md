@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `workflow wait` ends with exit 1 (`status` `deleted`) and says so when its run is deleted, as `workflow watch` does. It waited forever without a word.
+- `workflow watch` no longer takes a run folder it cannot read for a deleted one, and with a long `--interval` it notices a deleted run within about a second of its next look.
+
 ## 0.43.18 — A login is free again as soon as its week is reset; setup leaves off what you turned off
 
 - `setup` never turns on a pool that a person turned off. `setup --yes` turned on every agent it found, also one switched off for good; it now names each pool it leaves off, with the command that turns it on. In the wizard, Enter leaves such a pool off.

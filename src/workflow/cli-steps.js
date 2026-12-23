@@ -42,6 +42,7 @@ import { deserializeV2DurableState, serializeV2DurableState } from './v2-state.j
 import { invalidStateRefusal } from './invalid-state.js';
 import { formatDuration } from './format-duration.js';
 import { isResetHeld } from './reset-wait.js';
+import { runGoneCheck } from './run-gone.js';
 import { terminalText } from '../lib/terminal-text.js';
 
 function readState(runDir) {
@@ -560,8 +561,8 @@ function loopsBefore(state, ids) {
 
 /**
  * Poll the run until every named id is settled, the run stops moving them,
- * or the timeout passes. Resolves {code, status: settled|stopped|timeout|
- * error, run, nodes}. Exit code: 0 when none failed or was blocked, 1 when
+ * is deleted, or the timeout passes. Resolves {code, status: settled|stopped|
+ * deleted|timeout|error, run, nodes}. Exit code: 0 when none failed or was blocked, 1 when
  * one did or the run stopped short of one, 2 on timeout or unknown ids.
  */
 export async function waitV3Nodes({
@@ -571,10 +572,14 @@ export async function waitV3Nodes({
   if (!resolved) return { code: 2, status: 'error', why: `no run found for "${token}"` };
   if (isLegacyRunDir(resolved.runDir)) return { code: 2, status: 'error', why: `run "${token}" is a legacy run; nothing drives it` };
   const deadline = timeoutMs == null ? Infinity : Date.now() + Math.max(0, timeoutMs);
+  const gone = runGoneCheck(join(resolved.runDir, 'state.json'));
+  let seen = false;
   for (;;) {
+    const deleted = gone();
     let state = null;
     try { state = readState(resolved.runDir); } catch { state = null; }
     if (state) {
+      seen = true;
       const base = { runId: state.runId, shortId: state.shortId ?? null, run: state.lifecycle.status };
       const facts = waitFacts(state, ids);
       if (facts.unknown) {
@@ -597,11 +602,15 @@ export async function waitV3Nodes({
       if (Date.now() >= deadline) return { code: 2, status: 'timeout', ...base, nodes: facts.nodes };
     } else {
       // A run that stopped before it wrote state.json will never settle.
-      const starting = runStartingFacts(resolved.runDir);
+      // Once its state was read, a run is not starting any more.
+      const starting = seen ? null : runStartingFacts(resolved.runDir);
       if (starting && !starting.alive) return { code: 1, status: 'stopped', why: startingRunLine(resolved, starting) };
+      if (!starting && deleted) {
+        return { code: 1, status: 'deleted', runId: resolved.runId, shortId: resolved.shortId ?? null, why: 'the run was deleted while it was waited for' };
+      }
       if (Date.now() >= deadline) return { code: 2, status: 'timeout', why: 'the run state could not be read' };
     }
-    await new Promise((done) => setTimeout(done, pollMs));
+    await new Promise((done) => setTimeout(done, gone.soon(pollMs)));
   }
 }
 
@@ -687,6 +696,7 @@ export async function wfWait(opts, { bullswarmDir, ensureHome, helpText, flagErr
   const id = result.shortId ?? result.runId ?? token;
   for (const fact of [...(result.loops ?? []), ...(result.nodes ?? [])]) for (const line of waitFactLines(fact, { runStatus: result.run })) console.log(line);
   if (result.status === 'timeout') console.log(`${glyphs().waiting} timed out after ${timeoutSec}s; the run is ${result.run ?? 'unreadable'}. Wait again: bullswarm workflow wait ${id} ${ids.join(' ')}`);
+  if (result.status === 'deleted') console.log(`${glyphs().fail} ${id} · ${result.why}`);
   if (result.status === 'stopped') {
     console.log(`${glyphs().stopped} ${result.why}; not every id finished. See bullswarm workflow runs show ${id}`);
     for (const node of result.waitingFor ?? []) {
