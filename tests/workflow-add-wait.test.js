@@ -7,7 +7,7 @@ import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createV2DurableState, createV2GoalDocument, validateV2DurableState } from '../src/workflow/v2-state.js';
@@ -629,13 +629,24 @@ test('wait ends with exit 1 when its run is deleted, and says so', async (t) => 
   state.lifecycle.status = 'running';
   delete state.lifecycle.waitingFor;
   writeFileSync(join(run.runDir, 'state.json'), JSON.stringify(state));
-  // A long poll: the check comes back within a second once the file is gone.
   const waiting = waitV3Nodes({
     bullswarmDir: f.bullswarmDir, token: run.shortId, ids: ['report'], pollMs: 300,
     liveness: () => ({ checked: true, alive: true, reason: null }),
   });
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
-  rmSync(run.runDir, { recursive: true, force: true });
+  const later = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  const file = join(run.runDir, 'state.json');
+  // Two short gaps with good reads between them: the run is still there.
+  for (let i = 0; i < 2; i += 1) {
+    await later(400);
+    renameSync(file, `${file}.away`);
+    await later(400);
+    renameSync(`${file}.away`, file);
+    await later(800);
+  }
+  const early = await Promise.race([waiting, later(0).then(() => 'still waiting')]);
+  assert.equal(early, 'still waiting');
+  // Only the state goes; what a starting run leaves behind stays.
+  rmSync(file);
   const result = await Promise.race([waiting, new Promise((resolve) => { setTimeout(resolve, 8000, { status: 'still waiting' }).unref(); })]);
   assert.deepEqual([result.code, result.status, result.shortId, result.why],
     [1, 'deleted', run.shortId, 'the run was deleted while it was waited for']);

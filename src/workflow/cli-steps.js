@@ -573,10 +573,13 @@ export async function waitV3Nodes({
   if (isLegacyRunDir(resolved.runDir)) return { code: 2, status: 'error', why: `run "${token}" is a legacy run; nothing drives it` };
   const deadline = timeoutMs == null ? Infinity : Date.now() + Math.max(0, timeoutMs);
   const gone = runGoneCheck(join(resolved.runDir, 'state.json'));
+  let seen = false;
   for (;;) {
+    const deleted = gone();
     let state = null;
     try { state = readState(resolved.runDir); } catch { state = null; }
     if (state) {
+      seen = true;
       const base = { runId: state.runId, shortId: state.shortId ?? null, run: state.lifecycle.status };
       const facts = waitFacts(state, ids);
       if (facts.unknown) {
@@ -599,9 +602,10 @@ export async function waitV3Nodes({
       if (Date.now() >= deadline) return { code: 2, status: 'timeout', ...base, nodes: facts.nodes };
     } else {
       // A run that stopped before it wrote state.json will never settle.
-      const starting = runStartingFacts(resolved.runDir);
+      // Once its state was read, a run is not starting any more.
+      const starting = seen ? null : runStartingFacts(resolved.runDir);
       if (starting && !starting.alive) return { code: 1, status: 'stopped', why: startingRunLine(resolved, starting) };
-      if (!starting && gone()) {
+      if (!starting && deleted) {
         return { code: 1, status: 'deleted', runId: resolved.runId, shortId: resolved.shortId ?? null, why: 'the run was deleted while it was waited for' };
       }
       if (Date.now() >= deadline) return { code: 2, status: 'timeout', why: 'the run state could not be read' };

@@ -409,11 +409,12 @@ test('a watch ends when its run is deleted', async () => {
     const f = v2Fixture({ shortId: 'del234' });
     let output = '';
     const watching = runWorkflowWatch(f.home, f.runId, {
-      jsonl, intervalMs: 10, now: () => f.nowMs, output: { write: (text) => { output += text; } },
+      jsonl, intervalMs: 2500, now: () => f.nowMs, output: { write: (text) => { output += text; } },
     });
     await new Promise((resolve) => setTimeout(resolve, 150));
     f.cleanup();
-    const code = await Promise.race([watching, new Promise((resolve) => { setTimeout(resolve, 8000, 'still waiting').unref(); })]);
+    // First look at 2.5 s, the next a second later; without that, at 5 s.
+    const code = await Promise.race([watching, new Promise((resolve) => { setTimeout(resolve, 4500, 'still waiting').unref(); })]);
     assert.equal(code, 1);
     const last = output.trim().split('\n').at(-1);
     if (jsonl) assert.equal(JSON.parse(last).type, 'deleted');

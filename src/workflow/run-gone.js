@@ -7,12 +7,14 @@ import { statSync } from 'node:fs';
 export const RUN_GONE_AFTER_MS = 1000;
 
 /**
- * A check to call once per poll. It answers true once state.json has been
+ * A check to call once in every poll, also when the state was read: that is
+ * what ends a short gap. It answers true once state.json has been
  * missing for RUN_GONE_AFTER_MS. Only "no such file" counts: a folder that
  * cannot be read right now is still there. While the file is missing, `soon`
  * caps the wait before the next poll, so a long interval does not delay it.
+ * The clock is one that nobody can set back or forward.
  */
-export function runGoneCheck(statePath, { now = Date.now } = {}) {
+export function runGoneCheck(statePath, { now = () => performance.now() } = {}) {
   let missingSince = null;
   const check = () => {
     try {
