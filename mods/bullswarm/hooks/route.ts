@@ -34,6 +34,32 @@ export function routingOn(stored: unknown): boolean {
   return stored === true
 }
 
+/**
+ * Whether a `/bullswarm on` was the person's own: typed at the prompt, sent
+ * from their phone or web client, or given to `claude -p`. Claude Code stamps
+ * where a command came from; another plugin, another session, a schedule or
+ * an unknown source does not count.
+ */
+export function byPerson(origin: { kind?: string } | undefined): boolean {
+  return origin?.kind === 'composer' || origin?.kind === 'bridge' || origin?.kind === 'sdk'
+}
+
+/**
+ * What the model's own `route` tool may do: turn routing off, never on. Text
+ * in a file or page could talk the model into it, so only the person turns
+ * routing on, with `/bullswarm on`.
+ */
+export function routeToolAnswer(args: { on?: unknown }, routing: boolean): { turnOff: boolean; result: string } {
+  if (args.on === false)
+    return { turnOff: true, result: 'bullswarm auto-route is now off: subagents run in-session (the person can type /bullswarm on).' }
+  return {
+    turnOff: false,
+    result: routing
+      ? 'bullswarm auto-route is already on.'
+      : 'bullswarm auto-route stays off: only the person can turn it on. Ask them to type /bullswarm on.',
+  }
+}
+
 export type RouteDecision =
   | { route: true; lane: BullswarmLane; task: string }
   | { route: false; reason: string }

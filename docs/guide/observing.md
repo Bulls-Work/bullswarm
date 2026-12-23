@@ -1005,6 +1005,8 @@ Inside Claude Code, the Bullswarm mod (`mods/bullswarm`) is the dashboard's
 read-only counterpart. Its pane shows **Run**, **Step**, and the **Usage/Pools**
 page (meter windows and fleet rungs); it does not show **Home**, **Runs**,
 **Budget**, **Stats**, **Fleet**, or **Help** as dashboard pages.
+It sends none of Claude's own subagents to other tools until you type
+`/bullswarm on`.
 The strip remains the run list. The pane's bottom row is `back` (on a step), the
 run buttons, `usage` and `close`, with no dashboard `[edit]` or `[install]`
 actions. Its strip and pane re-read ongoing runs every 20 seconds; the full

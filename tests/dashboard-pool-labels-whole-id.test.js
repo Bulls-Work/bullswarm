@@ -1,6 +1,6 @@
 // The dashboard relabels pool ids before drawing: whole ids only, so a label
 // for `claude-code` does not turn `claude-code:aurora` into `claude-personal:aurora`
-// (Charlie's Budget tab, 14 Dec 2026).
+// (the owner's Budget tab, 14 Dec 2026).
 import './home-guard.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

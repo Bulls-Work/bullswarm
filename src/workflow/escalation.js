@@ -9,7 +9,7 @@
 //   - an outside blocker, a refusal at start, a process or pool failure;
 //   - a step whose caller pinned a model (the caller chose it);
 //   - a step that already escalated once.
-// Case: Manus standard by default with Max on escalation (Charlie, 9 Dec 2026).
+// Case: Manus standard by default with Max on escalation (the owner, 9 Dec 2026).
 //
 // This module imports nothing, so any layer may use it without a cycle.
 

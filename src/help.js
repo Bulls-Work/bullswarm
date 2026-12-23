@@ -258,6 +258,7 @@ const integrateText = rich({
   safety: [
     'install/remove write outside this repo, under each agent\'s home-dir config (~/.codex, ~/.claude, ~/.grok, ~/.gemini/config); status only reads integration files, though the common CLI bootstrap may initialize ~/.bullswarm state on a fresh machine',
     'for Claude, install links ~/.claude/skills/bullswarm-mod to the packaged Claude Mod and sets env.CLAUDE_CODE_ENABLE_FUNCTION_HOOKS to "1" in ~/.claude/settings.json (function hooks are early access in Claude Code); remove unlinks the mod and clears that key',
+    'the Claude Mod shows runs and usage; it routes Claude\'s own subagents only after you type /bullswarm on',
     'for AGY, install creates ~/.gemini/config/skills/bullswarm/ with top-level entry symlinks into skill/ (AGY ignores a symlinked skill directory) and manages ~/.gemini/config/AGENTS.md',
     'install refuses to replace a non-Bullswarm file found at the same path',
     'retire-legacy renames (moves), never deletes, the legacy skill directory',
@@ -288,7 +289,8 @@ const integrateInstallText = rich({
   purpose: "Symlink the packaged Bullswarm skill and append the awareness block marker into "
     + "each selected agent's global instructions file. For Claude, also link the Claude Mod "
     + "(mods/bullswarm) under ~/.claude/skills and set CLAUDE_CODE_ENABLE_FUNCTION_HOOKS in "
-    + "~/.claude/settings.json so Claude Code loads it in every session.",
+    + "~/.claude/settings.json so Claude Code loads it in every session. The Mod's routing of "
+    + "Claude's own subagents starts off; /bullswarm on turns it on.",
   args: [],
   options: [
     { flag: '--agents codex,claude,grok,agy', desc: 'restrict install to specific agents', default: 'codex, claude, grok, plus agy when installed' },

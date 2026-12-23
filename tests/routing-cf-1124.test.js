@@ -1,5 +1,5 @@
 // Routing fixes found wiring the Cloudflare Workers AI pools (orders
-// bs-cf-pool-1123, bs-cf-pool-golive-1123; Charlie OK'd release 2026-11-24):
+// bs-cf-pool-1123, bs-cf-pool-golive-1123; the owner OK'd release 2026-11-24):
 // - a pool can take build steps only when the step carries a machine check;
 // - model discovery keeps ids with an `@` (every Workers AI id is `@cf/...`).
 import './home-guard.mjs';

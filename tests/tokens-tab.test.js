@@ -6,7 +6,7 @@ import { tokensModel } from '../src/workflow/tokens-model.js';
 import { statsLines, STATS_TABS as VIEW_TABS } from '../src/workflow/stats-view.js';
 import { STATS_TABS } from '../src/workflow/dashboard-pages.js';
 
-// Charlie, 27 Nov (bs-tokens-tab-1127): a Tokens tab in Stats in place of Pool,
+// The owner, 27 Nov (bs-tokens-tab-1127): a Tokens tab in Stats in place of Pool,
 // input vs output like Cloudflare's Workers AI chart, with tokens by pool,
 // model and project; Spending drops its By Pool / By Model switch.
 

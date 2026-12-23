@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- **Read-only analyze steps, first for Claude Code.** `"readOnly": true` on an analyze step, or `bullswarm run --read-only`, starts the worker so it cannot change files on this computer: it reads files in its folders and uses the web, with no commands and no git. Claude Code enforces this with its own rules, not the operating system. macOS only for now, Claude Code 2.1.355 or newer; with no such pool the step comes back unstarted, never unlocked, also not on a retry.
+- **Read-only analyze steps, first for Claude Code.** `"readOnly": true` on an analyze step, or `bullswarm run --read-only`, starts the worker so it cannot change files on this computer: it reads files in its folders and uses the web, with no commands and no git. Claude Code enforces this with its own rules, not the operating system. It does not see the project's CLAUDE.md or your personal settings. macOS only for now, Claude Code 2.1.355 or newer; with no such pool the step comes back unstarted, never unlocked, also not on a retry.
 - A read-only worker gives a typed answer as the last fenced `bullswarm-answer` block of its reply; without one the step fails as a schema failure. A cut-off reply fails the attempt instead of getting a report Bullswarm writes itself.
 - The verdict, `runs result` and `runs show` say `read-only: claude-code, started without shell or edit tools (its own rules)`. A sign-in failure of a read-only worker says that personal settings are ignored in this mode and puts no hold on the pool.
 - An analyze step without `readOnly` is only asked not to change files, as before; the guides now say so.
-- **The Claude add-on (`mods/bullswarm`) no longer sends Claude's own helpers to other logins until you ask for it.** `/bullswarm on` turns it on, and your choice is kept. If you never chose, it is off after this update: a routed helper runs with your account's rights, so you decide. The meters, the run list and the pane are unchanged.
+- **The Claude add-on (`mods/bullswarm`) no longer sends Claude's own helpers to other tools and logins until you ask for it.** `/bullswarm on` turns it on, and your choice is kept. Claude itself can turn it off, never on. If you never chose, it is off after this update: a routed helper runs with your account's rights, so you decide. The meters, the run list and the pane are unchanged.
 - A Bullswarm that your own `node --test` run starts sees all your Claude logins, the AGY meter and your own provider folder again. It listed only the default Claude login there, without a word.
 - Examples in the help and guides use made-up login names.
 

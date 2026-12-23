@@ -2,7 +2,7 @@
 // model (`escalation: { "m-std": "m-max" }`); a task-caused failure on the
 // weaker model retries once on the stronger one in a fresh session. A check
 // that timed out or could not run, a caller pin, or no table keeps today's retry.
-// Case: Manus standard by default, Max on escalation (Charlie, 9 Dec 2026).
+// Case: Manus standard by default, Max on escalation (the owner, 9 Dec 2026).
 
 import './home-guard.mjs';
 import { test } from 'node:test';

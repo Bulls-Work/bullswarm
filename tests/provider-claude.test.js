@@ -158,11 +158,11 @@ test('default home uses unsuffixed keychain service; extra homes hash the abs pa
 
 test('CLAUDE_CONFIG_DIR set, even to the default home, means the hashed keychain entry', () => {
   // Claude Code's own rule: unset reads the plain entry; set reads
-  // `-<first 8 hex of sha256(path)>`. The vector is a real default home.
+  // `-<first 8 hex of sha256(path)>`. The expected value is from `shasum -a 256`.
   assert.equal(keychainServiceForLaunchEnv({}), 'Claude Code-credentials');
   assert.equal(
     keychainServiceForLaunchEnv({ CLAUDE_CONFIG_DIR: '/Users/me/.claude' }),
-    'Claude Code-credentials-2aca4d02',
+    'Claude Code-credentials-0bd83d07',
   );
   // The default home is launched without the variable, so it keeps the plain entry.
   assert.equal(claudeHomeLaunch('/Users/me/.claude', '/Users/me').keychainService, 'Claude Code-credentials');
