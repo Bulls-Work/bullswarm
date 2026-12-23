@@ -357,6 +357,9 @@ export function planV2Revision(state, request, { pendingSteeringIds = [], featur
   // existing step, so this is safe; a clash with the earlier add still rejects.
   const rebased = rebasedAppend(state, request);
   if (rebased) request = rebased;
+  // `step cancel` is judged on the plan as it is now, never on its own copy.
+  const withdrawing = request.withdraw !== undefined && isV3Revision(state) && request.append !== true;
+  if (withdrawing) request = { ...request, baseRevision: state.program.revision, program: exportV2Plan(state).program };
   // A step its blocks name may be gone since it was queued.
   const issues = rebased ? blocksIssues(state, rebased.fragment) : [];
   if (request.baseRevision != null && request.baseRevision !== state.program.revision) {
@@ -369,19 +372,15 @@ export function planV2Revision(state, request, { pendingSteeringIds = [], featur
   } else if (request.append === true && !isV3Revision(state)) {
     issues.push('workflow add appends to a v3 run; change a v2 run\'s plan with bullswarm workflow plan export, then plan revise');
   } else if (isV3Revision(state)) {
-    const v3 = request.append === true
+    // `step cancel`: checked again here, since a step may have started since it was queued.
+    const refusals = withdrawing ? withdrawIssues(state, request.withdraw) : [];
+    const v3 = refusals.length ? { issues: refusals } : request.append === true
       ? appendedActionsV3(state, request.program, v2LiveProgramRuntime(state))
       : desiredActionsV3(state, request.program, v2LiveProgramRuntime(state), {
         avoidRoute: Array.isArray(request.avoidRoute) ? request.avoidRoute : [],
       });
     if (v3.issues) issues.push(...v3.issues);
-    else desired = v3.desired;
-    // `step cancel`: checked again here, since a step may have started since it was queued.
-    if (request.withdraw !== undefined && !v3.issues) {
-      const refusals = withdrawIssues(state, request.withdraw);
-      if (refusals.length) issues.push(...refusals);
-      else desired = desired.filter((action) => !request.withdraw.includes(action.id));
-    }
+    else desired = withdrawing ? v3.desired.filter((action) => !request.withdraw.includes(action.id)) : v3.desired;
     if (rebased && issues.length) issues.push(ADD_AGAIN);
     if (request.append === true && !v3.issues) appended = v3;
   } else try {

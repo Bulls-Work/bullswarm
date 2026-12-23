@@ -21,6 +21,13 @@ function liveSteps(state) {
 
 const controlOf = (state) => state.program.control ?? { gates: [], loops: [] };
 
+// Why withdrawing `ids` would leave the run empty, or null.
+function emptyRunRefusal(state, ids) {
+  if (liveSteps(state).some((step) => !ids.includes(step.id))) return null;
+  const id = state.shortId ?? state.runId;
+  return `withdrawing ${ids.join(', ')} would leave run ${id} with no step; to stop the whole run: bullswarm workflow cancel ${id}`;
+}
+
 // Why `stepId` alone cannot be withdrawn, or null.
 export function withdrawRefusal(state, stepId) {
   const id = state.shortId ?? state.runId;
@@ -90,7 +97,10 @@ export function planStepWithdrawal(state, stepId, { withDependents = false } = {
   const own = withdrawRefusal(state, stepId);
   if (own) return { ok: false, why: own, dependents: [] };
   const dependents = withdrawDependents(state, [stepId]);
-  if (!dependents.length) return { ok: true, withdraw: [stepId], dependents: [] };
+  if (!dependents.length) {
+    const empty = emptyRunRefusal(state, [stepId]);
+    return empty ? { ok: false, why: empty, dependents: [] } : { ok: true, withdraw: [stepId], dependents: [] };
+  }
   const names = dependents.map((entry) => `${entry.id} (${entry.kind === 'step' ? entry.status : entry.kind})`).join(', ');
   const blocking = dependents.map((entry) => dependentRefusal(state, entry)).filter(Boolean);
   if (!withDependents) {
@@ -100,7 +110,10 @@ export function planStepWithdrawal(state, stepId, { withDependents = false } = {
     return { ok: false, why: `${stepId} has dependents: ${names}${how}`, dependents: dependents.map((entry) => entry.id) };
   }
   if (blocking.length) return { ok: false, why: `${stepId} cannot be withdrawn with its dependents: ${blocking.join('; ')}`, dependents: dependents.map((entry) => entry.id) };
-  return { ok: true, withdraw: [stepId, ...dependents.map((entry) => entry.id)], dependents: dependents.map((entry) => entry.id) };
+  const withdraw = [stepId, ...dependents.map((entry) => entry.id)];
+  const empty = emptyRunRefusal(state, withdraw);
+  if (empty) return { ok: false, why: empty, dependents: dependents.map((entry) => entry.id) };
+  return { ok: true, withdraw, dependents: dependents.map((entry) => entry.id) };
 }
 
 /** The issues that reject a queued `withdraw` list on the state as it is now ([] when it applies). */
@@ -116,6 +129,9 @@ export function withdrawIssues(state, withdraw) {
   const left = withdrawDependents(state, withdraw);
   if (left.length) {
     issues.push(`${left.map((entry) => `${entry.id} (${entry.kind === 'step' ? entry.status : entry.kind})`).join(', ')} ${left.length === 1 ? 'depends' : 'depend'} on ${withdraw.join(', ')}; nothing was withdrawn`);
+    return issues;
   }
+  const empty = emptyRunRefusal(state, withdraw);
+  if (empty) issues.push(`${empty}; nothing was withdrawn`);
   return issues;
 }
