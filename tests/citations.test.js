@@ -426,3 +426,13 @@ test('23 Dec 2026: folders in brackets or with a dollar sign belong to the path 
   const long = findCitations(`${'(a)/[b]'.repeat(20000)}/x.js:3`);
   assert.equal(long.length, 1);
 });
+
+test('a reversed line range resolves only when it is a real range', () => {
+  const { cwd } = tree();
+  const read = [readCall(join(cwd, 'notes.md'))];
+  // start past the end of a 10-line file: that line is named.
+  assert.deepEqual(checkCitations({ value: 'notes.md:100-1', dirs: [cwd], calls: read }).bad, [{ cite: 'notes.md:100-1', why: 'line 100 past the end (10 lines)' }]);
+  // both inside the file, start after end: named as reversed.
+  assert.deepEqual(checkCitations({ value: 'notes.md:8-3', dirs: [cwd], calls: read }).bad, [{ cite: 'notes.md:8-3', why: 'reversed range: line 8 comes after line 3' }]);
+  assert.deepEqual(checkCitations({ value: 'notes.md:3-8', dirs: [cwd], calls: read }).bad, []);
+});

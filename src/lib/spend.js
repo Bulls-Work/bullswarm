@@ -24,7 +24,7 @@ import {
 import { readMeterHistory } from '../meters/registry.js';
 // One strict numeric coercion for the whole codebase (src/lib/num.js): a
 // missing measurement stays null instead of becoming a confident zero.
-import { finiteOrNull as num } from './num.js';
+import { finiteOrNull as num, isoOrNull } from './num.js';
 import { DECISION_LOG_ARCHIVE, resolveLeanDecisionLog } from './state.js';
 
 /**
@@ -103,7 +103,7 @@ export function normalizeResetsAt(value) {
   const milliseconds = typeof value === 'number' && Math.abs(parsed) < 1e12
     ? parsed * 1000
     : parsed;
-  return new Date(Math.floor(milliseconds / 1000) * 1000).toISOString();
+  return isoOrNull(Math.floor(milliseconds / 1000) * 1000);
 }
 
 /** Pool name from a name, a pool view, or a connector. */

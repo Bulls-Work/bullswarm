@@ -112,6 +112,11 @@ test('numeric bounds and multipleOf', () => {
   ok(0.3, { multipleOf: 0.1 });
   ok(9, { multipleOf: 3 });
   bad(10, { multipleOf: 3 }, ['$ must be a multiple of 3']);
+  // Near-multiples are not multiples; decimal steps still are.
+  bad(1e-10, { multipleOf: 1 }, ['$ must be a multiple of 1']);
+  bad(5.0000000001, { multipleOf: 1 }, ['$ must be a multiple of 1']);
+  bad(0.5, { multipleOf: 1 }, ['$ must be a multiple of 1']);
+  for (const [value, step] of [[1.1, 0.1], [0.7, 0.1], [12.34, 0.01], [19.99, 0.01], [100, 0.01]]) ok(value, { multipleOf: step });
 });
 
 test('allOf, anyOf, oneOf, not', () => {

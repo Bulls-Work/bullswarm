@@ -29,3 +29,17 @@ export function finiteOrNull(value) {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
+
+/**
+ * Epoch milliseconds as an ISO string, or null when they are no real date.
+ * A finite number can still be outside the range of dates (`1e100`), where
+ * `toISOString()` throws; a provider's reset time is read through this.
+ *
+ * @param {unknown} ms
+ * @returns {string|null}
+ */
+export function isoOrNull(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}

@@ -38,6 +38,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { usedPctOf } from '../meters/framework.js';
+import { isoOrNull } from './num.js';
 
 /**
  * Provider phrases that mean "you have no quota left right now", each marked
@@ -590,7 +591,7 @@ export function readMeterSnapshot(bullswarmDir, pool) {
 }
 
 function isoOf(ms) {
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  return isoOrNull(ms);
 }
 
 /**
@@ -614,7 +615,8 @@ export function meterReadingOf(snapshot, { now = Date.now() } = {}) {
     const usedPct = usedPctOf(entry.utilization);
     const resetMs = toMs(entry.resets_at ?? null);
     if (usedPct == null) continue;
-    if (resetMs == null || resetMs <= nowMs) continue;
+    // A reset outside the range of dates is no reset.
+    if (resetMs == null || resetMs <= nowMs || !isoOf(resetMs)) continue;
     windows.push({ window: label, usedPct: Math.round(usedPct * 10) / 10, resetsAt: isoOf(resetMs) });
   }
   if (!windows.length) return null;

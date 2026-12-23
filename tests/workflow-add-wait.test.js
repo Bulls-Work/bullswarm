@@ -16,7 +16,7 @@ import { runV2AutonomousWorkflow } from '../src/workflow/v2-runtime.js';
 import { dispatchV2Action } from '../src/workflow/v2-dispatch.js';
 import { implicitV3Requirements, normaliseProgramV3 } from '../src/workflow/program-v3.js';
 import { appendedActionsV3, appendedProgramV3 } from '../src/workflow/revision-v3.js';
-import { createRevisionRequest, exportV2Plan, planV2Revision } from '../src/workflow/v2-revision.js';
+import { createRevisionRequest, exportV2Plan, pendingRevisionRequests, planV2Revision, queueRevisionRequest } from '../src/workflow/v2-revision.js';
 import { acceptV2Step } from '../src/workflow/cli-step-verbs.js';
 import { v2LiveProgramRuntime } from '../src/workflow/v2-state.js';
 import { addV3Steps, waitFactLines, waitFacts, waitV3Nodes, wfAdd } from '../src/workflow/cli-steps.js';
@@ -25,6 +25,7 @@ import { renderWatchEvent, runWorkflowWatch } from '../src/workflow/watch-cli.js
 import { v3LaunchInstruction } from '../src/workflow/gates-loops.js';
 import { needsYouFacts, needsYouJson, renderNeedsYou } from '../src/workflow/needs-you.js';
 import { readEvents } from '../src/workflow/events.js';
+import { acquireKernelLease } from '../src/workflow/v2-process.js';
 import { v2V3Fixtures } from './fixtures/program-v3-fixtures.mjs';
 import { removeSettled } from './fixtures/settled-cleanup.mjs';
 
@@ -478,6 +479,86 @@ test('blocks is checked again on the state the applying kernel holds: a target t
   const refused = planV2Revision(state, { ...request, program: edited });
   assert.equal(refused.ok, false);
   assert.match(refused.issues[0], /workflow add never changes or removes what the run has/);
+});
+
+test('two adds queued before the kernel applies either are both applied, in order; a real clash is rejected and says to add again', async (t) => {
+  const f = fixture(t);
+  const program = { schemaVersion: V3, steps: [{ id: 'a', prompt: 'Read the acme notes.' }], gates: [{ id: 'g', dependsOn: ['a'], note: 'Look, then continue' }] };
+  const seen = [];
+  const run = await launch(f, program, fakeDispatch(() => ({}), { seen }));
+  const step = (id) => ({ steps: [{ id, dependsOn: ['a'], prompt: `Check ${id} in the acme notes.` }] });
+  const queue = (fragment) => addV3Steps({ bullswarmDir: f.bullswarmDir, token: run.shortId, fragment, waitMs: 0, relaunch: noRelaunch });
+  // A live kernel holds the run, so each add is queued at the same revision.
+  const lease = acquireKernelLease(run.runDir);
+  let first; let second; let clash;
+  try {
+    first = await queue(step('b'));
+    second = await queue(step('c'));
+    clash = await queue(step('b'));
+  } finally { lease.release(); }
+  assert.deepEqual([first.status, second.status, clash.status], ['queued', 'queued', 'queued']);
+  const again = await resume(f, run.runId, fakeDispatch(() => ({}), { seen }));
+  const byId = new Map(again.state.revisions.map((record) => [record.id, record]));
+  assert.equal(byId.get(first.requestId).status, 'applied');
+  assert.equal(byId.get(second.requestId).status, 'applied', JSON.stringify(byId.get(second.requestId)));
+  assert.ok(byId.get(second.requestId).programRevision > byId.get(first.requestId).programRevision, 'applied in the order given');
+  assert.equal(statusOf(again.state, 'b'), 'succeeded');
+  assert.equal(statusOf(again.state, 'c'), 'succeeded');
+  const rejected = byId.get(clash.requestId);
+  assert.equal(rejected.status, 'rejected');
+  assert.match(rejected.issues.join('\n'), /uses the id "b", which the run already has/);
+  assert.match(rejected.issues.at(-1), /run bullswarm workflow add again/);
+  assert.equal(validateV2DurableState(structuredClone(again.state)), true);
+});
+
+test('an add applied with no kernel first applies an earlier add a stopped kernel left queued, in the order given', async (t) => {
+  const f = fixture(t);
+  const program = { schemaVersion: V3, steps: [{ id: 'a', prompt: 'Read the acme notes.' }], gates: [{ id: 'g', dependsOn: ['a'], note: 'Look, then continue' }] };
+  const run = await launch(f, program, fakeDispatch());
+  const step = (id) => ({ steps: [{ id, dependsOn: ['a'], prompt: `Check ${id} in the acme notes.` }] });
+  const add = (fragment) => addV3Steps({ bullswarmDir: f.bullswarmDir, token: run.shortId, fragment, waitMs: 0, relaunch: noRelaunch });
+  // b is queued while a kernel holds the run; that kernel then stops.
+  const lease = acquireKernelLease(run.runDir);
+  let first;
+  try { first = await add(step('b')); } finally { lease.release(); }
+  assert.equal(first.status, 'queued');
+  const second = await add(step('c'));
+  assert.equal(second.status, 'applied', JSON.stringify(second));
+  const byId = new Map(readState(run).revisions.map((record) => [record.id, record]));
+  assert.equal(byId.get(first.requestId)?.status, 'applied');
+  assert.ok(byId.get(first.requestId).programRevision < byId.get(second.requestId).programRevision, 'b is applied before c');
+});
+
+test('requests queued in the same millisecond keep the order they were given', (t) => {
+  const f = fixture(t);
+  const dir = join(f.root, 'run');
+  mkdirSync(dir);
+  const queuedAt = '2026-12-20T00:00:00.000Z';
+  // The later request has the smaller random id: the order, not the id, decides.
+  queueRevisionRequest(dir, { id: 'rev-mxzjs4ks-ffffff', queuedAt, order: 1000.25 });
+  queueRevisionRequest(dir, { id: 'rev-mxzjs4ks-000000', queuedAt, order: 1000.5 });
+  const ids = pendingRevisionRequests({ revisions: [] }, dir).map((entry) => entry.id);
+  assert.deepEqual(ids, ['rev-mxzjs4ks-ffffff', 'rev-mxzjs4ks-000000']);
+  const one = createRevisionRequest({ program: {} }, { now: () => queuedAt });
+  const two = createRevisionRequest({ program: {} }, { now: () => queuedAt });
+  assert.ok(one.order <= two.order);
+});
+
+test('an add queued by an older Bullswarm (no fragment on the request) is judged as before', async (t) => {
+  const f = fixture(t);
+  const program = { schemaVersion: V3, steps: [{ id: 'a', prompt: 'Read the acme notes.' }], gates: [{ id: 'g', dependsOn: ['a'], note: 'Look, then continue' }] };
+  const run = await launch(f, program, fakeDispatch());
+  const state = readState(run);
+  const fragment = { steps: [{ id: 'b', dependsOn: ['a'], prompt: 'Check b.' }] };
+  const body = { baseRevision: state.program.revision, program: appendedProgramV3(state, exportV2Plan(state).program.actions, fragment), rerun: [], steeringIds: [], append: true };
+  const request = createRevisionRequest(body, { source: 'workflow-add' });
+  assert.equal(Object.hasOwn(request, 'fragment'), false);
+  const moved = { ...structuredClone(state), program: { ...structuredClone(state.program), revision: state.program.revision + 1 } };
+  const planned = planV2Revision(moved, request);
+  assert.equal(planned.ok, false);
+  assert.match(planned.issues[0], /the plan changed since revision/);
+  // The same request carrying its fragment is rebased and passes.
+  assert.equal(planV2Revision(moved, createRevisionRequest({ ...body, fragment }, { source: 'workflow-add' })).ok, true);
 });
 
 // --- workflow wait ---------------------------------------------------------------

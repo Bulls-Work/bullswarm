@@ -26,7 +26,7 @@
 
 // One strict numeric coercion for the whole codebase (src/lib/num.js): a
 // missing measurement stays null instead of becoming a confident zero.
-import { finiteOrNull as numberOrNull } from '../lib/num.js';
+import { finiteOrNull as numberOrNull, isoOrNull } from '../lib/num.js';
 
 const DECIMAL = /^(\d+(\.\d+)?|\.\d+)$/;
 
@@ -53,7 +53,8 @@ export const WINDOW_MS = {
 /** Compute pace for one window from a provider reading. */
 export function windowPace({ usedPct: rawUsedPct, resetsAtMs, windowMs, nowMs = Date.now() }) {
   const usedPct = usedPctOf(rawUsedPct);
-  if (usedPct == null || ![resetsAtMs, windowMs].every(Number.isFinite) || windowMs <= 0) {
+  const resetsAt = isoOrNull(resetsAtMs);
+  if (usedPct == null || !resetsAt || !Number.isFinite(windowMs) || windowMs <= 0) {
     return null;
   }
   const startMs = resetsAtMs - windowMs;
@@ -64,7 +65,7 @@ export function windowPace({ usedPct: rawUsedPct, resetsAtMs, windowMs, nowMs = 
     elapsedPct: Math.round(elapsedPct * 10) / 10,
     // surplus = elapsed − used; higher = more quota expiring unspent.
     surplus: Math.round((elapsedPct - used) * 10) / 10,
-    resetsAt: new Date(resetsAtMs).toISOString(),
+    resetsAt,
   };
 }
 
@@ -217,7 +218,7 @@ export function windowSpent(pool, nowMs = Date.now()) {
     // The 5-hour window is a wall from FIVE_HOUR_WALL_PCT, not only at 100%.
     if (!atLimit(usedPct, resetsAt, nowMs, window === '5-hour' ? FIVE_HOUR_WALL_PCT : BURST_BLOCK_PCT)) continue;
     const resetMs = resetMsOf(resetsAt);
-    const at = Number.isFinite(resetMs) ? new Date(resetMs).toISOString() : null;
+    const at = isoOrNull(resetMs);
     if (!spent || (spent.resetsAt && (!at || at > spent.resetsAt))) {
       spent = { window, resetsAt: at, ...(window === '5-hour' && usedPctOf(usedPct) < BURST_BLOCK_PCT ? { usedPct: usedPctOf(usedPct) } : {}) };
     }

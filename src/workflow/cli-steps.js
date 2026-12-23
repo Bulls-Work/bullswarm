@@ -289,7 +289,7 @@ export async function addV3Steps({
     summary: summary ?? `add ${[...names(source.steps), ...names(source.gates), ...names(source.loops)].join(', ')}${fromAnswer ? ` from the answer of ${fromAnswer}` : ''}${waitText}`,
     baseRevision: state.program.revision,
     program: appendedProgramV3(state, live, source),
-    rerun: [], steeringIds: [], append: true,
+    rerun: [], steeringIds: [], append: true, fragment: source,
   };
   const features = runFeatureFlags(readRunFeatures(resolved.runDir));
   const precheck = planV2Revision(state, body, { features });

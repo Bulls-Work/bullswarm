@@ -310,7 +310,7 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
       ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
       ...roots.map((dir) => join(dir, path)),
     ]));
-    const fits = (candidate) => { const known = linesOf(candidate); return known && item.end <= known.lines && item.start >= 1; };
+    const fits = (candidate) => { const known = linesOf(candidate); return known && item.start >= 1 && item.start <= item.end && item.end <= known.lines; };
     if (direct.some(fits) || fromReads.some(fits)) return { resolved: true };
     let existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
     // Not resolved by the rules above (no file, or a line past its end): a
@@ -336,8 +336,12 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
     // A bare dotted name that is no file anywhere (`redis.svc:6379`,
     // `api.myhost:8080`) is a host:port, not a cite.
     if (!existing && !item.path.includes('/')) return { dropped: true };
-    const past = item.start < 1 ? item.start : item.end;
-    return { why: existing ? `line ${past} past the end (${existing.lines} lines)` : 'no such file' };
+    if (!existing) return { why: 'no such file' };
+    // The bad bound is named: a start below 1 or past the end first, then a
+    // reversed range (start after end), then an end past the end.
+    const past = item.start < 1 || item.start > existing.lines ? item.start : item.end;
+    if (past === item.end && item.start > item.end) return { why: `reversed range: line ${item.start} comes after line ${item.end}` };
+    return { why: `line ${past} past the end (${existing.lines} lines)` };
   };
   // The whole path first. The shorter reading of a path with bracket folders is
   // what was judged before 23 Dec 2026. It may resolve or drop a cite whose
