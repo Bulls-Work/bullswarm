@@ -289,6 +289,8 @@ test('the end of a key is hidden also as a second key on the line, glued to its 
   const key = `${row}\\n${row}\\nabc=\\n${end}\\n`;
   assert.equal(hideKeys(`{"a":"${key}","b":"${key}","c":1}`), '{"a":"[hidden key]\\n","b":"[hidden key]\\n","c":1}');
   assert.equal(hideKeys(`no ${end} here; "b":"${key}"`), `no ${end} here; "b":"[hidden key]\\n"`);
+  assert.equal(hideKeys(`up\n${row}\n${row}\n${end} "b":"${key}"`), 'up\n[hidden key] "b":"[hidden key]\\n"');
+  assert.equal(hideKeys(`| up\n| ${row}\n| ${row}${end} {"k":"${key}"}`), '| up\n| [hidden key] {"k":"[hidden key]\\n"}');
   assert.equal(hideKeys(`up\n${row}\n${row}\nabc=${end}\ndone`), 'up\n[hidden key]\ndone');
   assert.equal(hideKeys(`up\n| ${row}\n| ${row}${end}\ndone`), 'up\n| [hidden key]\ndone');
   assert.equal(hideKeys(`"k":"${row}\\n${row}\\nabc=${end}"`), '"k":"[hidden key]"');

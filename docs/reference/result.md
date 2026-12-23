@@ -219,7 +219,7 @@ objects and money-pair basis, are available through `workflow action show`.
 
 ## Compact summary
 
-`--summary` implies `--json` and prints `schemaVersion: "bullswarm.workflow.result-summary.v1"` as a single `JSON.stringify` line, fitted under a 4,096-byte budget.
+`--summary` implies `--json` and prints `schemaVersion: "bullswarm.workflow.result-summary.v1"` as a single `JSON.stringify` line, meant to stay under 4,096 bytes. A run with many steps or open requirements can go over: a step that failed is always named, whatever the size.
 
 | Field | Meaning |
 |---|---|
@@ -237,8 +237,6 @@ objects and money-pair basis, are available through `workflow action show`.
 If the summary would exceed 4,096 bytes, fields shrink in a fixed order (concerns, then per-action detail, then an open requirement's `why` last); the verify-round phases shrink to `{ kind, round, wallMinutes, pools, cost }` and a decision's `evidence` to 120 characters, and its ids and `next` are never dropped.
 
 A run started with the stage-3 marker (`failureRule`) sheds its per-step usage before any handback entry, handback `why`, requirement `why` or round row: first each `usage.steps` entry's null fields, then each entry down to `{ attempts, minutes, tokens }`, then `usage.steps` becomes `{}` with `usage.stepsOmitted: true` (`usage.totals` and `usage.byPool` stay; the full result keeps every row).
-
-A run with more unfinished steps than the handback lists, whose summary would still run over, or lose every reason, keeps the `actions` rows of the first unfinished steps with their outputs and usage. `actionsOmitted` then counts the other rows, in all and by status (`{ "count": 190, "failed": 190 }`), and the text says `; N step(s) failed in all`. `bullswarm workflow runs result <shortId> --json` without `--summary` has every row.
 
 ## handback
 

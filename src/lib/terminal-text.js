@@ -95,53 +95,48 @@ function afterPrefix(line, prefix) {
   return at;
 }
 
-// A private key of which only the end is here, because the text is the tail of
-// a longer one: its END mark and the rows of the key above it. A row is a line
-// that starts as the END mark's line does and then holds nothing but key
+// The rows of a key on lines of their own, at the end of `lines`, whose END
+// mark follows `before` on the next line: how many lines, and what stands
+// before the key on the mark's line; null when there are none. A row is a line
+// that starts as the mark's line does and then holds nothing but key
 // characters, a long one of every sort, so a hash, a path, a name, a ruler or
 // a sentence near a mark stays.
+function ownKeyRows(lines, before) {
+  const rowsAbove = (prefix, last) => keyRows((index) => {
+    if (index === lines.length) return keyLength(last);
+    const from = index < 0 ? -1 : afterPrefix(lines[index], prefix);
+    return from < 0 ? 0 : keyLength(lines[index].slice(from).trimEnd());
+  }, lines.length + (last ? 1 : 0));
+  const rows = rowsAbove(before, '');
+  if (rows) return { rows, prefix: before };
+  // The last row may stand right before the mark.
+  let at = before.length;
+  while (at && KEY_ONLY.test(before[at - 1])) at -= 1;
+  if (at === before.length) return null;
+  const glued = rowsAbove(before.slice(0, at), before.slice(at));
+  return glued ? { rows: glued - 1, prefix: before.slice(0, at) } : null;
+}
+
+// A private key of which only the end is here, because the text is the tail of
+// a longer one: its END mark and the rows of the key above it, or before it on
+// the same line, where more than one key may stand.
 function hideKeyEnds(text) {
   if (!KEY_END.test(text)) return text;
   const out = [];
   for (const line of text.split('\n')) {
-    // Keys written on one line; more than one may stand on it.
     let shown = '';
     let rest = line;
-    let hidden = false;
-    let end = KEY_END.exec(rest);
-    const mark = end;
-    while (end) {
+    for (let end = KEY_END.exec(rest), first = true; end; end = KEY_END.exec(rest), first = false) {
+      const before = rest.slice(0, end.index);
       const next = end.index + end[0].length;
-      const start = inlineKeyStart(rest.slice(0, end.index), out.length === 0 && shown === '');
-      hidden ||= start != null;
-      shown += start == null ? rest.slice(0, next) : `${rest.slice(0, start)}${HIDDEN}`;
-      rest = rest.slice(next);
-      end = KEY_END.exec(rest);
+      const start = inlineKeyStart(before, first && out.length === 0);
+      const own = start == null && first ? ownKeyRows(out, before) : null;
+      if (own) out.length -= own.rows;
+      if (start != null) shown += `${before.slice(0, start)}${HIDDEN}`;
+      else shown += own ? `${own.prefix}${HIDDEN}` : rest.slice(0, next);
+      rest = own ? rest.slice(next).trimEnd() : rest.slice(next);
     }
-    if (hidden) { out.push(shown + rest); continue; }
-    if (!mark) { out.push(line); continue; }
-    // A key on lines of its own.
-    const before = line.slice(0, mark.index);
-    const after = line.slice(mark.index + mark[0].length).trimEnd();
-    const rowsAbove = (prefix, last) => keyRows((index) => {
-      if (index === out.length) return keyLength(last);
-      const from = index < 0 ? -1 : afterPrefix(out[index], prefix);
-      return from < 0 ? 0 : keyLength(out[index].slice(from).trimEnd());
-    }, out.length + (last ? 1 : 0));
-    let prefix = before;
-    let rows = rowsAbove(prefix, '');
-    if (!rows) {
-      // The last row may stand right before the mark.
-      let at = before.length;
-      while (at && KEY_ONLY.test(before[at - 1])) at -= 1;
-      if (at < before.length) {
-        prefix = before.slice(0, at);
-        rows = rowsAbove(prefix, before.slice(at)) - 1;
-      }
-    }
-    if (rows < 0 || (rows === 0 && prefix === before)) { out.push(line); continue; }
-    out.length -= rows;
-    out.push(`${prefix}${HIDDEN}${after}`);
+    out.push(shown + rest);
   }
   return out.join('\n');
 }

@@ -1028,12 +1028,10 @@ function fitResultSummary(summary, { failureRule = false } = {}) {
   });
   const handbackAt = (limit, count) => {
     const { unfinished, unreadSteering } = summary.handback;
-    // The first `count` steps, and one step with a retry time when none of
-    // those has it (the spent-pool explanation). Every step with a retry time
-    // was once kept, so 12 steps on a spent pool ran the summary to 7 KB.
-    const selected = unfinished.slice(0, count);
-    const waiting = unfinished.find((entry) => entry.retryAfter);
-    if (waiting && !selected.some((entry) => entry.retryAfter)) selected.push(waiting);
+    const selected = [];
+    for (const entry of unfinished) {
+      if (selected.length < count || entry.retryAfter) selected.push(entry);
+    }
     return {
       ...summary.handback,
       unfinished: selected.map((entry) => dropNullFields({
@@ -1311,12 +1309,7 @@ export function formatV2HandbackLines(summary) {
   const blocked = hidden.filter((action) => action.status === 'blocked').length;
   // Saved runs' text changes only where a failed step was hidden.
   const counted = blocked && (hiddenFailed.length || Object.hasOwn(handback.options ?? {}, 'rerun'));
-  // A summary that cut step rows for size (fitWithStepRows) says how many
-  // steps failed in all; the full result names each of them.
-  const cutFailed = summary.actionsOmitted?.failed ?? 0;
-  const failedInAll = summary.actionsOmitted
-    ? cutFailed + (summary.actions ?? []).filter((action) => action.status === 'failed').length : 0;
-  if (more > 0) lines.push(`  … and ${more} more unfinished step(s)${counted ? ` (${blocked} blocked by a failed step)` : ''}${failedInAll ? `; ${failedInAll} step(s) failed in all` : ''}`);
+  if (more > 0) lines.push(`  … and ${more} more unfinished step(s)${counted ? ` (${blocked} blocked by a failed step)` : ''}`);
   // A requirement the decision block already names is not listed twice.
   const decided = new Set((summary.callerDecision?.requirements ?? []).map((entry) => entry.id));
   const open = (summary.requirements ?? []).filter((requirement) => requirement.status !== 'passed' && !decided.has(requirement.id));
@@ -1541,7 +1534,7 @@ export function summarizeV2Result(envelope, state = null, { runDir = null, featu
   // Marked runs only: the planner or scout whose stop on a limit ended this run.
   const stopped = flags.failureRule && envelope.status === 'partial' ? v2LimitStoppedDispatch(state) : null;
   const proof = summaryProof(actions);
-  return fitWithStepRows({
+  return fitResultSummary({
     schemaVersion: 'bullswarm.workflow.result-summary.v1',
     runId: envelope.runId,
     shortId: envelope.shortId,
@@ -1593,73 +1586,6 @@ export function summarizeV2Result(envelope, state = null, { runDir = null, featu
       outputs: actions.map((action) => action.outFile).filter(Boolean),
     },
   }, { failureRule: flags.failureRule });
-}
-
-// A run whose summary runs over at every level loses its step rows before
-// its handback lines: the rows of the first unfinished steps stay (with
-// `actionsOmitted` counting the rest by status), and the summary is fitted
-// again, so the first failed steps keep their reasons.
-function fitWithStepRows(summary, options) {
-  const fitted = fitResultSummary(summary, options);
-  const top = RESULT_SUMMARY_FIT_STEPS[0].handbackCount;
-  // Only a run with more unfinished steps than the handback lists, and only
-  // when it ran over or its handback lost its reasons; every other summary
-  // (a saved run's included) reads as before.
-  const unfinished = summary.handback?.unfinished ?? [];
-  const lostReasons = unfinished.some((entry) => entry.why) && !(fitted.handback?.unfinished ?? []).some((entry) => entry.why);
-  if (unfinished.length <= top || summary.actions.length <= top) return fitted;
-  if (summarySize(fitted) < RESULT_SUMMARY_BYTE_BUDGET && !lostReasons) return fitted;
-  const first = new Set(unfinished.slice(0, top).map((entry) => entry.id));
-  const kept = summary.actions.filter((action) => first.has(action.id));
-  for (const action of summary.actions) if (kept.length < top && !kept.includes(action)) kept.push(action);
-  const rows = summary.actions.filter((action) => kept.includes(action));
-  const trimmed = {
-    ...summary,
-    actions: rows,
-    next: { ...summary.next, outputs: rows.map((action) => action.outFile).filter(Boolean) },
-  };
-  if (trimmed.usage?.steps && typeof trimmed.usage.steps === 'object') {
-    const ids = new Set(rows.map((action) => action.id));
-    trimmed.usage = { ...trimmed.usage, steps: Object.fromEntries(Object.entries(trimmed.usage.steps).filter(([id]) => ids.has(id))) };
-  }
-  const refit = fitStepRows(fitResultSummary(trimmed, options));
-  const omitted = summary.actions.filter((action) => !refit.actions.some((row) => row.id === action.id));
-  const byStatus = {};
-  for (const action of omitted) byStatus[action.status] = (byStatus[action.status] ?? 0) + 1;
-  return { ...refit, actionsOmitted: { count: omitted.length, ...byStatus } };
-}
-
-// Last resort, when even the smallest level runs over: the step rows grow
-// with the run (60 failed steps with long ids are 5 KB of rows alone), so
-// the rows the handback already names stay, then the others in order, as
-// many as fit; `actionsOmitted` counts the rest by status (the full result
-// keeps every row). Linear: each row's size is measured once.
-function fitStepRows(summary) {
-  const total = summarySize(summary);
-  if (total < RESULT_SUMMARY_BYTE_BUDGET || summary.actions.length <= 1) return summary;
-  const named = new Set((summary.handback?.unfinished ?? []).map((entry) => entry.id));
-  const order = [...summary.actions.filter((action) => named.has(action.id)), ...summary.actions.filter((action) => !named.has(action.id))];
-  const rowBytes = (action) => summarySize(action) + 1;
-  const outputBytes = (action) => (action.outFile ? summarySize(action.outFile) + 1 : 0);
-  // What is left without any row, plus room for the count.
-  let used = summarySize({ ...summary, actions: [], next: { ...summary.next, outputs: [] } }) + 120;
-  const kept = new Set();
-  for (const action of order) {
-    const cost = rowBytes(action) + outputBytes(action);
-    if (used + cost >= RESULT_SUMMARY_BYTE_BUDGET) break;
-    used += cost;
-    kept.add(action);
-  }
-  const actions = summary.actions.filter((action) => kept.has(action));
-  const omitted = summary.actions.filter((action) => !kept.has(action));
-  const byStatus = {};
-  for (const action of omitted) byStatus[action.status] = (byStatus[action.status] ?? 0) + 1;
-  return {
-    ...summary,
-    actions,
-    actionsOmitted: { count: omitted.length, ...byStatus },
-    next: { ...summary.next, outputs: actions.map((action) => action.outFile).filter(Boolean) },
-  };
 }
 
 function summaryLoops(envelope, state) {
