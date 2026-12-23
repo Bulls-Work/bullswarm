@@ -319,7 +319,7 @@ Give work steps a role. Keep commit, formatter and PR steps `kind: mechanical`, 
 
 ## Steer a live run
 
-The plan is never frozen: you add steps with `workflow add` (above), and a step runs again with `workflow step rerun`. A v3 run's steps are never changed or removed. `plan export` and `plan revise`, which replaced a v2 run's whole plan, were removed in 0.38.0; they exit 2 with one sentence naming `workflow add` and `step rerun`.
+The plan is never frozen: you add steps with `workflow add` (above), and a step runs again with `workflow step rerun`. A v3 run's steps are never edited; a step that has not started can be withdrawn with `workflow step cancel`. `plan export` and `plan revise`, which replaced a v2 run's whole plan, were removed in 0.38.0; they exit 2 with one sentence naming `workflow add` and `step rerun`.
 
 `workflow pause <shortId>` starts nothing new while running agents finish (`--now` stops them and reruns them after resume); `workflow add` applies while paused, and only `workflow resume <shortId>` continues the run. Steering is the softer form: `workflow steer <shortId> --message "<guidance>"` queues guidance for the caller, and a run that finishes before anyone acts on it lists it as `steering not acted on`.
 

@@ -19,7 +19,7 @@ import { removedActionIds } from './execution-policy.js';
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export const V3_REVISE_REFUSED = 'a v3 run\'s steps cannot be added, changed or removed with plan revise in this build; '
-  + 'add steps, gates or loops with `bullswarm workflow add`, rerun one with `bullswarm workflow step rerun`, accept one with `bullswarm workflow step accept`, or cancel and start a new run';
+  + 'add steps, gates or loops with `bullswarm workflow add`, rerun one with `bullswarm workflow step rerun`, accept one with `bullswarm workflow step accept`, or withdraw one that has not started with `bullswarm workflow step cancel`';
 
 /** True when revisions of this run follow the v3 rules. */
 export function isV3Revision(state) {

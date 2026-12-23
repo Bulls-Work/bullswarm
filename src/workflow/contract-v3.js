@@ -80,7 +80,7 @@ const RULES = Object.freeze([
   'A failed step blocks only the steps that depend on it; other branches finish.',
   'route.independentOf can only name steps this step depends on (directly or through others): a check that must run on another provider than its source also depends on that source.',
   'Workers share one folder: tell each writer to keep other workers\' edits, and give it the exact files it changes in files.',
-  'A v3 run\'s steps, gates and loops are never edited: plan revise refuses any change to them and may only rerun steps, and the one change workflow add makes to an existing step is its fragment\'s blocks, which grows the dependsOn of a step that has not started. Add steps (workflow add), rerun a step (workflow step rerun), accept a failed one (workflow step accept, recorded as your choice), or cancel and start a new run.',
+  'A v3 run\'s steps, gates and loops are never edited: plan revise refuses any change to them and may only rerun steps, and the one change workflow add makes to an existing step is its fragment\'s blocks, which grows the dependsOn of a step that has not started. Add steps (workflow add), rerun a step (workflow step rerun), accept a failed one (workflow step accept, recorded as your choice), or withdraw a step that has not started (workflow step cancel).',
 ]);
 
 // The draft, critique, approve, publish workflow: research in parallel, a

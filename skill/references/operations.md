@@ -29,10 +29,10 @@ bullswarm workflow continue <shortId> <loop> [--rounds <1-5>]                   
 # by default (--out-of-rounds end) a run never waits here: the loop ends by itself (rounds-spent, condition not met), a dry loop's findings are in the result, and the steps behind it run; --out-of-rounds wait parks it
 bullswarm workflow step rerun <shortId> <step> [--avoid <pool>]                        # run a step again with its handoff
 bullswarm workflow step accept <shortId> <step> --reason '<why>'                       # keep a failed step, as your choice
-bullswarm workflow step cancel <shortId> <step> [--with-dependents]                    # withdraw a step that has not started
+bullswarm workflow step cancel <shortId> <step> [--with-dependents]                    # withdraw a step not running or finished
 ```
 
-**step cancel** withdraws a step that has not started, such as one added with
+**step cancel** withdraws a step that is not running and has not finished, such as one added with
 `add` that you no longer need: it never runs and does not count toward the
 result. It is refused for a running or finished step, a step in a loop or one
 a gate's `when` reads, and a step that others depend on unless
@@ -183,10 +183,10 @@ parked with status `waiting`: `goal --foreground`, `watch` and `runs` print
 continue commands (plus `step rerun` and `step accept` for any step that
 failed on another branch).
 
-A v3 run's steps are never changed or removed: add steps, gates or loops with
+A v3 run's steps are never edited: add steps, gates or loops with
 `bullswarm workflow add`, rerun one with `bullswarm workflow step rerun`,
-accept one with `bullswarm workflow step accept`, or cancel and start a new
-run. A completed v3 run hands nothing back;
+accept one with `bullswarm workflow step accept`, or withdraw one that has
+not started with `bullswarm workflow step cancel`. A completed v3 run hands nothing back;
 a partial one hands back `add`, `retry`, `rerun`, `accept`, `take over` and a
 `restart` line that names the run's folder.
 

@@ -1231,7 +1231,7 @@ const workflowText = rich({
     { name: 'step restart <runId> <step>', desc: 'stop a running step and run it again with its handoff, optionally on another pool; nothing restarts on its own' },
     { name: 'step rerun <runId> <step>', desc: 'run a failed or finished step again with its last attempt\'s handoff; --avoid keeps it off pools and stays in the step\'s route' },
     { name: 'step accept <runId> <step>', desc: 'accept a failed step, or a check\'s failing requirements, by your choice (--reason); dependents run; recorded as evidence "choice", never proof' },
-    { name: 'step cancel <runId> <step>', desc: 'withdraw a step of a v3 run that has not started; --with-dependents takes the steps that depend on it too' },
+    { name: 'step cancel <runId> <step>', desc: 'withdraw a step of a v3 run that is not running and has not finished; --with-dependents takes the steps that depend on it too' },
     { name: 'continue <runId> <id>', desc: 'pass a gate that waits for you, or give a loop out of rounds more rounds (--rounds) in a run whose saved setting is wait; relaunches the kernel when none is running' },
     { name: 'add <runId>', desc: 'append steps, gates or loops to a v3 run (--steps <file.json> or --from-answer <step>); never changes what the run has; reopens a finished run' },
     { name: 'wait <runId> <id...>', desc: 'block until the named steps, gates or loops finish, fail, block or wait; print their facts and checked answers' },
@@ -1826,14 +1826,14 @@ const workflowTaskShowText = rich({
 const workflowStepText = rich({
   usage: 'bullswarm workflow step <command> ...',
   purpose: 'Act on one step of a workflow: restart a running step, run a failed or finished step again, '
-    + 'accept a failed step by your choice, or withdraw a step that has not started. These are the caller\'s answers: nothing '
+    + 'accept a failed step by your choice, or withdraw a step that is not running and has not finished. These are the caller\'s answers: nothing '
     + 'restarts, reruns, accepts, or withdraws a step on its own.',
   argsTitle: 'Commands',
   args: [
     { name: 'restart <runId> <step>', desc: 'stop the running step and run it again with its handoff' },
     { name: 'rerun <runId> <step>', desc: 'run a failed or finished step again with its last attempt\'s handoff; --avoid keeps it off pools and stays in the step\'s route' },
     { name: 'accept <runId> <step>', desc: 'accept a failed step, or a check\'s failing requirements, by your choice (--reason); dependents run; recorded as evidence "choice", never proof' },
-    { name: 'cancel <runId> <step>', desc: 'withdraw a step of a v3 run that has not started; it never runs and does not count toward the result' },
+    { name: 'cancel <runId> <step>', desc: 'withdraw a step of a v3 run that is not running and has not finished; it never runs and does not count toward the result' },
   ],
   options: [],
   safety: [
@@ -1850,9 +1850,9 @@ const workflowStepText = rich({
 
 const workflowStepCancelText = rich({
   usage: 'bullswarm workflow step cancel <runId> <step> [--with-dependents] [--wait <seconds>] [--json]',
-  purpose: 'Withdraw a step that has not started (pending, ready or blocked) from a v3 run, for example one '
+  purpose: 'Withdraw a step that is not running and has not finished (pending, ready or blocked) from a v3 run, for example one '
     + 'you added with workflow add and no longer need. It never runs, its status becomes removed, it does '
-    + 'not count toward the result, and its history stays. It is a plan revision (source step-cancel): the '
+    + 'not count toward the result, and its history (earlier attempts included) stays. It is a plan revision (source step-cancel): the '
     + 'running kernel applies it, or it is applied directly and the kernel relaunched. Withdrawing the last '
     + 'unfinished step lets the run finish.',
   args: [
@@ -1867,8 +1867,9 @@ const workflowStepCancelText = rich({
   safety: [
     'refused (exit 1, nothing written) on a step that is running (use step restart, or workflow cancel for the whole run), on a step that has already run, and on a finished run',
     'refused on a step in a loop, a loop\'s until step, an area reviewer, and a step a gate\'s when reads: a gate or loop never changes',
-    'refused when steps, gates or loops depend on it, naming each; with --with-dependents the dependent steps go too, but never a gate, a loop, or a step that has started; a remaining step\'s dependsOn is never edited',
+    'refused when steps, gates or loops depend on it, naming each; with --with-dependents the dependent steps go too, but never a gate, a loop, or a step that is running or has finished; a remaining step\'s dependsOn is never edited',
     'checked again when the kernel applies it: a step that started in between is not withdrawn and the run is unchanged',
+    'refused when it would leave the run with no step: bullswarm workflow cancel <runId> stops the whole run',
     'a withdrawn id is never used again: workflow add refuses it',
   ],
   examples: [
