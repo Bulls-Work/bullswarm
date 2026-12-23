@@ -18,6 +18,7 @@ import {
 } from './v2-state.js';
 import { V2_TERMINAL_STATUSES } from './status.js';
 import { clone } from '../lib/clone.js';
+import { underNodeTest } from '../lib/login-access.js';
 import { validateV2PlannerResponse, V2PlannerValidationError } from './v2-planner.js';
 import { recordGoalCaller, recordGoalProject } from './goal.js';
 import { callerIdentity } from '../lib/caller.js';
@@ -133,7 +134,7 @@ async function runV2Kernel({
   // within this many seconds (BULLSWARM_RESET_WAIT_MAX_SEC; 0 turns it off;
   // `bullswarm run` passes 0, its caller is waiting on it). Default 3 h: 37
   // of 70 named resets in the two weeks to 5 Dec were within it.
-  const resetWaitMaxMs = resetWaitLimitMs(dependencies.resetWaitMaxSec, parentEnv?.BULLSWARM_RESET_WAIT_MAX_SEC, { underTest: Boolean(process.env.NODE_TEST_CONTEXT) });
+  const resetWaitMaxMs = resetWaitLimitMs(dependencies.resetWaitMaxSec, parentEnv?.BULLSWARM_RESET_WAIT_MAX_SEC, { underTest: underNodeTest() });
   const resetSleep = dependencies.sleep ?? defaultResetSleep;
   const reconcileCurrentRun = dependencies.reconcileCurrentRun ?? reconcileRunState;
   // The soft time box reads this home's recorded attempts; tests pin both the

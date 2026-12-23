@@ -66,12 +66,20 @@ export function loginAccessRefusal({
   return `${what} (${path}) is in the account's real home folder`;
 }
 
-// Whether a Bullswarm started by a test has a stand-in home. The keychain does
-// not follow HOME, so there it would answer with the account's real login.
-export function testHasOwnHome({
-  accountHome = defaultAccountHome(), home = homedir(), testContext = Boolean(process.env.NODE_TEST_CONTEXT),
+// The one rule for "this is a node test": Node sets NODE_TEST_CONTEXT for
+// every process below `node --test`, also for a real Bullswarm that somebody's
+// own test starts. That Bullswarm (own command, the account's real home) is not
+// a test. Any other script, a stand-in home, or an unknown account home is.
+// The keychain follows the same rule: it does not follow HOME, so with a
+// stand-in home it would answer with the account's real login.
+export function underNodeTest({
+  env = process.env, argv1 = process.argv[1], packageRoot = PACKAGE_ROOT,
+  accountHome = defaultAccountHome(), home = homedir(),
 } = {}) {
-  return Boolean(testContext && accountHome && realPath(home) !== realPath(accountHome));
+  if (!env?.NODE_TEST_CONTEXT) return false;
+  if (!isBullswarmEntry(argv1, packageRoot)) return true;
+  if (!accountHome) return true;
+  return realPath(home) !== realPath(accountHome);
 }
 
 export class LoginAccessError extends Error {

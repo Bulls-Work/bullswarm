@@ -17,7 +17,7 @@ import { homedir, platform } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { retryAfterMsFromHeaders } from '../../meters/framework.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
-import { assertCliAccess, assertLoginAccess, testHasOwnHome } from '../../lib/login-access.js';
+import { assertCliAccess, assertLoginAccess, underNodeTest } from '../../lib/login-access.js';
 import {
   buildTranscriptIndex as buildClaudeTranscriptIndex,
   readTranscriptUsage as readClaudeTranscriptUsage,
@@ -207,7 +207,7 @@ export function readFromMacKeychain(service = DEFAULT_KEYCHAIN_SERVICE, { now = 
   // Only the real `security` command is guarded; an injected runner is a test's.
   if (run === execFileSync) {
     assertLoginAccess({ what: 'Reading the Claude login from the macOS keychain', keychain: true });
-    if (testHasOwnHome()) return null;
+    if (underNodeTest()) return null;
   }
   const cached = keychainCache.get(service);
   if (cached && now - cached.at < KEYCHAIN_CACHE_MS) return cached.value;
@@ -586,10 +586,10 @@ export function connectors(ctx = {}) {
     base.profile = { slug: null, configDir: launch.configDir, command: profileCommand(defaultDir, bin, homeDir) };
   };
   useDefault(defaultClaudeHome(homeDir));
-  // node:test (and MCP children it spawns) inherit NODE_TEST_CONTEXT. Do not
-  // scan the operator's real extra Claude homes unless the test injects
-  // `accounts` or `homeDir`.
-  if (env.NODE_TEST_CONTEXT && opts.accounts == null && opts.homeDir == null) {
+  // Under a node test, do not scan the operator's real extra Claude homes
+  // unless the test injects `accounts` or `homeDir`. A real Bullswarm that
+  // somebody's own test starts is no test (underNodeTest).
+  if (underNodeTest({ env }) && opts.accounts == null && opts.homeDir == null) {
     return [base];
   }
   if (opts.disabled === true) return [base];
