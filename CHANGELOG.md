@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `workflow watch` ends with exit 1 and says so when its run is deleted. It waited forever without a word.
 - The README and the guide work line by line for a newcomer: Getting started prints a small complete v3 `plan.json`, the complete program in Workflows is v3, the output path is the real one, and the sign-off rule fits a v3 run. A test checks every command and program they print against the program itself.
 - `setup --yes` no longer switches on an agent whose program is not installed. A folder such as `~/.codex`, which `integrate install` writes too, was enough, so the next job could go to a program that is not there. A pool already in use stays on, and `doctor` names an agent of which only the folder is there.
 - `doctor` warns when no pool's meter answers (it printed a tick for `0/6`) and counts readings from a sampler folder. `health` says how many outputs it judged. The first `setup` screen is no longer empty on a terminal that reports 0 rows.

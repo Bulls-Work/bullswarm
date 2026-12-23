@@ -1722,7 +1722,7 @@ const workflowWatchText = rich({
   ],
   safety: [
     'read-only — polls durable state/events on a timer; writes nothing',
-    'exits 0 if the run reaches a delivered status (or on --once), 1 if it reaches a non-delivered terminal status',
+    'exits 0 if the run reaches a delivered status (or on --once), 1 if it reaches a non-delivered terminal status or is deleted meanwhile',
     '--next exits 0 while the run continues or when it delivered, 1 when it ended without delivering or the kernel is not running',
     'for a V2 run, a --next exit that leaves the run going ends with `next: bullswarm workflow watch <shortId> --next --after <sequence> --since <iso>`; pause, terminal and interrupted exits keep their own outcome/next lines',
     '--classic --next is rejected with exit 2: --next only applies to event mode',
