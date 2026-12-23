@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While a worker runs, the preview in its `out-*.md` file is written at most every two seconds, and before the first answer it holds only the end of the worker's record (64,000 characters). It was the whole record, up to 32 MB, written again at every event: a worker that reads photos wrote about 20 MB a second. The final answer is not changed.
+
 ## 0.43.21 — First commands for a bare bullswarm, more forms of a printed key
 
 - A bare `bullswarm` (or `bullswarm setup`) on a machine that is already set up, called without a terminal or with `--yes`, now names the commands to start with: one job, its result, the pools, and `bullswarm --help`.
