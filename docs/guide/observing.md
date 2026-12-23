@@ -897,13 +897,14 @@ bytes per `response` event; a connector may raise or lower either in its
 `eventStream.capture` block (see [providers](../reference/providers.md)).
 
 The sink appends head records synchronously. Once a cap is exceeded, its
-in-memory tail is flushed to the sibling `.tail` segment every 32 events or
-2 seconds, whichever comes first; `close()` folds the head, marker, and tail
-back into the final JSONL file (or the marker-free stdout tail). If the kernel
-is killed outright (`SIGKILL`) the head records are already on disk and the
+in-memory tail is flushed to the sibling `.tail` segment at most once every
+2 seconds, however many events arrive; `close()` folds the head, marker, and
+tail back into the final JSONL file (or the marker-free stdout tail). If the
+kernel is killed outright (`SIGKILL`) the head records are already on disk and the
 final file holds them; whatever the tail segment had flushed stays in the
-orphan `.tail` sibling, which nothing reads back or folds in, and the events
-still in memory are lost.
+orphan `.tail` sibling, which the Step page still reads for a JSONL stream but
+nothing folds in, and the events still in memory (at most the last 2 seconds)
+are lost.
 
 `action show` reports the paths and the byte counts on every attempt, failed
 ones included, plus `handoff` on an attempt that inherited a predecessor:

@@ -440,8 +440,8 @@ bounded `stream-<actionId>-attempt-<n>.jsonl` file: head records, one
 `{"truncated":true,"dropped":<n>}` marker, then tail records. A connector with
 no event stream leaves a marker-free bounded
 `stdout-<actionId>-attempt-<n>.log` tail instead. The sink appends head records
-synchronously and flushes its in-memory tail to `.tail` every 32 events or 2
-seconds, whichever comes first; normal close folds the segments into the final
+synchronously and flushes its in-memory tail to `.tail` at most once every 2
+seconds, however many events arrive; normal close folds the segments into the final
 file. After a kernel `SIGKILL` the head is on disk in the final file, the
 flushed `.tail` sibling is left as an orphan that nothing folds back in, and
 the still-unflushed events are lost.

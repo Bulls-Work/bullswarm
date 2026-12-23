@@ -330,7 +330,7 @@ export function v2RunnerLiveness(state, { now = Date.now(), processAlive = isPro
   const pid = state.runner?.pid ?? null;
   const beat = Date.parse(state.runner?.lastHeartbeatAt ?? '');
   // Runs started before kernels recorded a heartbeat carry no pid to check. A
-  // live V2 kernel rewrites state.json on every event and about once a second
+  // live V2 kernel rewrites state.json on every event and every few seconds
   // while an agent streams, so a long silence is the only evidence available.
   // The threshold is deliberately generous: being wrong here would call a
   // working run dead.

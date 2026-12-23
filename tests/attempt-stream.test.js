@@ -17,6 +17,7 @@ import {
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const STAMP = '2026-09-17T00:00:00.000Z';
+const WINDOW_MS = 2000; // the shortest time between two writes of a `.tail` file
 
 function tmp() {
   const dir = mkdtempSync(join(tmpdir(), 'bullswarm-attempt-stream-'));
@@ -235,7 +236,8 @@ test('a kernel SIGKILL after the first event still leaves that event on disk', {
   } finally { cleanup(); }
 });
 
-test('over the cap the tail segment flushes on the bounded cadence and close folds head, marker and tail', { timeout: 20_000 }, async () => {
+test('over the cap the tail segment flushes by time only and close folds head, marker and tail', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dir, cleanup } = tmp();
   try {
     const streamFile = join(dir, 'stream.jsonl');
@@ -246,9 +248,9 @@ test('over the cap the tail segment flushes on the bounded cadence and close fol
         kind: 'tool', status: 'completed', summary: `cmd-${String(i).padStart(3, '0')}`,
       });
     }
-    // The cadence counts events after the head fills; this many events is
-    // enough to cross the 32-event flush boundary regardless of line width.
-    assert.ok(existsSync(`${streamFile}.tail`), 'the tail segment flushes every 32 events over the cap');
+    assert.ok(!existsSync(`${streamFile}.tail`), 'the number of events never writes the segment');
+    t.mock.timers.tick(WINDOW_MS);
+    assert.match(readFileSync(`${streamFile}.tail`, 'utf8'), /cmd-080/, 'one window later a killed kernel leaves the newest event');
     const stats = sink.close();
     assert.ok(!existsSync(`${streamFile}.tail`), 'close removes the segment');
     const { raw, rows } = parseJsonl(streamFile);
@@ -259,7 +261,35 @@ test('over the cap the tail segment flushes on the bounded cadence and close fol
   } finally { cleanup(); }
 });
 
-test('a stdout log over the cap also flushes a tail segment a SIGKILL can still find', { timeout: 20_000 }, async () => {
+test('a steady stream writes the tail segment once per window, each time up to the newest event', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dir, cleanup } = tmp();
+  try {
+    const streamFile = join(dir, 'stream.jsonl');
+    const sink = createAttemptStreamSink({ streamFile, capBytes: 900, now: () => STAMP });
+    const onDisk = () => (existsSync(`${streamFile}.tail`) ? readFileSync(`${streamFile}.tail`, 'utf8') : null);
+    const newest = () => JSON.parse(onDisk().trim().split('\n').at(-1)).seq;
+    let writes = 0;
+    let before = null;
+    let sent = 0;
+    // 100 events a second for five windows.
+    for (let ms = 0; ms < WINDOW_MS * 5; ms += 10) {
+      sent += 1;
+      sink.event({ source: 'stdout', providerType: 't', kind: 'tool', status: 'completed', summary: `cmd-${sent}` });
+      t.mock.timers.tick(10);
+      const now = onDisk();
+      if (now !== before) { writes += 1; before = now; assert.equal(newest(), sent); }
+    }
+    assert.ok(writes >= 4 && writes <= 5, `${writes} writes in five windows`);
+    sink.close();
+    t.mock.timers.tick(WINDOW_MS);
+    assert.ok(!existsSync(`${streamFile}.tail`), 'nothing is written after close');
+    assert.equal(parseJsonl(streamFile).rows.at(-1).seq, sent);
+  } finally { cleanup(); }
+});
+
+test('a stdout log over the cap also flushes a tail segment a SIGKILL can still find', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { dir, cleanup } = tmp();
   try {
     const stdoutFile = join(dir, 'stdout.log');
@@ -267,9 +297,9 @@ test('a stdout log over the cap also flushes a tail segment a SIGKILL can still 
     sink.stdout('HEAD-MARK\n');
     for (let i = 0; i < 32; i += 1) sink.stdout('x'.repeat(200));
     sink.stdout('\nTAIL-MARK\n');
-    assert.ok(existsSync(`${stdoutFile}.tail`), 'the flushed segment exists');
-    const segment = readFileSync(`${stdoutFile}.tail`, 'utf8');
-    assert.match(segment, /x/);
+    assert.ok(!existsSync(`${stdoutFile}.tail`), 'the number of chunks never writes the segment');
+    t.mock.timers.tick(WINDOW_MS);
+    assert.match(readFileSync(`${stdoutFile}.tail`, 'utf8'), /TAIL-MARK/);
     const stats = sink.close();
     assert.ok(!existsSync(`${stdoutFile}.tail`), 'close removes the segment');
     const body = readFileSync(stdoutFile, 'utf8');
