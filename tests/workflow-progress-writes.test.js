@@ -121,7 +121,7 @@ test('a computer clock that jumps back an hour does not stop the progress writes
   });
 });
 
-test('a progress write that fails is tried again after five seconds, not at every event', async (t) => {
+test('a progress write that fails is tried again after five seconds, not at every event', { skip: process.getuid?.() === 0 && 'root ignores file modes' }, async (t) => {
   await threeBusySteps(t, ({ steps, wait, writes, attempt, runDir }) => {
     const fails = (call) => { try { call(); return 0; } catch (error) { assert.equal(error.code, 'EACCES'); return 1; } };
     let tries = 0;
