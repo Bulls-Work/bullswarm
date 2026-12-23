@@ -366,6 +366,22 @@ test('compact heartbeat separates semantic quiet from live agent output', async 
   } finally { f.cleanup(); }
 });
 
+test('a classic watch prints the waiting actions in one heartbeat once its interval has passed', async () => {
+  const f = v2Fixture({ shortId: 'bea234' });
+  let nowMs = f.nowMs;
+  const watch = startWatch(f, { classic: true, heartbeatMs: 60_000, intervalMs: 10, now: () => nowMs });
+  try {
+    await waitUntil(() => watch.lines().length === 1, `no first line: ${watch.output}`);
+    f.emit('attempt.agent_action', { actionId: 'write-report' });
+    f.emit('attempt.agent_action', { actionId: 'write-report' });
+    await sleep(350);
+    assert.equal(watch.lines().length, 1, `an action woke it: ${watch.output}`);
+    nowMs += 60_000;
+    await waitUntil(() => /♡.*2 new events/.test(watch.output), `no heartbeat: ${watch.output}`);
+    assert.equal(watch.lines().length, 2);
+  } finally { await settleWatch(f, watch); f.cleanup(); }
+});
+
 test('a live workflow.completed event delivers the terminal status', async () => {
   const f = v2Fixture({ shortId: 'evt234' });
   try {

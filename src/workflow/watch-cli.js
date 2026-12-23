@@ -23,6 +23,7 @@ import { presentationStageStatus, projectV2DependencyStages } from './v2-present
 import { endedOutcomeText, isDeliveredWorkflowStatus } from './status.js';
 import { deserializeV2ResultEnvelope, formatV2HandbackLines, formatV2ProofLabel, formatV2ProofLine, summarizeV2Result } from './v2-outcome.js';
 import { createStaleProbe } from '../lib/stale.js';
+import { runGoneCheck } from './run-gone.js';
 import { advanceStaleEpisode, staleEpisodeSeenAt, staleEvent, staleLevelAt } from '../lib/stale-episodes.js';
 import { declaredEvidence, NEEDS_YOU_LABELS } from './step-vocabulary.js';
 import { needsYouFacts, needsYouJson, renderNeedsYou } from './needs-you.js';
@@ -264,9 +265,6 @@ const RUN_ID_PATTERN = /^wf-[a-z0-9]+-[a-f0-9]{6}$/;
 // kernel lives but has not written state.json), when no --timeout is given.
 // Past it the watch exits 0 with a relaunch line, like --timeout.
 export const STARTING_WAIT_MS = 10 * 60_000;
-
-// How long state.json may be missing before a watch takes the run as deleted.
-const RUN_GONE_AFTER_MS = 1000;
 
 // A freshly launched detached run may not have written state.json yet when a
 // watcher attaches (goal --watch hands off immediately). waitForRunMs bounds
@@ -1373,7 +1371,7 @@ export async function runWorkflowWatch(bullswarmDir, token, {
   let attached = false;
   // A watch that waited for the run to start has spent part of --timeout.
   let startedMs = resolved.waitedForStart ? watchBeganMs : null;
-  let goneSinceMs = null;
+  const gone = runGoneCheck(statePath);
   while (true) {
     // A verb or kernel that found the state invalid left a marker: say so and
     // stop rather than wait for an outcome. Watch never validates by itself.
@@ -1381,16 +1379,11 @@ export async function runWorkflowWatch(bullswarmDir, token, {
     if (invalid) { console.error(invalidStateLine(resolved.shortId ?? resolved.runId, invalid)); return 1; }
     const state = withV2Cancellation(readJson(statePath), resolved.runDir);
     // `workflow runs delete` took the run away: nothing will ever happen here.
-    // Real time, not `now`: it bounds a missing file, not the run.
-    if (state || existsSync(statePath)) goneSinceMs = null;
-    else {
-      goneSinceMs ??= Date.now();
-      if (Date.now() - goneSinceMs >= RUN_GONE_AFTER_MS) {
-        const reason = 'the run was deleted while it was watched';
-        if (jsonl) output.write(`${JSON.stringify({ type: 'deleted', runId: resolved.runId, shortId: resolved.shortId ?? null, sequence: priorSequence, reason })}\n`);
-        else output.write(`${glyphs().fail} ${resolved.shortId ?? resolved.runId} · ${reason}\n`);
-        return 1;
-      }
+    if (gone() && !state) {
+      const reason = 'the run was deleted while it was watched';
+      if (jsonl) output.write(`${JSON.stringify({ type: 'deleted', runId: resolved.runId, shortId: resolved.shortId ?? null, sequence: priorSequence, reason })}\n`);
+      else output.write(`${glyphs().fail} ${resolved.shortId ?? resolved.runId} · ${reason}\n`);
+      return 1;
     }
     if (state) {
       const nowMs = now();
@@ -1647,7 +1640,7 @@ export async function runWorkflowWatch(bullswarmDir, token, {
         return 0;
       }
     }
-    await new Promise((resolve) => setTimeout(resolve, pollDelayMs(intervalMs)));
+    await new Promise((resolve) => setTimeout(resolve, gone.soon(pollDelayMs(intervalMs))));
   }
 }
 
