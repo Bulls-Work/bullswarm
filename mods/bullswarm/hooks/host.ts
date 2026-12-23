@@ -4,6 +4,7 @@ import type {
   ProcessRunInit,
   ProcessRunResult,
   SessionUsage,
+  UiOpenResult,
 } from 'claude-code'
 
 /**
@@ -21,6 +22,6 @@ export type Host = {
   invalidate: (event: 'ui.render' | 'prompt.context') => void
   log: (text: string) => void
   toast: (text: string) => void
-  openPane: (pane: PaneOpenArgs) => Promise<void>
+  openPane: (pane: PaneOpenArgs) => Promise<UiOpenResult>
   closePane: (pane: PaneCloseArgs) => Promise<void>
 }
