@@ -63,7 +63,7 @@ function inlineKeyStart(text, cut) {
   if (first === count) return null;
   // What a cut left of the row before; after a quote it is a word.
   if (cut && first === 1 && opened < 0) {
-    const rest = row(0);
+    const rest = row(0); // may set `opened`
     if (opened < 0 && KEY_ONLY.test(rest) && mixed(rest)) first = 0;
   }
   const above = parts.slice(0, first * 2).join('').length;
