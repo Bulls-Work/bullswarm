@@ -1,7 +1,7 @@
 {
   "name": "bullswarm",
-  "version": "0.1.0",
-  "description": "Bullswarm as a Claude Mod: live subscription meters for every installed coding-agent CLI above the prompt, quota-aware routing of Claude's own subagents to whichever pool has surplus, a verdict note on every bullswarm command the model runs, a /bullswarm command, and $.bullswarm for other plugins.",
+  "version": "0.2.0",
+  "description": "Bullswarm as a Claude Mod: live subscription meters for every installed coding-agent CLI above the prompt, quota-aware routing of Claude's own subagents to whichever pool has surplus (off until you type /bullswarm on), a verdict note on every bullswarm command the model runs, a /bullswarm command, and $.bullswarm for other plugins.",
   "author": {
     "name": "cowcow02"
   },

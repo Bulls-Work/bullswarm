@@ -2849,8 +2849,8 @@ const signInFailure = { ok: false, failureKind: 'auth', why: 'OAuth session expi
 test('failure rule: after a sign-in failure the retry takes another pool on the same model before another vendor', async () => {
   const pools = () => [
     claudePool('claude-code', 'claude-opus-5-5'),
-    claudePool('claude-code:kipwise', 'claude-opus-5-5', { pace: -40 }),
-    claudePool('claude-code:wati', 'claude-sonnet-5', { pace: 50 }),
+    claudePool('claude-code:kestrel', 'claude-opus-5-5', { pace: -40 }),
+    claudePool('claude-code:wren', 'claude-sonnet-5', { pace: 50 }),
     grokPool(),
   ];
   // Left to pace alone, the retry would go to grok.
@@ -2859,7 +2859,7 @@ test('failure rule: after a sign-in failure the retry takes another pool on the 
     pools: pools(), preferredPool: 'claude-code', refreshPools: async () => pools(),
   });
   assert.equal(result.ok, true);
-  assert.deepEqual(pickedPools(result), ['claude-code', 'claude-code:kipwise']);
+  assert.deepEqual(pickedPools(result), ['claude-code', 'claude-code:kestrel']);
   assert.equal(result.attempts[1].model, 'claude-opus-5-5');
   assert.match(result.attempts[1].routeWhy, /retry kept to pools running the same model as the failed attempt \(claude-opus-5-5\)/);
   assert.deepEqual(core.pools, {}, 'the preference is not stored');
@@ -2868,19 +2868,19 @@ test('failure rule: after a sign-in failure the retry takes another pool on the 
 test('failure rule: with no other pool on the same model the retry takes the same model family, then any pool', async () => {
   const family = () => [
     claudePool('claude-code', 'claude-opus-5-5'),
-    claudePool('claude-code:kipwise', 'claude-opus-5', { pace: -40 }),
-    claudePool('claude-code:wati', 'claude-sonnet-5', { pace: 50 }),
+    claudePool('claude-code:kestrel', 'claude-opus-5', { pace: -40 }),
+    claudePool('claude-code:wren', 'claude-sonnet-5', { pace: 50 }),
     grokPool(),
   ];
   const first = await ruleDispatch([signInFailure, good], {
     pools: family(), preferredPool: 'claude-code', refreshPools: async () => family(),
   });
-  assert.deepEqual(pickedPools(first.result), ['claude-code', 'claude-code:kipwise']);
+  assert.deepEqual(pickedPools(first.result), ['claude-code', 'claude-code:kestrel']);
   assert.match(first.result.attempts[1].routeWhy, /the same model family as the failed attempt/);
   // Nothing of the same family left: pace alone picks among the rest.
   const rest = () => [
     claudePool('claude-code', 'claude-opus-5-5'),
-    claudePool('claude-code:wati', 'claude-sonnet-5', { pace: 50 }),
+    claudePool('claude-code:wren', 'claude-sonnet-5', { pace: 50 }),
     grokPool(),
   ];
   const second = await ruleDispatch([signInFailure, good], {
@@ -2891,16 +2891,16 @@ test('failure rule: with no other pool on the same model the retry takes the sam
 });
 
 test('failure rule: the router\'s 5-hour wall and near-limit order come before the retry\'s same-model preference', async () => {
-  // claude-code:kipwise runs the failed model but is near its 5-hour limit,
+  // claude-code:kestrel runs the failed model but is near its 5-hour limit,
   // then forecast past its 5-hour wall; grok is behind pace. The router over
-  // the whole list puts kipwise last, so the retry does too. (The forecast
+  // the whole list puts kestrel last, so the retry does too. (The forecast
   // comes from the meters; the router is handed it here.)
-  const forecastPastWall = (lane, list, options) => pickPool(lane, list.map((pool) => (pool.name === 'claude-code:kipwise'
+  const forecastPastWall = (lane, list, options) => pickPool(lane, list.map((pool) => (pool.name === 'claude-code:kestrel'
     ? { ...pool, fiveHourUsedPct: 90, projectedFiveHourPct: 130 } : pool)), options);
   for (const [extra, dependencies] of [[{ fiveHourUsedPct: 90 }, {}], [{}, { pickPool: forecastPastWall }]]) {
     const pools = () => [
       claudePool('claude-code', 'claude-opus-5-5'),
-      claudePool('claude-code:kipwise', 'claude-opus-5-5', { pace: 50, ...extra }),
+      claudePool('claude-code:kestrel', 'claude-opus-5-5', { pace: 50, ...extra }),
       grokPool({ pace: 10 }),
     ];
     const whole = (dependencies.pickPool ?? pickPool)('build', pools().slice(1), { effortTier: 'low' });
@@ -2914,13 +2914,13 @@ test('failure rule: the router\'s 5-hour wall and near-limit order come before t
   // With every same-model pool within its limits the preference still holds.
   const healthy = () => [
     claudePool('claude-code', 'claude-opus-5-5'),
-    claudePool('claude-code:kipwise', 'claude-opus-5-5', { pace: 50, fiveHourUsedPct: 10 }),
+    claudePool('claude-code:kestrel', 'claude-opus-5-5', { pace: 50, fiveHourUsedPct: 10 }),
     grokPool({ pace: 60 }),
   ];
   const { result } = await ruleDispatch([signInFailure, good], {
     pools: healthy(), preferredPool: 'claude-code', refreshPools: async () => healthy(),
   });
-  assert.deepEqual(pickedPools(result), ['claude-code', 'claude-code:kipwise']);
+  assert.deepEqual(pickedPools(result), ['claude-code', 'claude-code:kestrel']);
 });
 
 test('retryPoolTiers orders same model, then same family, then the rest', () => {

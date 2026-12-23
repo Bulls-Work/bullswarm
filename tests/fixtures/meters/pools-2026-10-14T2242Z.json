@@ -83,7 +83,7 @@
    }
   },
   {
-   "name": "claude-code:kipwise",
+   "name": "claude-code:kestrel",
    "enabled": true,
    "costRank": 4,
    "lanes": [
@@ -142,8 +142,8 @@
     "records": []
    },
    "meterSnapshot": {
-    "pool": "claude-code:kipwise",
-    "login": "kipwise",
+    "pool": "claude-code:kestrel",
+    "login": "kestrel",
     "captured_at": "2026-10-14T22:42:20Z",
     "checked_at": "2026-10-14T22:42:24Z",
     "source": "bullswarm-forced",
@@ -160,7 +160,7 @@
    }
   },
   {
-   "name": "claude-code:wati",
+   "name": "claude-code:wren",
    "enabled": true,
    "costRank": 4,
    "lanes": [
@@ -229,8 +229,8 @@
     ]
    },
    "meterSnapshot": {
-    "pool": "claude-code:wati",
-    "login": "wati",
+    "pool": "claude-code:wren",
+    "login": "wren",
     "captured_at": "2026-10-14T22:42:15Z",
     "checked_at": "2026-10-14T22:42:24Z",
     "source": "statusline",

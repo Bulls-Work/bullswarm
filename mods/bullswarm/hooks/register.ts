@@ -26,7 +26,7 @@ import {
   nextRefreshNote,
   rungErrorText,
 } from './pools'
-import { argvOf, decide, type AgentArgs } from './route'
+import { argvOf, decide, routingOn, type AgentArgs } from './route'
 import { aliasesOf, displayNames, withDisplayNames } from './names'
 import { parseOverview, type OverviewLine } from './overview'
 import { type PaneScroll, paneView } from './pane'
@@ -181,7 +181,7 @@ export function register(on: On, options: PluginOptions = {}) {
   let rungsBy: 'tier' | 'pool' = 'tier'
   let promptPreview: string[] = []
   let paneScroll: PaneScroll | null = null
-  let autoRoute = true
+  let autoRoute = routingOn(undefined)
   let inflight = 0
   let lastError: string | null = null
   let ready: Promise<unknown> = Promise.resolve()
@@ -579,8 +579,7 @@ export function register(on: On, options: PluginOptions = {}) {
 
     depth = await $.env.get('BULLSWARM_DEPTH').catch(() => undefined)
 
-    const stored = await $.store.get(STORE_AUTO_ROUTE).catch(() => undefined)
-    if (typeof stored === 'boolean') autoRoute = stored
+    autoRoute = routingOn(await $.store.get(STORE_AUTO_ROUTE).catch(() => undefined))
 
     // Where the packaged skill already owns `/bullswarm`, the engine refuses
     // the registration and the command.run hook below still answers the

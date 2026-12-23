@@ -402,7 +402,7 @@ export function fiveHourFromReading(reading, nowMs = Date.now()) {
   const raw = reading?.fiveHourResetsAt ?? raw5h?.resets_at ?? null;
   const resetsMs = typeof raw === 'string' ? Date.parse(raw) : NaN;
   // The reading's window has reset since it was taken (seen 2026-10-14
-  // 23:00:41Z: a 22:58 reading of kipwise at 76% with resets_at 23:00 kept it
+  // 23:00:41Z: a 22:58 reading of kestrel at 76% with resets_at 23:00 kept it
   // NEAR-5H-LIMIT): until a new reading lands it is 0% of a fresh window,
   // whose reset nobody has reported yet. A sampler may blank the number at that
   // moment and keep the past reset (`window_reset`, seen 2026-12-22

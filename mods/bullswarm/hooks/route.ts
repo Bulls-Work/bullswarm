@@ -25,6 +25,15 @@ const LANE_OF: Record<string, BullswarmLane> = {
   Plan: 'analyze',
 }
 
+/**
+ * Whether Agent calls may leave the session. Off until the person turns it
+ * on: a routed helper runs with the account's rights. `stored` is the saved
+ * choice, or undefined when none was ever made.
+ */
+export function routingOn(stored: unknown): boolean {
+  return stored === true
+}
+
 export type RouteDecision =
   | { route: true; lane: BullswarmLane; task: string }
   | { route: false; reason: string }

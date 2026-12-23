@@ -9,12 +9,12 @@ import { clearPoolLabelCache, setPoolLabel, withPoolLabels } from '../src/lib/po
 test('a label renames only the whole pool id, never a longer pool that starts with it', () => {
   const home = mkdtempSync(join(tmpdir(), 'bullswarm-labels-'));
   try {
-    setPoolLabel(home, 'claude-code', 'claude-personal', ['claude-code', 'claude-code:wati', 'claude-code:kipwise']);
-    setPoolLabel(home, 'claude-code:wati', 'claude-code:w', ['claude-code', 'claude-code:wati', 'claude-code:kipwise']);
+    setPoolLabel(home, 'claude-code', 'claude-personal', ['claude-code', 'claude-code:wren', 'claude-code:kestrel']);
+    setPoolLabel(home, 'claude-code:wren', 'claude-code:w', ['claude-code', 'claude-code:wren', 'claude-code:kestrel']);
     clearPoolLabelCache(home);
     assert.equal(
-      withPoolLabels('OK [claude-code:kipwise] · claude-code:wati busy · claude-code held. route: claude-code only', home),
-      'OK [claude-code:kipwise] · claude-code:w busy · claude-personal held. route: claude-personal only',
+      withPoolLabels('OK [claude-code:kestrel] · claude-code:wren busy · claude-code held. route: claude-code only', home),
+      'OK [claude-code:kestrel] · claude-code:w busy · claude-personal held. route: claude-personal only',
     );
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

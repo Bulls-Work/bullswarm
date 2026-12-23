@@ -506,7 +506,7 @@ const poolsText = rich({
   ],
   examples: [
     { cmd: 'bullswarm pools --force' },
-    { cmd: 'bullswarm pools --json --force --pool grok,claude-code:kipwise', note: 'a sampler refreshing just the pools it has no other source for' },
+    { cmd: 'bullswarm pools --json --force --pool grok,claude-code:kestrel', note: 'a sampler refreshing just the pools it has no other source for' },
     { cmd: 'bullswarm pools --json', note: 'the same facts, with each pool\'s meter snapshot and spend rates' },
     { cmd: 'bullswarm pools --json --max-age 60', note: 'a status line: the shared answer, rebuilt at most once a minute across every caller' },
   ],
@@ -607,7 +607,7 @@ const capsSetText = rich({
     'writes only caps.json under $BULLSWARM_HOME',
     'a step already running keeps running; a lower cap holds back the next ones',
   ],
-  examples: [{ cmd: 'bullswarm caps set wati-lead 2 --cwd /Users/me/Repo/wati' }],
+  examples: [{ cmd: 'bullswarm caps set wren-lead 2 --cwd /Users/me/Repo/wren' }],
   next: 'bullswarm caps to see it applied.',
 });
 
@@ -637,7 +637,7 @@ const capsClearText = rich({
   args: [{ name: '<group>', desc: 'the caller group to uncap' }],
   options: [{ flag: '--pool <pool>', desc: 'remove this pool\'s cap instead' }, { flag: '--json', desc: 'machine-readable result' }],
   safety: ['writes only caps.json under $BULLSWARM_HOME'],
-  examples: [{ cmd: 'bullswarm caps clear wati-lead' }, { cmd: 'bullswarm caps clear --pool claude-code:w' }],
+  examples: [{ cmd: 'bullswarm caps clear wren-lead' }, { cmd: 'bullswarm caps clear --pool claude-code:w' }],
   next: 'bullswarm caps to see what is left.',
 });
 
@@ -820,7 +820,7 @@ const strategyHoldText = rich({
     'with --allow-pinned, any caller who pins the pool spends its quota during the hold; plan validate and workflow goal refuse a pinned program only under a plain hold',
   ],
   examples: [
-    { cmd: 'bullswarm strategy hold command-code --until 2026-10-16T12:00:00Z --reason "Kipwise #767 review" --yes' },
+    { cmd: 'bullswarm strategy hold command-code --until 2026-10-16T12:00:00Z --reason "Kestrel #767 review" --yes' },
     { cmd: 'bullswarm strategy hold command-code --until 3d --reason "pinned work only" --allow-pinned --yes' },
   ],
   next: 'bullswarm pools to see the hold; strategy unhold <pool> --yes ends it early.',
@@ -840,7 +840,7 @@ const strategySetReserveText = rich({
   args: [{ name: '<pool>', desc: 'pool id or label' }, { name: '<pct|off>', desc: 'share of the window to keep, 0 < pct < 100; off (or 0) clears it' }],
   options: [{ flag: '--window', desc: 'which window the reserve covers', default: 'all' }, { flag: '--yes', desc: 'required approval' }],
   safety: ['changes routing immediately for new dispatches'],
-  examples: [{ cmd: 'bullswarm strategy set-reserve claude-code:kipwise 40 --window 5h --yes', note: 'keep 40% of each 5h window for the seat\'s owner' }],
+  examples: [{ cmd: 'bullswarm strategy set-reserve claude-code:kestrel 40 --window 5h --yes', note: 'keep 40% of each 5h window for the seat\'s owner' }],
   next: 'bullswarm pools shows `reserve 40% (5h)` and, once reached, `at reserve`.',
 });
 const strategySetLanesText = rich({

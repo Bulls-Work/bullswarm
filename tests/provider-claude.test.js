@@ -161,11 +161,11 @@ test('CLAUDE_CONFIG_DIR set, even to the default home, means the hashed keychain
   // `-<first 8 hex of sha256(path)>`. The vector is a real default home.
   assert.equal(keychainServiceForLaunchEnv({}), 'Claude Code-credentials');
   assert.equal(
-    keychainServiceForLaunchEnv({ CLAUDE_CONFIG_DIR: '/Users/cowcow02/.claude' }),
+    keychainServiceForLaunchEnv({ CLAUDE_CONFIG_DIR: '/Users/me/.claude' }),
     'Claude Code-credentials-2aca4d02',
   );
   // The default home is launched without the variable, so it keeps the plain entry.
-  assert.equal(claudeHomeLaunch('/Users/cowcow02/.claude', '/Users/cowcow02').keychainService, 'Claude Code-credentials');
+  assert.equal(claudeHomeLaunch('/Users/me/.claude', '/Users/me').keychainService, 'Claude Code-credentials');
   assert.equal(profileCommand('/home/me/.claude', 'claude', '/home/me'), 'env -u CLAUDE_CONFIG_DIR claude');
 });
 

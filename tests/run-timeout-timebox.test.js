@@ -1,4 +1,4 @@
-// `bullswarm run --timeout 540` killed claude-code:wati workers at 540 s while
+// `bullswarm run --timeout 540` killed claude-code:wren workers at 540 s while
 // their task told them "Time box: 20 minutes" (5 attempts on 4 Dec, failure
 // sweep mitvr2): the soft box ignored the hard limit, so the worker planned
 // for 20 minutes and never reached its wrap-up or report. The box is now

@@ -55,7 +55,7 @@ export function renderDashboardPage(model, options = {}) {
   if (labels.size) {
     const ordered = [...labels].sort((a, b) => b[0].length - a[0].length);
     const signature = ordered.map(([pool, label]) => `${pool}\u0000${label}`).join('\u0001');
-    // Whole pool ids only: a label for `claude-code` leaves `claude-code:amanda` alone.
+    // Whole pool ids only: a label for `claude-code` leaves `claude-code:aurora` alone.
     const replace = (text) => relabelPoolIds(text, ordered);
     // The dashboard paints several times a second and most of the model (the
     // rollup index, the cached aggregates, the active rows between refreshes)

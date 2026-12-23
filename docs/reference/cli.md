@@ -416,10 +416,10 @@ Concurrency caps: how many steps one caller (a lead) may have running at once, a
 
 ```bash
 bullswarm caps                                          # what is capped, running and queued now
-bullswarm caps set wati-lead 2 --cwd /Users/me/Repo/wati  # a lead: at most 2 steps at once
+bullswarm caps set wren-lead 2 --cwd /Users/me/Repo/wren  # a lead: at most 2 steps at once
 bullswarm caps set-pool claude-code:w 8                 # backstop: at most 8 attempts on the pool
 bullswarm caps set-default 3                            # each caller no group matches, alone
-bullswarm caps clear wati-lead                          # or: caps clear --pool claude-code:w
+bullswarm caps clear wren-lead                          # or: caps clear --pool claude-code:w
 ```
 
 Which caller a step belongs to is decided at launch, in this order: `--caller <name>` on `run` / `workflow goal` (or `BULLSWARM_CALLER`), then a herdr pane listed with `--pane`, then the longest `--cwd` prefix that holds the launch directory. A worker's own nested run (`BULLSWARM_DEPTH` set) is never capped, so it cannot wait on the slot its parent holds. Every step of a workflow counts, and one step holds its slot through all of its attempts and retries. A lowered cap never stops a running step; it holds back the next ones. `run --no-wait` and `workflow goal --no-wait` refuse at launch (exit 1) instead of queueing when the caller has no free slot; `run --no-wait` also refuses inside the slot check itself (failure kind `capped`) if the slot was taken after launch.
