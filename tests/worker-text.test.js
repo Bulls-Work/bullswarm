@@ -225,11 +225,15 @@ test('runs list cleans a goal before cutting it, so the columns stay in line', (
 test('the end of a private key alone is hidden with the rows above it, also behind a log prefix', () => {
   const end = '-----END OPENSSH PRIVATE KEY-----';
   const row = 'b3BlbnNzaC1rZXktdjEA'.repeat(3);
-  assert.equal(hideKeys(`${row.slice(0, 9)}\n${row}\n${row}\nabc=\n${end}\ndone`), '[hidden key]\ndone');
+  assert.equal(hideKeys(`Results\n2024\n${row}\n${row}\nabc=\n${end}FAILED\ndone`), 'Results\n2024\n[hidden key]FAILED\ndone');
   assert.equal(hideKeys(`${row}\r\n${row}\r\nabc=\r\n${end}\r\ndone`), '[hidden key]\ndone');
   for (const prefix of ['| ', 'web-1  | ', '[check] ', '2026-12-23T19:00:00Z ', '    ']) {
     assert.equal(hideKeys(['up', row, row, 'abc=', end, 'done'].map((line) => prefix + line).join('\n')), `${prefix}up\n${prefix}[hidden key]\n${prefix}done`);
   }
+  assert.equal(hideKeys(`12:00:01 ${row}\n12:00:01 abc=\n12:00:02 ${end}`), '12:00:02 [hidden key]');
+  assert.equal(hideKeys(`${row}\nabcd\n=njUN\n-----END PGP PRIVATE KEY BLOCK-----`), '[hidden key]');
+  assert.equal(hideKeys(`a\n-----BEGIN PGP PRIVATE KEY BLOCK-----\n\n${row}\n-----END PGP PRIVATE KEY BLOCK-----\nb`), 'a\n[hidden key]\nb');
+  assert.equal(hideKeys(`log: see\\n${row}\\n${end}`), 'log: see\\n[hidden key]');
   assert.equal(hideKeys(`note\n{"key":"${row}\\n${row}\\nabc=\\n${end}\\n", next`), 'note\n{"key":"[hidden key]\\n", next');
 });
 
@@ -243,6 +247,9 @@ test('ordinary lines near the END mark of a private key stay', () => {
     `commit ${sha}\n${end}`,
     `sha ${sha} ${end}`,
     `Results\n${end}`,
+    `  received: ${sha}${sha}\n  expected: ${end}`,
+    `SHA=${sha}\n    ${end}`,
+    `digest:\n${sha}${sha}\nthe file must end with ${end}`,
   ]) assert.equal(hideKeys(text), text);
   assert.equal(hideKeys(`Results\n${'A'.repeat(64)}\n${end}`), 'Results\n[hidden key]');
   const start = Date.now();

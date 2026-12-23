@@ -26,7 +26,7 @@ bullswarm run --lane analyze --add-dir . --json "List every TODO in src/ with fi
 | `answer` | with `--answer-schema`: the JSON the worker wrote (kept even when it breaks the schema); `null` otherwise |
 | `answerCheck` | with `--answer-schema`: `{ ok, errors, file }`; `null` otherwise |
 | `citations` | with `--answer-schema` and an answer that passed: `{ checked, total, resolved, bad: [{ cite, why }] (at most 10), why? }`, the answer's `path:LINE` citations; `null` when none were checked (a failed answer, `--no-citation-check`). A cite that does not resolve fails the run as `bad-citation` |
-| `notDone` | `{ count, items }` when the worker's report listed unfinished items under `## Not done` (every item counted, the first five kept, each at most 160 characters); `null` otherwise. A fact beside `ok`, which it never changes; the text verdict prints `worker left N items not done: …` |
+| `notDone` | `{ count, items }` when the worker's report listed unfinished items under `## Not done` (every item counted, the first five kept, each at most 160 characters); `null` otherwise. A fact beside `ok`, which it never changes; the text verdict prints `worker left N items not done: …`, unless it prints the worker's whole answer, which lists them |
 | `failedChecks` | only when a check failed the job: up to three `{ check, why, tail, log }`, `tail` the last twelve lines the check printed, `log` the file with all of its output |
 | `changedFiles` | only when the job did not succeed and its attempts changed files: their paths; the files stay as they are |
 | `checkNotRun` | `true` only when the job failed before its `--check` ran |

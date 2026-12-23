@@ -7,7 +7,7 @@
 const HIDDEN = '[hidden key]';
 
 const KEY_PATTERNS = [
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g,
   /\bsk-ant-[A-Za-z0-9_-]{20,}/g,
   // A key has a digit: a long kebab-case name such as sk-learn-... stays.
   /\bsk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{20,}/g,
@@ -19,9 +19,9 @@ const KEY_PATTERNS = [
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/g,
 ];
 
-const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;
+const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/;
 const KEY_CHAR = /[A-Za-z0-9+/=]/;
-const KEY_ONLY = /^[A-Za-z0-9+/=]+\s*$/;
+const KEY_ONLY = /^[A-Za-z0-9+/=]+$/;
 const KEY_ROW = 40;
 
 // Where the run of key characters that ends at `end` starts.
@@ -44,15 +44,21 @@ function inlineKeyStart(text) {
     // The letter of the break before it is no part of the key.
     if (text[start - 1] === '\\' && /[rn]/.test(text[start])) start += 1;
     if (start >= stop) break;
+    // A short piece after other text is a word of it, not a row.
+    if (at < text.length && start && stop - start < KEY_ROW && !/(?:\\[rn])$/.test(text.slice(Math.max(0, start - 2), start))) break;
     at = start;
   }
   return text.length - at >= KEY_ROW ? at : null;
 }
 
+// What stands before a key's row in a log, with every digit alike, so that a
+// time of day in it may change from row to row.
+const shape = (prefix) => prefix.replace(/\d/g, '0');
+
 // A private key of which only the end is here, because the text is the tail of
-// a longer one: its END mark and the rows of the key above it. A row holds
-// nothing but key characters after as many characters as stand before the END
-// mark (a log's prefix), so a hash, a list or a sentence near a mark stays.
+// a longer one: its END mark and the rows of the key above it. A row is a line
+// that starts as the END mark's line does and then holds nothing but key
+// characters, so a hash, a list or a sentence near a mark stays.
 function hideKeyEnds(text) {
   if (!KEY_END.test(text)) return text;
   const out = [];
@@ -60,23 +66,25 @@ function hideKeyEnds(text) {
     const end = KEY_END.exec(line);
     if (!end) { out.push(line); continue; }
     const before = line.slice(0, end.index);
-    const after = line.slice(end.index + end[0].length);
+    const after = line.slice(end.index + end[0].length).trimEnd();
     const inline = inlineKeyStart(before);
     if (inline != null) { out.push(`${line.slice(0, inline)}${HIDDEN}${after}`); continue; }
-    const key = (index) => (index >= 0 ? out[index].slice(before.length) : '');
-    const row = (index) => key(index).trimEnd().length >= KEY_ROW && KEY_ONLY.test(key(index));
+    const start = shape(before);
+    const rowLength = (index) => {
+      const rest = index >= 0 && shape(out[index].slice(0, before.length)) === start ? out[index].slice(before.length).trimEnd() : '';
+      return KEY_ONLY.test(rest) ? rest.length : 0;
+    };
     let first = out.length;
-    if (row(first - 2) && KEY_ONLY.test(key(first - 1))) first -= 1; // the last row is short
-    while (row(first - 1)) first -= 1;
-    if (after.trim() || first === out.length) { out.push(line); continue; }
-    // The very first line may be what a cut left of a row; a word is not.
-    if (first === 1) {
-      const rest = out[0].trimEnd();
-      const start = keyRunStart(rest, rest.length);
-      if (start <= before.length && /[0-9+/]/.test(rest.slice(start))) first = 0;
-    }
+    // At most two short rows end a key: the rest of its data and a checksum.
+    let short = 0;
+    while (short < 2 && rowLength(first - 1 - short) > 0 && rowLength(first - 1 - short) < KEY_ROW) short += 1;
+    if (rowLength(first - 1 - short) >= KEY_ROW) first -= short;
+    while (rowLength(first - 1) >= KEY_ROW) first -= 1;
+    // The last row alone, when a cut took all above it.
+    if (first === out.length && rowLength(first - 1) >= KEY_ROW / 2) first -= 1;
+    if (first === out.length) { out.push(line); continue; }
     out.length = first;
-    out.push(`${before}${HIDDEN}`);
+    out.push(`${before}${HIDDEN}${after}`);
   }
   return out.join('\n');
 }

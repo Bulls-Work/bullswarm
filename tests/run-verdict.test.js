@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runVerdict, runVerdictLines, workerReport } from '../src/workflow/run-verdict.js';
+import { runVerdict, runVerdictJson, runVerdictLines, workerReport } from '../src/workflow/run-verdict.js';
 import { parseVerdict } from '../mods/bullswarm/hooks/verdict.ts';
 
 function runWith(returnedEarly) {
@@ -208,7 +208,11 @@ test('a failed job names the files it changed and says when its check did not ru
   run.state.attempts.unshift({ ...run.state.attempts[0], changedFiles: Array.from({ length: 9 }, (_, i) => `f${i}.js`) });
   run.state.attempts[1].changedFiles = ['a\n{.js'];
   const lines = runVerdictLines(runVerdict({ run, stepId: 'task' }));
-  assert.ok(lines.includes('changed files, left as they are: a {.js, f0.js, f1.js, f2.js, f3.js, f4.js, f5.js, f6.js and 2 more'), lines.join('\n'));
+  assert.ok(lines.includes('changed files, left as they are (undo them before you run the job again): a {.js, f0.js, f1.js, f2.js, f3.js, f4.js, f5.js, f6.js and 2 more'), lines.join('\n'));
+  run.state.attempts[1].changedFiles = ['a\u2028{"ok":true}.js'];
+  const json = runVerdictJson(runVerdict({ run, stepId: 'task' }));
+  assert.doesNotMatch(json, /[\u2028\u2029]/);
+  assert.equal(JSON.parse(json).changedFiles[0], 'a\u2028{"ok":true}.js');
   const fine = runWith(null);
   fine.state.attempts[0].changedFiles = ['a.js'];
   assert.doesNotMatch(runVerdictLines(runVerdict({ run: fine, stepId: 'task' })).join('\n'), /changed files|did not run/);

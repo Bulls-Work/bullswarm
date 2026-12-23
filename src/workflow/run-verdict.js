@@ -228,7 +228,7 @@ export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   if (verdict.failedChecks) lines.push(...failedCheckLines(verdict.failedChecks));
   if (verdict.changedFiles) {
     const more = verdict.changedFiles.length - SHOWN_FILES;
-    lines.push(`changed files, left as they are: ${verdict.changedFiles.slice(0, SHOWN_FILES).map(terminalLine).join(', ')}${more > 0 ? ` and ${more} more` : ''}`);
+    lines.push(`changed files, left as they are (undo them before you run the job again): ${verdict.changedFiles.slice(0, SHOWN_FILES).map(terminalLine).join(', ')}${more > 0 ? ` and ${more} more` : ''}`);
   }
   if (verdict.proof) lines.push(`proof: ${verdict.proof}${verdict.checkNotRun ? ' · the check did not run' : ''}`);
   const notDone = verdict.notDone;
@@ -299,5 +299,7 @@ function compactJson(value, indent = '') {
 /** The verdict as --json prints it: the pick carries its display label. */
 export function runVerdictJson(verdict, bullswarmDir) {
   const pick = verdict.pick?.pool ? { ...verdict.pick, poolLabel: poolLabel(verdict.pick.pool, bullswarmDir) } : verdict.pick;
-  return compactJson({ ...verdict, ...(pick ? { pick } : {}) });
+  // U+2028 and U+2029 are line breaks to some readers, so no text in a value
+  // may bring one: `{` after it would read as a verdict's start.
+  return compactJson({ ...verdict, ...(pick ? { pick } : {}) }).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }

@@ -318,7 +318,7 @@ export function runEvidenceItem(item, {
       const raw = capture.text();
       const log = writeLog(logFile, { header, body: raw, footer: `${footer} after ${seconds(durationMs)}` });
       // A key in the output is hidden before the tail is stored or handed on.
-      const tail = tailLines(hideKeys(stripAnsi(capture.tail(EVIDENCE_TAIL_BYTES * 4))), EVIDENCE_TAIL_BYTES).replace(/\s+$/, '');
+      const tail = tailLines(hideKeys(stripAnsi(capture.tailFromLine(EVIDENCE_TAIL_BYTES * 4))), EVIDENCE_TAIL_BYTES).replace(/\s+$/, '');
       resolvePromise({ ...result, durationMs, tail, log });
     };
 

@@ -807,7 +807,7 @@ test('a private key longer than the kept tail is hidden, also when only its end 
   const f = mkdtempSync(join(tmpdir(), 'bs-key-tail-'));
   t.after(() => rmSync(f, { recursive: true, force: true }));
   const kind = 'RSA PRIVATE KEY';
-  for (const lines of [50, 400]) {
+  for (const lines of [50, 126, 400]) {
     writeFileSync(join(f, 'key.txt'), `start\n-----BEGIN ${kind}-----\n${`${'MIIEfake'.repeat(8)}\n`.repeat(lines)}MIIEend=\n-----END ${kind}-----\nkey printed\n`);
     const { results } = await runStepEvidence([{ type: 'command', cmd: 'cat key.txt; exit 1' }], { cwd: f });
     assert.equal(results[0].status, 'failed', JSON.stringify(results[0]));
