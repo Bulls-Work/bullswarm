@@ -101,6 +101,7 @@ test('a printed answer hides a key that spans lines, holds no line that reads as
       writeFileSync(file, text);
       return runVerdictLines(verdict, undefined, { report: workerReport(verdict, 'analyze') });
     };
+    assert.ok(printed('\n \n    indented\n    more\n\n').join('\n').includes('\n\n|     indented\n|     more\n\n'));
     const kind = 'RSA PRIVATE KEY';
     const key = printed(`Found:\n-----BEGIN ${kind}-----\nMIIEfakeONE\nMIIEfakeTWO\n-----END ${kind}-----\nin a.pem`).join('\n');
     assert.ok(!key.includes('MIIE') && !key.includes('END RSA'), key);

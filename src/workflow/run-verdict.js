@@ -152,7 +152,7 @@ export function workerReport(verdict, lane) {
     const more = size > REPORT_READ_BYTES;
     // Cleaned as a whole, before any cut: a private key spans lines.
     const clean = terminalText(start.toString('utf8', 0, Math.min(size, REPORT_READ_BYTES)));
-    const text = (more ? clean.slice(0, -REPORT_READ_EDGE) : clean).trim();
+    const text = (more ? clean.slice(0, -REPORT_READ_EDGE) : clean).replace(/^\s*\n/, '').trimEnd();
     return text || more ? { text, more } : null;
   } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }
