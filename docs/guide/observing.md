@@ -873,7 +873,7 @@ next to its task and output files:
 | File | Written when |
 | --- | --- |
 | `task-<action>-attempt-<n>.md` | the task text the attempt was handed |
-| `out-<action>-attempt-<n>.md` | its final answer, or the partial text a stalled worker left; while it runs, a preview renewed at most every 2 s (the answer so far, or before the first one the last 64,000 characters of the worker's record) |
+| `out-<action>-attempt-<n>.md` | its final answer, or the partial text a stalled worker left; while it runs, a preview, renewed at most once every 2 s: the answer so far, or, when there is none yet or the CLI has no event stream, the last 64,000 characters the worker printed. If the kernel dies, this preview is what stays; the stream or stdout file beside it holds more |
 | `stream-<action>-attempt-<n>.jsonl` | the connector declares an `eventStream` |
 | `stdout-<action>-attempt-<n>.log` | it does not: a bounded plain tail instead |
 | `diff-<action>-attempt-<n>.txt` | `git diff --stat` of the step's territory, taken the moment the worker exited |

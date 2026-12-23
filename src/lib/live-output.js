@@ -4,8 +4,9 @@
 //
 // It used to be written whole at every event, and before the first answer it
 // was the worker's raw transcript: a worker that reads photos rewrote 32 MB
-// up to 25 times in 40 s (2026-12-24). So a transcript is kept to its end, and
-// however many events arrive the file is written once per LIVE_OUTPUT_MS.
+// up to 25 times in 40 s (2026-12-24). So only the end of a transcript is kept,
+// and however many events arrive the file is written at most once per
+// LIVE_OUTPUT_MS, and once more at the end.
 
 import { writeFileSync } from 'node:fs';
 
