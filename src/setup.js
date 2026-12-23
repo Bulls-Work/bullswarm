@@ -23,7 +23,7 @@ import {
   DECISION_LOG_LIVE_LIMIT, compactDecisionLog, loadState, readDecisionLog,
   readHomeMigrations, recordHomeMigrations, updateState,
 } from './lib/state.js';
-import { setPoolEnabled } from './lib/pool-toggle.js';
+import { disabledSinceText, keptOff, latestPoolToggle, setPoolEnabled } from './lib/pool-toggle.js';
 import {
   STRATEGY_TIERS, getStrategyReasoning, setStrategyReasoning, rungsFor, formatRungEvidence,
   getRecommendedReasoning, knownModelsDiscovery, needsNewPoolDiscovery, seedCandidatePool, applyNewPoolSeeds,
@@ -444,6 +444,16 @@ export function providerPoolNames(entry) {
   return pools.length ? [...new Set(pools)] : [entry?.name].filter(Boolean);
 }
 
+/** Providers with a pool that is on, under their own name unless the pool of that name is off. */
+function providersOn(entries, state) {
+  return entries.flatMap((d) => {
+    const pools = providerPoolNames(d);
+    const on = pools.filter((pool) => state.pools?.[pool]?.enabled === true);
+    if (!on.length) return [];
+    return [pools.includes(d.name) && !on.includes(d.name) ? { ...d, name: on[0] } : d];
+  });
+}
+
 // `discover` stands in for discoverConnectors (tests: no PATH or home scan).
 export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverConnectors, loaderOpts = { packaged: true } } = {}) {
   const discovered = discover(bullswarmDir);
@@ -458,9 +468,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
     && (!programMissing(d) || providerPoolNames(d).some(inUse)));
   const found = new Set(usable.map((d) => d.name));
   const enabled = new Set(usable.flatMap((d) => providerPoolNames(d)));
-
-  const chosen = discovered.filter((d) => found.has(d.name));
-  const table = suggestRoutingTable(chosen);
+  const leftOff = [];
 
   mkdirSync(join(bullswarmDir, 'connectors'), { recursive: true });
   let preloadedConnectors = null;
@@ -472,7 +480,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
   // where a concurrent run's decision-log append is exactly what a stale copy
   // would drop. Pool entries are merged, never replaced, so a pool's
   // settings and meter survive a re-run.
-  updateState(bullswarmDir, (state) => {
+  const written = updateState(bullswarmDir, (state) => {
     state.pools ??= {};
     state.config ??= {};
     state.config.testFixturesMigrated = true;
@@ -481,6 +489,12 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
     // why: a re-run that no longer finds a CLI disables its pool here.
     // Every pool of a provider follows it: a sibling pool (agy:claude) is
     // never left on for a CLI that is not there, nor off for one that is.
+    // A pool a person turned off stays off, and its switch is not written at
+    // all, found or not; the caller is told which of the found ones are off.
+    for (const pool of [...enabled].filter((name) => keptOff(state, name))) {
+      enabled.delete(pool);
+      leftOff.push({ pool, toggle: latestPoolToggle(state, pool) });
+    }
     for (const d of discovered.filter((x) => !x.broken && !x.shadowed)) {
       const on = found.has(d.name);
       let why = 'not detected on this machine';
@@ -488,6 +502,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       else if (d.testFixture && d.discovered) why = 'a test fixture, never turned on by automatic setup';
       else if (programMissing(d)) why = 'its folder is here, its program is not on the PATH';
       for (const pool of providerPoolNames(d)) {
+        if (keptOff(state, pool)) continue;
         setPoolEnabled(state, pool, on, {
           via: 'auto-setup',
           reason: `${source}: ${why}`,
@@ -513,6 +528,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       }
     }
   });
+  const table = suggestRoutingTable(providersOn(usable, written));
   writeFileSync(
     join(bullswarmDir, 'routing.json'),
     `${JSON.stringify(table, null, 2)}\n`,
@@ -523,6 +539,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
     initialized: true,
     reason,
     enabledPools: [...enabled],
+    leftOff,
     discoveredCount: usable.length,
     repaired,
     routingTable: table,
@@ -740,46 +757,61 @@ export async function runWizard(bullswarmDir, opts = {}) {
     console.log(
       `  ${d.name.padEnd(14)} ${d.discovered ? 'found' : 'not found'}  ${meter}${d.testFixture ? '  TEST FIXTURE' : ''}${d.hint ? `  (${d.hint})` : ''}`,
     );
+    for (const pool of d.testFixture ? [] : providerPoolNames(d).filter((name) => keptOff(state, name))) {
+      console.log(`  ${''.padEnd(14)} ${pool} is disabled${disabledSinceText(latestPoolToggle(state, pool))}`);
+    }
   }
   console.log('');
 
   // 2. Toggle pools
   const enabled = [];
+  const askedAsOff = new Set();
   for (const d of discovered.filter((x) => !x.broken && x.discovered)) {
+    // Enter keeps a provider off that a person turned off.
+    const off = !d.testFixture && providerPoolNames(d).every((pool) => keptOff(state, pool));
+    if (off) askedAsOff.add(d.name);
     const prompt = d.testFixture
       ? `enable ${d.name} test fixture? [y/N] `
-      : `enable ${d.name}? [Y/n] `;
+      : off
+        ? `enable ${d.name} (disabled)? [y/N] `
+        : `enable ${d.name}? [Y/n] `;
     const ans = (await rl.question(prompt)).trim().toLowerCase();
-    if (d.testFixture ? (ans === 'y' || ans === 'yes') : ans !== 'n') enabled.push(d.name);
+    if (d.testFixture || off ? (ans === 'y' || ans === 'yes') : ans !== 'n') enabled.push(d.name);
   }
 
   if (enabled.length === 0) {
     console.log('\nNo pools enabled — bullswarm will keep every task in-session.');
   }
 
-  // 3. Routing suggestion (editable artifact)
-  const chosen = discovered.filter((d) => enabled.includes(d.name));
-  const table = suggestRoutingTable(chosen);
-  console.log('\nSuggested routing table (edit ~/.bullswarm/routing.json to change):');
-  console.log(JSON.stringify(table, null, 2));
-
-  // 4. Write config
+  // 3. Write config
   mkdirSync(join(bullswarmDir, 'connectors'), { recursive: true });
   const repaired = repairConnectors(bullswarmDir);
   // Under the lock (S5) on a fresh load: the pool questions above sat waiting
   // for a human, so the copy loaded at the top of the wizard is stale.
-  updateState(bullswarmDir, (fresh) => {
+  const written = updateState(bullswarmDir, (fresh) => {
     fresh.pools ??= {};
     fresh.config ??= {};
     fresh.config.testFixturesMigrated = true;
     for (const d of discovered.filter((x) => !x.broken && !x.shadowed)) {
+      // The question was about the provider: one of its pools that a person
+      // turned off (also just now, elsewhere) stays off, unless the question
+      // said that the provider is disabled.
       for (const pool of providerPoolNames(d)) {
+        if (!d.testFixture && !askedAsOff.has(d.name) && keptOff(fresh, pool)) continue;
         setPoolEnabled(fresh, pool, enabled.includes(d.name), {
-          via: 'setup', onlyIfChanged: true, defaultEnabled: d.testFixture !== true,
+          // Nobody was asked about an agent that is not there: that is no
+          // person's choice, so a later setup may turn it on.
+          ...(d.discovered ? { via: 'setup' } : { via: 'auto-setup', reason: 'setup --wizard: not detected on this machine' }),
+          onlyIfChanged: true, defaultEnabled: d.testFixture !== true,
         });
       }
     }
   });
+
+  // 4. Routing suggestion (editable artifact), from the switches as saved
+  const table = suggestRoutingTable(providersOn(discovered.filter((d) => enabled.includes(d.name)), written));
+  console.log('\nSuggested routing table (edit ~/.bullswarm/routing.json to change):');
+  console.log(JSON.stringify(table, null, 2));
   writeFileSync(
     join(bullswarmDir, 'routing.json'),
     `${JSON.stringify(table, null, 2)}\n`,

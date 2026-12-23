@@ -29,7 +29,10 @@ export function toggleActor() {
 /**
  * Set a pool's routing switch on a state loaded under the lock, and record
  * the change. `onlyIfChanged` skips the record when the
- * pool is already in that state (configure and setup rewrite every pool);
+ * pool is already in that state (configure and setup rewrite every pool),
+ * except when a person says off to a pool automatic setup had turned off:
+ * from then on it is their choice, and setup keeps to it (keptOff); and when
+ * the last record says the opposite, because the switch was edited by hand;
  * `defaultEnabled` is what an unset switch means (false for a test fixture).
  *
  * @returns the record written, or null when nothing changed.
@@ -44,7 +47,10 @@ export function setPoolEnabled(state, pool, enabled, {
   const before = typeof current === 'boolean' ? current : defaultEnabled;
   // The switch is written either way, as every writer did before records.
   state.pools[pool].enabled = enabled;
-  if (onlyIfChanged && before === enabled) return null;
+  const confirmsOff = enabled === false && via !== 'auto-setup' && current === false && !keptOff(state, pool);
+  const recorded = latestPoolToggle(state, pool)?.enabled;
+  const outdated = typeof recorded === 'boolean' && recorded !== enabled;
+  if (onlyIfChanged && before === enabled && !confirmsOff && !outdated) return null;
   const record = {
     enabled,
     at: new Date(now).toISOString(),
@@ -73,6 +79,16 @@ export function latestPoolToggle(state, pool) {
   if (!latest || typeof latest !== 'object' || Array.isArray(latest)) return null;
   const { enabled, at, by, reason, via } = latest;
   return { enabled, at, by, reason, via };
+}
+
+/**
+ * Off, and not because automatic setup turned it off: a person did, or nobody
+ * knows (a switch older than the records). Setup leaves such a pool off.
+ */
+export function keptOff(state, pool) {
+  if (state?.pools?.[pool]?.enabled !== false) return false;
+  const latest = latestPoolToggle(state, pool);
+  return !(latest?.enabled === false && latest.via === 'auto-setup');
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
