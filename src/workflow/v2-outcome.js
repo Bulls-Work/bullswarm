@@ -1176,7 +1176,7 @@ function shellWord(value) {
   return /^[A-Za-z0-9_./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
-function summaryHandback(envelope, handback, token, { failureRule = false, actions = [], stopped = null, v3 = false, routeBound = [], oneStep = false } = {}) {
+function summaryHandback(envelope, handback, token, { failureRule = false, actions = [], stopped = null, v3 = false, routeBound = [], oneStep = false, filesChanged = false } = {}) {
   // A v3 step whose route left no pool fails the same way on every retry or
   // rerun until the pools or the route change: neither is offered for it.
   const noPool = new Set(v3 ? routeBound : []);
@@ -1218,7 +1218,7 @@ function summaryHandback(envelope, handback, token, { failureRule = false, actio
     // Every option the caller has, as a command. Which one to take is theirs.
     options: {
       // A job of `bullswarm run`: its caller has one command, not a program.
-      ...(oneStep ? { again: oneStepAgain(handback.unfinished) } : {}),
+      ...(oneStep ? { again: oneStepAgain(handback.unfinished, filesChanged) } : {}),
       // A v3 run's steps are never edited: new work is appended, then waited on.
       ...(oneStep ? {} : envelope.executionMode === 'program' && v3
         ? { add: `bullswarm workflow add ${token} --steps part.json, then bullswarm workflow wait ${token} <added ids> (appends steps, gates or loops and reopens the run)` }
@@ -1244,10 +1244,13 @@ function summaryHandback(envelope, handback, token, { failureRule = false, actio
   };
 }
 
-function oneStepAgain(unfinished) {
-  return unfinished.some((entry) => entry.failureKind === 'failed-evidence')
-    ? 'the same bullswarm run command; if the check cannot pass here, give it another --check. Files the worker changed are still in the folder'
-    : 'the same bullswarm run command. Files the worker changed are still in the folder';
+function oneStepAgain(unfinished, filesChanged) {
+  const command = unfinished.some((entry) => entry.failureKind === 'failed-evidence')
+    ? 'the same bullswarm run command, with another --check if this one cannot pass here' : 'the same bullswarm run command';
+  // A build job that finds its work already there changes no file and fails.
+  return filesChanged
+    ? `look at the files it changed first: they are still in the folder, and if they are right you can keep them. Undo them before you run ${command}, or it finds nothing left to change and fails`
+    : command;
 }
 
 /** A run that `bullswarm run` started (run-one-step.js), by its planner's summary. */
@@ -1569,6 +1572,7 @@ export function summarizeV2Result(envelope, state = null, { runDir = null, featu
     usage: clone(envelope.usage),
     ...(handback ? { handback: summaryHandback(envelope, handback, shortId, {
       failureRule: flags.failureRule, actions, stopped, v3: isProgramV3(state?.program), oneStep: isOneStepRun(state),
+      filesChanged: (state?.attempts ?? []).some((attempt) => attempt.changedFiles?.length),
       routeBound: (state?.actions ?? []).filter((action) => action.status === 'failed' && isRouteUnavailable(action.lastFailure)).map((action) => action.id),
     }) } : {}),
     // The loop's rounds once one ran, and the caller's block when there is one.

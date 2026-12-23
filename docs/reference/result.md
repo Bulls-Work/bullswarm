@@ -252,7 +252,7 @@ The compact summary adds `options`, one command per key, in this order; the text
 
 | Key | Printed as | When it is present | Command it names |
 |---|---|---|---|
-| `again` | run again | a job of `bullswarm run` | `the same bullswarm run command; …` (in place of `restart`) |
+| `again` | run again | a job of `bullswarm run` (in place of `add` and `restart`) | `the same bullswarm run command`, `…, with another --check if this one cannot pass here` after a failed check; when the job changed files, first `look at the files it changed first: …` |
 | `add` | add | a v3 program run, except a job of `bullswarm run` | `bullswarm workflow add <shortId> --steps part.json, then bullswarm workflow wait <shortId> <added ids> (appends steps, gates or loops and reopens the run)` |
 | `continue` | continue | a saved v2 program run (shown as it was written; `plan export`/`plan revise` now exit 2) | `bullswarm workflow plan export <shortId> --out plan.json, edit it, then bullswarm workflow plan revise <shortId> --program plan.json (--rerun <step ids> runs finished steps again)` |
 | `retry` | retry | a step is retryable, or, in a run saved by 0.37.x, a usage limit or no free pool stopped its planner or scout and ended the run | `bullswarm workflow resume <shortId> (reruns <step ids>)`, with `after <time>`, the earliest of their `retryAfter` times, when every step to retry has one. A stopped planner or scout comes first in the list (`reruns the workflow planner`, or `the preflight scout`), and `after <time>` is then its own return time, left out when that is not known |

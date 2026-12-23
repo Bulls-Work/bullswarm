@@ -177,7 +177,7 @@ test('run --check: a failing check fails the run failed-evidence with its tail; 
   // The saved run says it as the job did, and offers the caller's own command first.
   const saved = bullswarm(f, ['workflow', 'runs', 'result', verdict.shortId]);
   assert.match(saved.stdout, /^failed check: echo acme-check-broke; exit 3 → exit 3\n\| acme-check-broke\nits whole output: \S+\.log$/m);
-  assert.match(saved.stdout, /^your call:\n  run again the same bullswarm run command; .*another --check/m);
+  assert.match(saved.stdout, /^your call:\n  run again look at the files it changed first: .* Undo them before you run the same bullswarm run command, with another --check/m);
   assert.doesNotMatch(saved.stdout, /start a new run: bullswarm workflow goal|bullswarm workflow add/);
   assert.deepEqual(verdict.changedFiles, ['notes.md']);
 
