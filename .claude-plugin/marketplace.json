@@ -8,9 +8,9 @@
   "plugins": [
     {
       "name": "bullswarm",
-      "description": "Routes Agent calls to the pool with spare quota, appends the verdict to `bullswarm run` results, and draws the runs strip and the workflow pane. Needs the bullswarm CLI on PATH and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 (function hooks are early access).",
+      "description": "Can route Agent calls to the pool with spare quota (off until you type /bullswarm on), appends the verdict to `bullswarm run` results, and draws the runs strip and the workflow pane. Needs the bullswarm CLI on PATH and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 (function hooks are early access).",
       "source": "./mods/bullswarm",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "category": "productivity",
       "tags": ["delegation", "workflows", "quota", "bullswarm"]
     }

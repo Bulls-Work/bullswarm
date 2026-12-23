@@ -5,7 +5,7 @@ description: The three ways Bullswarm appears inside Claude Code — the package
 
 # Claude Code
 
-After this page you can choose how Bullswarm shows up inside Claude Code — a skill the model invokes itself, an MCP server any client can call, or a Mod that routes Claude's own subagents — and load the one you want.
+After this page you can choose how Bullswarm shows up inside Claude Code — a skill the model invokes itself, an MCP server any client can call, or a Mod that shows runs and usage and, once you turn it on, routes Claude's own subagents — and load the one you want.
 
 The three are independent: installing the skill does not install the Mod, and the MCP server is not involved in either.
 
@@ -48,7 +48,7 @@ claude mcp list
 
 ## The Claude Mod
 
-`mods/bullswarm` is the same routing injected into Claude Code's own engine as a Claude Mod — a plugin of TypeScript function hooks, behind the early-access flag `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. Unlike the skill and the MCP server, it hooks the session itself. It is the terminal dashboard's read-only counterpart: the strip is the run list, the pane mirrors the dashboard's Run, Step, and Usage pages with the same meter colours, and nothing in it mutates — there is no Home or Help page and no `[edit]` or `[install]` action.
+`mods/bullswarm` brings Bullswarm into Claude Code's own engine as a Claude Mod — a plugin of TypeScript function hooks, behind the early-access flag `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. Its routing starts off until you type `/bullswarm on`. Unlike the skill and the MCP server, it hooks the session itself. It is the terminal dashboard's read-only counterpart: the strip is the run list, the pane mirrors the dashboard's Run, Step, and Usage pages with the same meter colours, and nothing in it mutates — there is no Home or Help page and no `[edit]` or `[install]` action.
 
 The terminal dashboard is the main screen after setup. Its sticky header and
 bottom nav (`[ <run> ] … [ usage ] [ help ] [ quit ]`) expose `q` (quit), `?` (Help), `u` (Usage), `e` (edit), `i`
@@ -60,7 +60,7 @@ and install actions.
 
 ### What it changes in the interface
 
-- An `Agent` call — general-purpose, Explore or Plan — runs in lane analyze (asked not to change files, but with your account's rights; one attempt) on the pool with the most surplus instead of in-session, and comes back with the verified output plus a routing note.
+- Once you type `/bullswarm on` (it starts off, and your choice is kept), an `Agent` call — general-purpose, Explore or Plan — runs in lane analyze (asked not to change files, but with your account's rights; one attempt) on the pool with the most surplus instead of in-session, and comes back with the verified output plus a routing note.
 - A `Bash` call whose result is a `bullswarm run` or `bullswarm workflow goal` gets the verdict appended in the doctrine's words, so Claude reads the gate, not the exit code.
 - A strip above the prompt: one header line with the run count, dispatches in flight, `route off` when routing is off, and `[w]` to open the runs pane; then one row per ongoing run and per standalone dispatch, each with a digit that opens it.
 - A context block naming every pool's surplus and every ongoing run, re-sent only when a pool moves a bucket or a run starts or ends.
@@ -96,7 +96,7 @@ ln -sfn "$(npm root -g)/bullswarm/mods/bullswarm" ~/.claude/skills/bullswarm-mod
 
 ### `/bullswarm` subcommands
 
-The mod answers `/bullswarm` `pools`, `status`, `runs`, `pane`, `open <step> [run]`, `on`, `off`, `refresh`, and `routed`, registers a `route` tool so Claude can switch routing off or on when you ask it to, and contributes `$.bullswarm` (`pools`, `refresh`, `runs`, `assignments`, `detail`, `step`, `rungs`, `run`) to other plugins.
+The mod answers `/bullswarm` `pools`, `status`, `runs`, `pane`, `open <step> [run]`, `on`, `off`, `refresh`, and `routed`, registers a `route` tool so Claude can turn routing off when you ask it to (only you can turn it on, with `/bullswarm on`), and contributes `$.bullswarm` (`pools`, `refresh`, `runs`, `assignments`, `detail`, `step`, `rungs`, `run`) to other plugins.
 
 ### Options
 

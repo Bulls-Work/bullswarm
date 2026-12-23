@@ -6,7 +6,7 @@ import { tokensModel } from '../src/workflow/tokens-model.js';
 import { statsLines, STATS_TABS as VIEW_TABS } from '../src/workflow/stats-view.js';
 import { STATS_TABS } from '../src/workflow/dashboard-pages.js';
 
-// Charlie, 27 Nov (bs-tokens-tab-1127): a Tokens tab in Stats in place of Pool,
+// The owner, 27 Nov (bs-tokens-tab-1127): a Tokens tab in Stats in place of Pool,
 // input vs output like Cloudflare's Workers AI chart, with tokens by pool,
 // model and project; Spending drops its By Pool / By Model switch.
 
@@ -31,7 +31,7 @@ const run = (project, attemptMetrics) => ({
 });
 
 const rollups = [
-  run('kipwise', [
+  run('kestrel', [
     metric({}),
     metric({ pool: 'cf:glm', model: 'cf/glm-5.3', finishedAt: '2026-11-26T05:00:00.000Z', startedAt: '2026-11-26T04:00:00.000Z', standardRead: 2_000, cacheRead: 0, cacheWrite: 0, output: 1_000, reasoning: 0, tokens: 3_000 }),
   ]),
@@ -79,12 +79,12 @@ test('tokensModel buckets per day and ranks tokens by pool, model and project wi
   assert.deepEqual(model.byPool.map((row) => row.name), ['claude-code:w', 'cf:deepseek', 'cf:glm']);
   assert.equal(model.byPool[0].total, 56_100);
   assert.ok(Math.abs(model.byPool[0].share - 56_100 / 69_700) < 1e-9);
-  assert.deepEqual(model.byProject.map((row) => [row.name, row.total]), [['gym', 56_100], ['kipwise', 13_600]]);
+  assert.deepEqual(model.byProject.map((row) => [row.name, row.total]), [['gym', 56_100], ['kestrel', 13_600]]);
   assert.deepEqual(model.byModel.map((row) => row.name), ['claude-sonnet-5-5', 'cf/deepseek-v4.1-flash', 'cf/glm-5.3']);
 });
 
 test('an index record from before the split counts in the total as not split', () => {
-  const older = [run('kipwise', [metric({ standardRead: undefined, output: undefined, tokens: 5_000, cacheRead: 4_000 })])];
+  const older = [run('kestrel', [metric({ standardRead: undefined, output: undefined, tokens: 5_000, cacheRead: 4_000 })])];
   const model = tokensModel(older, { period: '7d', now: NOW });
   assert.equal(model.totals.total, 5_000);
   assert.equal(model.attempts.unsplit, 1);

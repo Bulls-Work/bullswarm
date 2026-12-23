@@ -258,6 +258,7 @@ const integrateText = rich({
   safety: [
     'install/remove write outside this repo, under each agent\'s home-dir config (~/.codex, ~/.claude, ~/.grok, ~/.gemini/config); status only reads integration files, though the common CLI bootstrap may initialize ~/.bullswarm state on a fresh machine',
     'for Claude, install links ~/.claude/skills/bullswarm-mod to the packaged Claude Mod and sets env.CLAUDE_CODE_ENABLE_FUNCTION_HOOKS to "1" in ~/.claude/settings.json (function hooks are early access in Claude Code); remove unlinks the mod and clears that key',
+    'the Claude Mod shows runs and usage; it routes Claude\'s own subagents only after you type /bullswarm on',
     'for AGY, install creates ~/.gemini/config/skills/bullswarm/ with top-level entry symlinks into skill/ (AGY ignores a symlinked skill directory) and manages ~/.gemini/config/AGENTS.md',
     'install refuses to replace a non-Bullswarm file found at the same path',
     'retire-legacy renames (moves), never deletes, the legacy skill directory',
@@ -288,7 +289,8 @@ const integrateInstallText = rich({
   purpose: "Symlink the packaged Bullswarm skill and append the awareness block marker into "
     + "each selected agent's global instructions file. For Claude, also link the Claude Mod "
     + "(mods/bullswarm) under ~/.claude/skills and set CLAUDE_CODE_ENABLE_FUNCTION_HOOKS in "
-    + "~/.claude/settings.json so Claude Code loads it in every session.",
+    + "~/.claude/settings.json so Claude Code loads it in every session. The Mod's routing of "
+    + "Claude's own subagents starts off; /bullswarm on turns it on.",
   args: [],
   options: [
     { flag: '--agents codex,claude,grok,agy', desc: 'restrict install to specific agents', default: 'codex, claude, grok, plus agy when installed' },
@@ -506,7 +508,7 @@ const poolsText = rich({
   ],
   examples: [
     { cmd: 'bullswarm pools --force' },
-    { cmd: 'bullswarm pools --json --force --pool grok,claude-code:kipwise', note: 'a sampler refreshing just the pools it has no other source for' },
+    { cmd: 'bullswarm pools --json --force --pool grok,claude-code:kestrel', note: 'a sampler refreshing just the pools it has no other source for' },
     { cmd: 'bullswarm pools --json', note: 'the same facts, with each pool\'s meter snapshot and spend rates' },
     { cmd: 'bullswarm pools --json --max-age 60', note: 'a status line: the shared answer, rebuilt at most once a minute across every caller' },
   ],
@@ -607,7 +609,7 @@ const capsSetText = rich({
     'writes only caps.json under $BULLSWARM_HOME',
     'a step already running keeps running; a lower cap holds back the next ones',
   ],
-  examples: [{ cmd: 'bullswarm caps set wati-lead 2 --cwd /Users/me/Repo/wati' }],
+  examples: [{ cmd: 'bullswarm caps set wren-lead 2 --cwd /Users/me/Repo/wren' }],
   next: 'bullswarm caps to see it applied.',
 });
 
@@ -637,7 +639,7 @@ const capsClearText = rich({
   args: [{ name: '<group>', desc: 'the caller group to uncap' }],
   options: [{ flag: '--pool <pool>', desc: 'remove this pool\'s cap instead' }, { flag: '--json', desc: 'machine-readable result' }],
   safety: ['writes only caps.json under $BULLSWARM_HOME'],
-  examples: [{ cmd: 'bullswarm caps clear wati-lead' }, { cmd: 'bullswarm caps clear --pool claude-code:w' }],
+  examples: [{ cmd: 'bullswarm caps clear wren-lead' }, { cmd: 'bullswarm caps clear --pool claude-code:w' }],
   next: 'bullswarm caps to see what is left.',
 });
 
@@ -820,7 +822,7 @@ const strategyHoldText = rich({
     'with --allow-pinned, any caller who pins the pool spends its quota during the hold; plan validate and workflow goal refuse a pinned program only under a plain hold',
   ],
   examples: [
-    { cmd: 'bullswarm strategy hold command-code --until 2026-10-16T12:00:00Z --reason "Kipwise #767 review" --yes' },
+    { cmd: 'bullswarm strategy hold command-code --until 2026-10-16T12:00:00Z --reason "Kestrel #767 review" --yes' },
     { cmd: 'bullswarm strategy hold command-code --until 3d --reason "pinned work only" --allow-pinned --yes' },
   ],
   next: 'bullswarm pools to see the hold; strategy unhold <pool> --yes ends it early.',
@@ -840,7 +842,7 @@ const strategySetReserveText = rich({
   args: [{ name: '<pool>', desc: 'pool id or label' }, { name: '<pct|off>', desc: 'share of the window to keep, 0 < pct < 100; off (or 0) clears it' }],
   options: [{ flag: '--window', desc: 'which window the reserve covers', default: 'all' }, { flag: '--yes', desc: 'required approval' }],
   safety: ['changes routing immediately for new dispatches'],
-  examples: [{ cmd: 'bullswarm strategy set-reserve claude-code:kipwise 40 --window 5h --yes', note: 'keep 40% of each 5h window for the seat\'s owner' }],
+  examples: [{ cmd: 'bullswarm strategy set-reserve claude-code:kestrel 40 --window 5h --yes', note: 'keep 40% of each 5h window for the seat\'s owner' }],
   next: 'bullswarm pools shows `reserve 40% (5h)` and, once reached, `at reserve`.',
 });
 const strategySetLanesText = rich({

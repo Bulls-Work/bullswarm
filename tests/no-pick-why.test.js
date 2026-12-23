@@ -2,7 +2,7 @@
 // says the router's own reason (weekly review 2026-12-05: 259 runs read
 // "no pool free: <unrelated held pool>" while the pools that could take the
 // step read "capable, but no pick was made"). `run --dry-run` leaves out a
-// pool closed by a cap of 0, as dispatch does (grok and cowcow, 5 Dec).
+// pool closed by a cap of 0, as dispatch does (grok and copper, 5 Dec).
 
 import './home-guard.mjs';
 import { test } from 'node:test';

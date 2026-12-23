@@ -37,7 +37,7 @@ function fixture(t, labels) {
   return { home, repo };
 }
 
-async function realRun(t, args, json, labels = { 'claude-code:wati': 'claude-code:w' }) {
+async function realRun(t, args, json, labels = { 'claude-code:wren': 'claude-code:w' }) {
   const f = fixture(t, labels);
   const saved = { home: process.env.BULLSWARM_HOME, depth: process.env.BULLSWARM_DEPTH, log: console.log, error: console.error };
   const stdout = [];
@@ -50,7 +50,7 @@ async function realRun(t, args, json, labels = { 'claude-code:wati': 'claude-cod
   try {
     const opts = parseArgs(['--lane', 'analyze', '--add-dir', f.repo, ...(json ? ['--json'] : []), ...args, '--prompt', 'probe'], { lists: ['check'] });
     await cmdRun(opts, {
-      buildPools: async () => ({ pools: [{ name: 'claude-code:wati' }, { name: 'codex' }] }),
+      buildPools: async () => ({ pools: [{ name: 'claude-code:wren' }, { name: 'codex' }] }),
       refreshStrategy: async () => {},
       runOneStep: async (input) => { calls.push(input); return { ok: true, why: 'ok', pool: 'codex', model: 'm', runId: 'wf-x', shortId: 'x01' }; },
     });
@@ -67,16 +67,16 @@ for (const json of [false, true]) {
   const mode = json ? '--json' : 'plain';
   test(`run --avoid-pool <label> avoids that pool id and notes it on stderr (${mode})`, async (t) => {
     const r = await realRun(t, ['--avoid-pool', 'claude-code:w'], json);
-    assert.deepEqual(r.calls[0].request.route.pools.avoid, ['claude-code:wati']);
-    assert.ok(r.stderr.includes('note: --avoid-pool label "claude-code:w" is pool claude-code:wati'), r.stderr.join('\n'));
+    assert.deepEqual(r.calls[0].request.route.pools.avoid, ['claude-code:wren']);
+    assert.ok(r.stderr.includes('note: --avoid-pool label "claude-code:w" is pool claude-code:wren'), r.stderr.join('\n'));
     assert.deepEqual(r.stderr.filter((line) => line.startsWith('warning:')), []);
     assert.deepEqual(r.stdout.filter((line) => line.includes('note:')), []);
     if (json) assert.doesNotThrow(() => JSON.parse(r.stdout.join('\n')));
   });
 
   test(`run --avoid-pool keeps an id as is and warns on a name that is neither id nor label (${mode})`, async (t) => {
-    const r = await realRun(t, ['--avoid-pool', 'claude-code:wati,no-such'], json);
-    assert.deepEqual(r.calls[0].request.route.pools.avoid, ['claude-code:wati', 'no-such']);
+    const r = await realRun(t, ['--avoid-pool', 'claude-code:wren,no-such'], json);
+    assert.deepEqual(r.calls[0].request.route.pools.avoid, ['claude-code:wren', 'no-such']);
     assert.deepEqual(r.stderr.filter((line) => /^(note|warning):/.test(line)),
       ['warning: --avoid-pool no-such matches no pool (bullswarm pools lists them)']);
     assert.deepEqual(r.stdout.filter((line) => /^(note|warning):/.test(line)), []);

@@ -3,7 +3,7 @@
 // headroom the router never spends). Both live in state.pools[<pool>] and are
 // attached to the pool by config.js buildPools.
 //
-// Doctrine (BS-kernel-5h, Charlie 2026-10-14):
+// Doctrine (BS-kernel-5h, the owner 2026-10-14):
 //   - A reserve is OFF unless set. With none, every pool is burned to 100% by
 //     pace; nothing here time-boxes a task or ends it early before a reset.
 //   - A hold ends by itself at its `until`; no command is needed to lift it.

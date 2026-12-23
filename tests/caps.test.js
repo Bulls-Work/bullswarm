@@ -35,15 +35,15 @@ function caps(callers = {}, pools = {}, extra = {}) {
 test('a caller is matched by name first, then pane, then the longest cwd prefix (C2)', () => {
   const c = caps({
     repo: { max: 3, cwdPrefixes: ['/r'] },
-    wati: { max: 2, cwdPrefixes: ['/r/wati'] },
+    wren: { max: 2, cwdPrefixes: ['/r/wren'] },
     pane: { max: 1, panes: ['w6:p1'] },
     named: { max: 4 },
   });
-  assert.deepEqual(callerCap(c, { cwd: '/r/wati/src' }), { group: 'wati', max: 2, source: 'cwd' });
+  assert.deepEqual(callerCap(c, { cwd: '/r/wren/src' }), { group: 'wren', max: 2, source: 'cwd' });
   assert.deepEqual(callerCap(c, { cwd: '/r/other' }), { group: 'repo', max: 3, source: 'cwd' });
-  assert.equal(callerCap(c, { cwd: '/r/watiX' }).group, 'repo', 'a prefix matches whole directories only');
-  assert.deepEqual(callerCap(c, { herdrPane: 'w6:p1', cwd: '/r/wati' }), { group: 'pane', max: 1, source: 'pane' });
-  assert.deepEqual(callerCap(c, { name: 'named', herdrPane: 'w6:p1', cwd: '/r/wati' }), { group: 'named', max: 4, source: 'name' });
+  assert.equal(callerCap(c, { cwd: '/r/wrenX' }).group, 'repo', 'a prefix matches whole directories only');
+  assert.deepEqual(callerCap(c, { herdrPane: 'w6:p1', cwd: '/r/wren' }), { group: 'pane', max: 1, source: 'pane' });
+  assert.deepEqual(callerCap(c, { name: 'named', herdrPane: 'w6:p1', cwd: '/r/wren' }), { group: 'named', max: 4, source: 'name' });
   assert.deepEqual(callerCap(c, { cwd: '/elsewhere' }), { group: null, max: null, source: 'default' }, 'no match and no default: uncapped');
 });
 
@@ -78,7 +78,7 @@ test('a broken or missing caps file means no caps; invalid entries are dropped (
 
 test('caller identity carries an explicit name and the nested mark only when set', () => {
   assert.deepEqual(callerIdentity({ env: {}, cwd: '/w' }), { herdrPane: null, claudeSession: null, cwd: '/w' });
-  assert.deepEqual(callerIdentity({ env: { BULLSWARM_CALLER: 'wati-lead' }, cwd: '/w' }), { herdrPane: null, claudeSession: null, cwd: '/w', name: 'wati-lead' });
+  assert.deepEqual(callerIdentity({ env: { BULLSWARM_CALLER: 'wren-lead' }, cwd: '/w' }), { herdrPane: null, claudeSession: null, cwd: '/w', name: 'wren-lead' });
   assert.deepEqual(callerIdentity({ env: { BULLSWARM_DEPTH: '1' }, cwd: '/w' }).nested, true);
   assert.equal('nested' in callerIdentity({ env: { BULLSWARM_DEPTH: '0' }, cwd: '/w' }), false);
   assert.equal('name' in callerIdentity({ env: { BULLSWARM_CALLER: 'bad name' }, cwd: '/w' }), false, 'a malformed name is never recorded');
@@ -417,9 +417,9 @@ test('herdr pane ids may end in letters (w6:p5Z, w12:pA): recorded, settable and
   assert.equal(callerIdentity({ env: { HERDR_PANE_ID: 'w12:pA' }, cwd: '/w' }).herdrPane, 'w12:pA');
   assert.equal(callerIdentity({ env: { HERDR_PANE_ID: 'w6:p5Z' }, cwd: '/w' }).herdrPane, 'w6:p5Z');
   assert.equal(callerIdentity({ env: { HERDR_PANE_ID: 'w6:p5Z; rm' }, cwd: '/w' }).herdrPane, null, 'still validated');
-  const c = caps({ kipwise: { max: 2, panes: ['w12:pA'] } });
-  assert.deepEqual(c.callers.kipwise.panes, ['w12:pA'], 'kept by normalizeCaps');
-  assert.equal(callerCap(c, { herdrPane: 'w12:pA', cwd: '/w' }).group, 'kipwise');
+  const c = caps({ kestrel: { max: 2, panes: ['w12:pA'] } });
+  assert.deepEqual(c.callers.kestrel.panes, ['w12:pA'], 'kept by normalizeCaps');
+  assert.equal(callerCap(c, { herdrPane: 'w12:pA', cwd: '/w' }).group, 'kestrel');
   const dir = home('bs-caps-pane-');
   try {
     assert.equal((await caps_(dir, ['set', 'wr', '3', '--pane', 'w6:p5Z'])).code, 0);

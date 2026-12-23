@@ -722,13 +722,13 @@ test('a bootstrap does not charge Bullswarm with usage that predates its dispatc
     reading(first, { weekly: { util: 82, resets: WEEK_RESETS } }),
     reading(NOW, { weekly: { util: 82.5, resets: WEEK_RESETS } }),
   ];
-  const rate = spendRateFor('claude-code:kipwise', { history, workerMinutesBetween: minutesBetween, nowMs: NOW });
+  const rate = spendRateFor('claude-code:kestrel', { history, workerMinutesBetween: minutesBetween, nowMs: NOW });
   assert.equal(rate.weekly.source, 'bootstrap');
   assert.equal(rate.weekly.ratePerMinute, 0.05); // (82.5 - 82) / 10, not 82.5 / 10
   assert.equal(rate.weekly.windowUsedPct, 82.5);
 
   // Nothing spent since that reading: nothing of Bullswarm's to measure (S3).
-  const flat = spendRateFor('claude-code:kipwise', {
+  const flat = spendRateFor('claude-code:kestrel', {
     history: [reading(first, { weekly: { util: 82, resets: WEEK_RESETS } }), reading(NOW, { weekly: { util: 82, resets: WEEK_RESETS } })],
     workerMinutesBetween: minutesBetween,
     nowMs: NOW,
@@ -764,12 +764,12 @@ test('a single reading taken before Bullswarm dispatched in the window is its ow
   const minutesBetween = (from, to) => (from === windowStart && to === at ? 0 : 10);
   const line = reading(at, { weekly: { util: 80, resets: WEEK_RESETS } });
   // Through history only.
-  const viaHistory = spendRateFor('claude-code:cowcow', { history: [line], workerMinutesBetween: minutesBetween, nowMs: NOW });
+  const viaHistory = spendRateFor('claude-code:copper', { history: [line], workerMinutesBetween: minutesBetween, nowMs: NOW });
   assert.equal(viaHistory.weekly.ratePerMinute, null);
   assert.equal(viaHistory.weekly.windowUsedPct, 80);
   // The live snapshot equal to the last history line (two objects, one reading): same answer (review paiii2).
   const snapshot = { captured_at: line.captured_at, seven_day: { utilization: 80, resets_at: line.weekly.resets_at } };
-  const viaSnapshot = spendRateFor('claude-code:cowcow', { history: [line], snapshot, workerMinutesBetween: minutesBetween, nowMs: NOW });
+  const viaSnapshot = spendRateFor('claude-code:copper', { history: [line], snapshot, workerMinutesBetween: minutesBetween, nowMs: NOW });
   assert.deepEqual(viaSnapshot.weekly, viaHistory.weekly);
 });
 
@@ -786,7 +786,7 @@ test('a live reading older than the first history line still sets the bootstrap 
   const snapshotAt = (ms, util) => ({ captured_at: new Date(ms).toISOString(), seven_day: { utilization: util, resets_at: new Date(WEEK_RESETS).toISOString() } });
 
   // One reading, older than the history line, at the same usage: nothing grew.
-  const flat = spendRateFor('claude-code:cowcow', {
+  const flat = spendRateFor('claude-code:copper', {
     history: [reading(newer, { weekly: { util: 80, resets: WEEK_RESETS } })],
     snapshot: snapshotAt(older, 80),
     workerMinutesBetween: minutesBetween,
@@ -796,7 +796,7 @@ test('a live reading older than the first history line still sets the bootstrap 
   assert.equal(flat.weekly.source, null);
 
   // Older snapshot at a lower usage: measured from the earliest reading to the newest.
-  const grew = spendRateFor('claude-code:cowcow', {
+  const grew = spendRateFor('claude-code:copper', {
     history: [reading(newer, { weekly: { util: 80, resets: WEEK_RESETS } })],
     snapshot: snapshotAt(older, 78),
     workerMinutesBetween: minutesBetween,
@@ -817,7 +817,7 @@ test('the newest reading, not an older live snapshot, sets the window and its us
   const snapshotAt = (ms, util, resetsMs) => ({ captured_at: new Date(ms).toISOString(), seven_day: { utilization: util, resets_at: new Date(resetsMs).toISOString() } });
 
   // (a) Same window: the newer history line (90%) wins over the older snapshot (60%).
-  const sameWindow = spendRateFor('claude-code:cowcow', {
+  const sameWindow = spendRateFor('claude-code:copper', {
     history: [reading(windowStart + 200 * MIN, { weekly: { util: 90, resets: WEEK_RESETS } })],
     snapshot: snapshotAt(windowStart + 100 * MIN, 60, WEEK_RESETS),
     workerMinutesBetween: minutesBetween,
@@ -834,7 +834,7 @@ test('the newest history line defines the window even when an older live snapsho
   // (b) The newest history line is in the next window: it defines the window,
   // so the older snapshot's window (78%) is not the one evaluated.
   const NEXT_RESETS = WEEK_RESETS + WINDOW_KEYS.weekly.windowMs;
-  const rolled = spendRateFor('claude-code:cowcow', {
+  const rolled = spendRateFor('claude-code:copper', {
     history: [reading(NOW - MIN, { weekly: { util: 5, resets: NEXT_RESETS } })],
     snapshot: snapshotAt(NOW - 60 * MIN, 78, WEEK_RESETS),
     workerMinutesBetween: (from) => (from === WEEK_RESETS ? 500 : 10),
@@ -855,7 +855,7 @@ test('a live snapshot tied with a history line wins as the bootstrap end point',
   // Bullswarm dispatched nothing before the earliest reading, 10 minutes since.
   const minutesBetween = (from, to) => (from === windowStart && to === early ? 0 : 10);
   const snapshot = { captured_at: new Date(tied).toISOString(), seven_day: { utilization: 55, resets_at: new Date(WEEK_RESETS).toISOString() } };
-  const rate = spendRateFor('claude-code:cowcow', {
+  const rate = spendRateFor('claude-code:copper', {
     history: [
       reading(early, { weekly: { util: 40, resets: WEEK_RESETS } }),
       reading(tied, { weekly: { util: 50, resets: WEEK_RESETS } }),
@@ -877,7 +877,7 @@ test('a live snapshot replaces every history line tied with it, not only the fir
   // No time passes between two readings at the same moment.
   const minutesBetween = (from, to) => (to <= from || (from === windowStart && to === early) ? 0 : 10);
   const snapshot = { captured_at: new Date(tied).toISOString(), seven_day: { utilization: 25, resets_at: new Date(WEEK_RESETS).toISOString() } };
-  const rate = spendRateFor('claude-code:cowcow', {
+  const rate = spendRateFor('claude-code:copper', {
     history: [
       reading(early, { weekly: { util: 10, resets: WEEK_RESETS } }),
       reading(tied, { weekly: { util: 20, resets: WEEK_RESETS } }),

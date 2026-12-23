@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { MeterError, snapshot } from '../../provider-kit.js';
 import { REASONING_LEVELS } from '../../lib/reasoning.js';
 import { withPoolEnv } from '../../lib/worker-argv.js';
-import { assertCliAccess } from '../../lib/login-access.js';
+import { assertCliAccess, underNodeTest } from '../../lib/login-access.js';
 
 export const name = 'agy';
 export const displayName = 'AGY';
@@ -173,10 +173,6 @@ export function parseAgyModels(output, pool) {
   return models;
 }
 
-function underTest(env = process.env) {
-  return Boolean(env?.NODE_TEST_CONTEXT);
-}
-
 function runAgy({ command, args, env, timeoutMs }) {
   // Starting the real CLI with the real home reads its login.
   assertCliAccess('Starting agy', env);
@@ -204,7 +200,7 @@ export async function discoverModels(pool, { executor = null, maxAgeMs = USAGE_S
   const command = pool?.bin ?? 'agy';
   const args = ['models'];
   const timeoutMs = Math.min(Number(pool?.modelDiscovery?.timeoutMs) || DISCOVERY_TIMEOUT_MS, DISCOVERY_TIMEOUT_MS);
-  if (!executor && underTest()) {
+  if (!executor && underNodeTest()) {
     throw new Error('agy model discovery is not run under node --test without an injected executor');
   }
   const shared = sharedUsage(executor ?? runAgyModels, {
@@ -317,7 +313,7 @@ function sharedUsage(run, request, { store = usageShares, maxAgeMs = USAGE_SHARE
 export async function readUsage(pool, ctx = {}) {
   const poolName = (typeof pool === 'string' ? pool : pool?.name) ?? 'agy';
   const runner = ctx.runner ?? ctx.opts?.usageRunner ?? null;
-  if (!runner && underTest()) {
+  if (!runner && underNodeTest()) {
     throw new AgyMeterError('the agy meter is not read under node --test without an injected runner', 'test_guard');
   }
   const command = (typeof pool === 'object' && pool?.bin) || 'agy';

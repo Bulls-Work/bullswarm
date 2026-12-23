@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { catalogRows, dashboardRows } from '../src/workflow/dashboard-rows.js';
 
-// Charlie, 27 Nov: the panel sat at ~76% CPU with 1,067 run directories. On the
+// The owner, 27 Nov: the panel sat at ~76% CPU with 1,067 run directories. On the
 // Runs page every catalogue rebuild (every 15 s, and whenever an active run
 // changed status) parsed every state.json and events.jsonl again: 147 MB of
 // state alone on 28 Nov, for runs that finished days ago and never change.

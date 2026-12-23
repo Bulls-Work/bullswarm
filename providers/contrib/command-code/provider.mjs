@@ -22,7 +22,7 @@ import { retryAfterMsFromHeaders } from '../../../src/meters/framework.js';
 import { REASONING_LEVELS } from '../../../src/lib/reasoning.js';
 import { parseDiscoveredModels } from '../../../src/lib/strategy.js';
 import { withPoolEnv } from '../../../src/lib/worker-argv.js';
-import { assertCliAccess, assertLoginAccess } from '../../../src/lib/login-access.js';
+import { assertCliAccess, assertLoginAccess, underNodeTest } from '../../../src/lib/login-access.js';
 import {
   buildTranscriptIndex as buildCommandCodeTranscriptIndex,
   readTranscriptUsage as readCommandCodeTranscriptUsage,
@@ -98,10 +98,6 @@ export function parseEffortProbe(text) {
   return REASONING_LEVELS.filter((level) => said.includes(level));
 }
 
-function underTest(env = process.env) {
-  return Boolean(env?.NODE_TEST_CONTEXT);
-}
-
 function runCommandCode({ command, args, env, timeoutMs }) {
   // Starting the real CLI with the real home reads its login.
   assertCliAccess('Starting cmd', env);
@@ -120,7 +116,7 @@ function runCommandCode({ command, args, env, timeoutMs }) {
 export async function discoverModels(connector, {
   executor = null, concurrency = PROBE_CONCURRENCY, budgetMs = PROBE_BUDGET_MS, now = Date.now,
 } = {}) {
-  if (!executor && underTest()) {
+  if (!executor && underNodeTest()) {
     throw new Error('command-code model discovery is not run under node --test without an injected executor');
   }
   const run = executor ?? runCommandCode;

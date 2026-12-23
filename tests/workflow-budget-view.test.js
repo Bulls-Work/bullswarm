@@ -195,7 +195,7 @@ test('a stale reading with a window still open keeps its bars', () => {
   assert.ok(!lines.some((line) => /no live meter/.test(line)));
 });
 
-// --- two columns on wide terminals (Charlie 12 Dec) ---------------------------
+// --- two columns on wide terminals (the owner 12 Dec) ---------------------------
 
 function threePools() {
   return {

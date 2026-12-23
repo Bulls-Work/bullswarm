@@ -60,7 +60,7 @@ test('the route filter of a run in restricted code keeps only the named provider
     const plain = resolveRouteFilter({ attempts: [], intent: { cwd: f.clone } }, { id: 's', route: undefined, lane: 'build' }, []);
     assert.deepEqual(plain.onlyProviders, ['claude-code']);
     assert.match(plain.summary, /restricted code client: claude-code only/);
-    assert.equal(poolPassesRoute({ name: 'claude-code:kipwise', provider: 'claude-code' }, plain), true);
+    assert.equal(poolPassesRoute({ name: 'claude-code:kestrel', provider: 'claude-code' }, plain), true);
     assert.equal(poolPassesRoute({ name: 'command-code', provider: 'command-code' }, plain), false);
     // A pin to another provider leaves no pool: refused, not routed off Claude.
     const pinned = resolveRouteFilter({ attempts: [], intent: { cwd: f.clone } },

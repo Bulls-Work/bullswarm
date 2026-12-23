@@ -75,7 +75,7 @@ function tokensSummaryLine(rollups) {
 
 test('R1: the Tokens summary line shows input, output, cache read and cache write, in that order', () => {
   const line = tokensSummaryLine([
-    rollup('kipwise', [metric({})]),
+    rollup('kestrel', [metric({})]),
     rollup('gym', [metric({ pool: 'claude-code:w', model: 'claude-sonnet-5-5', standardRead: 100, cacheRead: 50_000, cacheWrite: 4_000, output: 2_000, reasoning: 0, tokens: 56_100 })]),
   ]);
   // input = 1,000 + 9,000 + 100 + 50,000 + 4,000; cache read 59K; cache write 4K
@@ -88,7 +88,7 @@ test('R1: the Tokens summary line shows input, output, cache read and cache writ
 });
 
 test('R1: a cache part that is zero for the whole period is left out of the summary', () => {
-  const line = tokensSummaryLine([rollup('kipwise', [metric({})])]);
+  const line = tokensSummaryLine([rollup('kestrel', [metric({})])]);
   assert.match(line, /Cache read 9K/);
   assert.doesNotMatch(line, /Cache write/);
 });

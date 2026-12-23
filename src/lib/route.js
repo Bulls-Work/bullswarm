@@ -139,7 +139,7 @@
 //       measured rate × the minutes past that age (5h and pacing windows
 //       separately), or STALE_UNMEASURED_PENALTY_PCT with no rate, so a pool
 //       with a fresh reading wins a close call (seen 2026-10-14 15:55Z: a
-//       Sonnet step placed on claude-code:wati, its meter 429-stale at 75% of
+//       Sonnet step placed on claude-code:wren, its meter 429-stale at 75% of
 //       5h).
 
 import { FIVE_HOUR_NEAR_LIMIT_PCT, BURST_BLOCK_PCT, LAPSED_KEY_ERROR, WINDOW_MS, declaredWindowMs, usedPctOf, windowSpent } from '../meters/framework.js';

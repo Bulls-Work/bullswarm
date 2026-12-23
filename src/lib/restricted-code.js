@@ -1,9 +1,9 @@
 // Restricted code: folders whose code may go only to named providers, whatever
 // the step's route, tiers or pins say. Per home, in restricted-code.json:
 //
-//   { "version": 1, "rules": [ { "name": "wealthryse",
-//       "paths": ["~/Repo/wealthryse-platform"],
-//       "remotes": ["github.com/WealthRyse-HK/"],
+//   { "version": 1, "rules": [ { "name": "northwind",
+//       "paths": ["~/Repo/northwind-platform"],
+//       "remotes": ["github.com/Northwind-HK/"],
 //       "providers": ["claude-code"] } ] }
 //
 // A run's folder matches a rule when it is inside one of `paths`, or when its

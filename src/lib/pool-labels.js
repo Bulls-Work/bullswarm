@@ -85,7 +85,7 @@ export function withPoolLabels(text, home) {
 
 /**
  * Replace whole pool ids in text with their labels, in one pass: a label for
- * `claude-code` must not rename `claude-code:kipwise`, and a label already
+ * `claude-code` must not rename `claude-code:kestrel`, and a label already
  * written is not relabelled. Longest id first, so `a:b` wins over `a`.
  * `labels` is an iterable of [poolId, label] pairs.
  */

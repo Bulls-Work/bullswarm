@@ -28,85 +28,85 @@ function realPools(edit = {}) {
 
 const byName = (route, name) => route.candidates.find((c) => c.pool === name);
 
-test('real snapshot: kipwise, 17 minutes from its 5h reset, takes a short task', () => {
+test('real snapshot: kestrel, 17 minutes from its 5h reset, takes a short task', () => {
   const route = pickPool('build', realPools(), { now: NOW, candidateMinutes: 10 });
-  assert.equal(route.pick.pool, 'claude-code:kipwise');
-  assert.match(route.why, /^expiring soon: claude-code:kipwise resets in 17m/);
-  assert.equal(byName(route, 'claude-code:kipwise').fitBeforeReset, 1);
-  assert.equal(byName(route, 'claude-code:kipwise').urgencyState, 'urgent');
+  assert.equal(route.pick.pool, 'claude-code:kestrel');
+  assert.match(route.why, /^expiring soon: claude-code:kestrel resets in 17m/);
+  assert.equal(byName(route, 'claude-code:kestrel').fitBeforeReset, 1);
+  assert.equal(byName(route, 'claude-code:kestrel').urgencyState, 'urgent');
 });
 
 test('R15 fit before reset: a task mostly after the reset is not urgent there, and is not refused', () => {
   // 120 expected minutes, 17 before the reset: 14% fits (< MIN_FIT_FOR_URGENT).
   const long = pickPool('build', realPools(), { now: NOW, candidateMinutes: 120 });
-  const kip = byName(long, 'claude-code:kipwise');
+  const kip = byName(long, 'claude-code:kestrel');
   assert.ok(kip.fitBeforeReset < MIN_FIT_FOR_URGENT);
   assert.equal(kip.urgencyState, 'normal');
-  // It competes on surplus: wati (+38.2 weekly) beats kipwise (+18.3).
-  assert.equal(long.pick.pool, 'claude-code:wati');
-  assert.ok(long.candidates.some((c) => c.pool === 'claude-code:kipwise'), 'kipwise stays eligible');
+  // It competes on surplus: wren (+38.2 weekly) beats kestrel (+18.3).
+  assert.equal(long.pick.pool, 'claude-code:wren');
+  assert.ok(long.candidates.some((c) => c.pool === 'claude-code:kestrel'), 'kestrel stays eligible');
 
   // 40 minutes: 43% fits. Still urgent, urgency scaled by the fit, and said.
   const mid = pickPool('build', realPools(), { now: NOW, candidateMinutes: 40 });
   const short = pickPool('build', realPools(), { now: NOW, candidateMinutes: 10 });
-  assert.equal(mid.pick.pool, 'claude-code:kipwise');
-  const midKip = byName(mid, 'claude-code:kipwise');
+  assert.equal(mid.pick.pool, 'claude-code:kestrel');
+  const midKip = byName(mid, 'claude-code:kestrel');
   assert.ok(midKip.fitBeforeReset > 0.4 && midKip.fitBeforeReset < 0.45);
-  assert.ok(midKip.urgency < byName(short, 'claude-code:kipwise').urgency);
+  assert.ok(midKip.urgency < byName(short, 'claude-code:kestrel').urgency);
   assert.match(mid.why, /× 4\d\.\d% of the task before the reset/);
 
   // Only the pool with the poor fit is affected; with no estimate nothing changes.
   const unknown = pickPool('build', realPools(), { now: NOW });
-  assert.equal(unknown.pick.pool, 'claude-code:kipwise');
-  assert.equal(byName(unknown, 'claude-code:kipwise').fitBeforeReset, null);
+  assert.equal(unknown.pick.pool, 'claude-code:kestrel');
+  assert.equal(byName(unknown, 'claude-code:kestrel').fitBeforeReset, null);
 });
 
 test('R14 reserve is off by default and, when set, stops new picks at 100 - reserve', () => {
-  // Default: no reserve, kipwise at 76% of 5h is burned on.
-  assert.equal(pickPool('build', realPools(), { now: NOW, candidateMinutes: 10 }).pick.pool, 'claude-code:kipwise');
+  // Default: no reserve, kestrel at 76% of 5h is burned on.
+  assert.equal(pickPool('build', realPools(), { now: NOW, candidateMinutes: 10 }).pick.pool, 'claude-code:kestrel');
 
-  // reserve 40 on the 5h window: ceiling 60%, kipwise is at 76% → kept out, and named.
-  const reserved = pickPool('build', realPools({ 'claude-code:kipwise': { reserve: { pct: 40, window: '5h' } } }), { now: NOW, candidateMinutes: 10 });
-  assert.notEqual(reserved.pick.pool, 'claude-code:kipwise');
-  assert.equal(byName(reserved, 'claude-code:kipwise'), undefined);
-  assert.match(reserved.why, /kept out: claude-code:kipwise at its reserve: 5h 76% >= 60% \(reserve 40%\)/);
+  // reserve 40 on the 5h window: ceiling 60%, kestrel is at 76% → kept out, and named.
+  const reserved = pickPool('build', realPools({ 'claude-code:kestrel': { reserve: { pct: 40, window: '5h' } } }), { now: NOW, candidateMinutes: 10 });
+  assert.notEqual(reserved.pick.pool, 'claude-code:kestrel');
+  assert.equal(byName(reserved, 'claude-code:kestrel'), undefined);
+  assert.match(reserved.why, /kept out: claude-code:kestrel at its reserve: 5h 76% >= 60% \(reserve 40%\)/);
 
   // reserve 20: ceiling 80%, 76% is under it → still picked.
-  const under = pickPool('build', realPools({ 'claude-code:kipwise': { reserve: { pct: 20, window: '5h' } } }), { now: NOW, candidateMinutes: 10 });
-  assert.equal(under.pick.pool, 'claude-code:kipwise');
+  const under = pickPool('build', realPools({ 'claude-code:kestrel': { reserve: { pct: 20, window: '5h' } } }), { now: NOW, candidateMinutes: 10 });
+  assert.equal(under.pick.pool, 'claude-code:kestrel');
 
   // In-flight work projected past the ceiling counts too (a burst stops at it).
-  const projected = realPools({ 'claude-code:kipwise': { reserve: { pct: 20, window: '5h' }, projectedFiveHourPct: 81 } });
-  assert.notEqual(pickPool('build', projected, { now: NOW, candidateMinutes: 10 }).pick.pool, 'claude-code:kipwise');
+  const projected = realPools({ 'claude-code:kestrel': { reserve: { pct: 20, window: '5h' }, projectedFiveHourPct: 81 } });
+  assert.notEqual(pickPool('build', projected, { now: NOW, candidateMinutes: 10 }).pick.pool, 'claude-code:kestrel');
 
 });
 
 test('R14 reserve windows: 5h, pacing and all', () => {
-  const wati = realPools().find((p) => p.name === 'claude-code:wati'); // 5h 32%, weekly 36%
-  assert.deepEqual(reserveReached({ ...wati, reserve: { pct: 70, window: '5h' } })?.window, '5h');
-  assert.equal(reserveReached({ ...wati, reserve: { pct: 60, window: '5h' } }), null);
-  assert.equal(reserveReached({ ...wati, reserve: { pct: 70, window: 'monthly' } }), null);
-  assert.equal(reserveReached({ ...wati, reserve: { pct: 65, window: 'weekly' } })?.window, 'weekly');
-  assert.equal(reserveReached({ ...wati, reserve: { pct: 65 } })?.window, 'weekly');
-  assert.equal(reserveReached({ ...wati, reserve: { pct: 0 } }), null);
-  assert.equal(reserveReached(wati), null);
+  const wren = realPools().find((p) => p.name === 'claude-code:wren'); // 5h 32%, weekly 36%
+  assert.deepEqual(reserveReached({ ...wren, reserve: { pct: 70, window: '5h' } })?.window, '5h');
+  assert.equal(reserveReached({ ...wren, reserve: { pct: 60, window: '5h' } }), null);
+  assert.equal(reserveReached({ ...wren, reserve: { pct: 70, window: 'monthly' } }), null);
+  assert.equal(reserveReached({ ...wren, reserve: { pct: 65, window: 'weekly' } })?.window, 'weekly');
+  assert.equal(reserveReached({ ...wren, reserve: { pct: 65 } })?.window, 'weekly');
+  assert.equal(reserveReached({ ...wren, reserve: { pct: 0 } }), null);
+  assert.equal(reserveReached(wren), null);
 });
 
 test('R14 hold list: a held pool is out until its end, then back by itself', () => {
-  const hold = { reason: 'Kipwise #767 review', until: new Date(NOW + 2 * HOUR).toISOString() };
-  const held = realPools({ 'claude-code:kipwise': { hold } });
+  const hold = { reason: 'Kestrel #767 review', until: new Date(NOW + 2 * HOUR).toISOString() };
+  const held = realPools({ 'claude-code:kestrel': { hold } });
   const route = pickPool('build', held, { now: NOW, candidateMinutes: 10 });
-  assert.notEqual(route.pick.pool, 'claude-code:kipwise');
-  assert.match(route.why, /kept out: claude-code:kipwise held until 2026-10-15T00:42:45.000Z \(Kipwise #767 review\)/);
+  assert.notEqual(route.pick.pool, 'claude-code:kestrel');
+  assert.match(route.why, /kept out: claude-code:kestrel held until 2026-10-15T00:42:45.000Z \(Kestrel #767 review\)/);
   // After the hold ends, nothing needs lifting.
   const later = NOW + 3 * HOUR;
-  assert.equal(activeHold(held.find((p) => p.name === 'claude-code:kipwise'), later), null);
+  assert.equal(activeHold(held.find((p) => p.name === 'claude-code:kestrel'), later), null);
 
   // Dispatch's eligibility filter leaves it to the router, so the reason can name it.
   const action = { lane: 'build' };
   const prepared = preparePools(held, action, 'medium', { now: NOW });
-  assert.ok(prepared.some((p) => p.name === 'claude-code:kipwise'));
-  assert.match(pickPool('build', prepared, { now: NOW, candidateMinutes: 10 }).why, /kept out: claude-code:kipwise held until/);
+  assert.ok(prepared.some((p) => p.name === 'claude-code:kestrel'));
+  assert.match(pickPool('build', prepared, { now: NOW, candidateMinutes: 10 }).why, /kept out: claude-code:kestrel held until/);
 
   // Everything held: no pick, and the reason says why.
   const all = realPools(Object.fromEntries(FIXTURE.pools.map((p) => [p.name, { hold }])));
@@ -116,25 +116,25 @@ test('R14 hold list: a held pool is out until its end, then back by itself', () 
 });
 
 test('R16 stale meter: charged the spend it probably missed, so a fresh pool wins a close call', () => {
-  const fresh = realPools({ grok: { pace: 37.5 } }).filter((p) => p.name !== 'claude-code:kipwise');
-  assert.equal(pickPool('build', fresh, { now: NOW }).pick.pool, 'claude-code:wati'); // 38.2 > 37.5
+  const fresh = realPools({ grok: { pace: 37.5 } }).filter((p) => p.name !== 'claude-code:kestrel');
+  assert.equal(pickPool('build', fresh, { now: NOW }).pick.pool, 'claude-code:wren'); // 38.2 > 37.5
 
-  // wati's reading 70 minutes old: 60 minutes past the 10-minute line.
+  // wren's reading 70 minutes old: 60 minutes past the 10-minute line.
   const capturedAt = new Date(NOW - 70 * 60_000).toISOString();
-  const stale = realPools({ grok: { pace: 37.5 }, 'claude-code:wati': { meterCapturedAt: capturedAt } })
-    .filter((p) => p.name !== 'claude-code:kipwise');
-  const view = staleAdjusted(stale.find((p) => p.name === 'claude-code:wati'), NOW);
+  const stale = realPools({ grok: { pace: 37.5 }, 'claude-code:wren': { meterCapturedAt: capturedAt } })
+    .filter((p) => p.name !== 'claude-code:kestrel');
+  const view = staleAdjusted(stale.find((p) => p.name === 'claude-code:wren'), NOW);
   assert.deepEqual(view.stale, { minutes: 70, fiveHourPenalty: 17.3, pacingPenalty: 1.3 }); // 0.288×60, 0.0223×60
   assert.equal(view.fiveHourUsedPct, 32 + 0.288443 * 60);
   const route = pickPool('build', stale, { now: NOW });
   assert.equal(route.pick.pool, 'grok');
-  assert.match(route.why, /stale meter charged: claude-code:wati \(70m old: 5h \+17.3, weekly \+1.3\)/);
+  assert.match(route.why, /stale meter charged: claude-code:wren \(70m old: 5h \+17.3, weekly \+1.3\)/);
   // The caller gets its own pool object back, not the adjusted view.
-  const pickedWati = pickPool('build', stale.filter((p) => p.name === 'claude-code:wati'), { now: NOW });
-  assert.equal(pickedWati.pick.connector.fiveHourUsedPct, 32);
+  const pickedWren = pickPool('build', stale.filter((p) => p.name === 'claude-code:wren'), { now: NOW });
+  assert.equal(pickedWren.pick.connector.fiveHourUsedPct, 32);
 
   // A fresh reading (snapshot 5 minutes old) is not charged; an unmeasured stale one gets the flat 5.
-  assert.equal(staleAdjusted({ ...stale.find((p) => p.name === 'claude-code:wati'), meterCapturedAt: new Date(NOW - 5 * 60_000).toISOString() }, NOW).stale, undefined);
+  assert.equal(staleAdjusted({ ...stale.find((p) => p.name === 'claude-code:wren'), meterCapturedAt: new Date(NOW - 5 * 60_000).toISOString() }, NOW).stale, undefined);
   const unmeasured = staleAdjusted({ name: 'x', usedPct: 10, pace: 20, fiveHourUsedPct: 5, meterCapturedAt: capturedAt }, NOW);
   assert.equal(unmeasured.pace, 15);
   assert.equal(unmeasured.fiveHourUsedPct, 10);

@@ -24,7 +24,7 @@ node bench/eval-suite/run-bench.mjs --check-kits
 
 # 3. benchmark (spends quota: route to the most underpaced pool)
 node bench/eval-suite/run-bench.mjs --out <dir> \
-  --run-flags "--use-provider=claude-code --avoid-pool=claude-code:kipwise,claude-code:wati" \
+  --run-flags "--use-provider=claude-code --avoid-pool=claude-code:kestrel,claude-code:wren" \
   --goal-flags "--worker-pool claude-code"
 ```
 

@@ -29,6 +29,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as kit from '../provider-kit.js';
+import { underNodeTest } from './login-access.js';
 
 const require = createRequire(import.meta.url);
 
@@ -275,7 +276,8 @@ export function loadProviders(bullswarmDir, opts = {}) {
   };
   const providers = [];
 
-  // node:test children inherit NODE_TEST_CONTEXT. A test that hands us its own
+  // Under a node test (underNodeTest: not a real Bullswarm that somebody's own
+  // test starts with the account's home), a test that hands us its own
   // bullswarmDir expects exactly the connectors it planted there, so the
   // PACKAGE's own tiers stay out unless the test names their directories. Same
   // guard the local tier uses below, and the same rule the retired
@@ -293,7 +295,7 @@ export function loadProviders(bullswarmDir, opts = {}) {
   // child is. Never set it in production.
   const forcedOff = (shared.env ?? process.env).BULLSWARM_NO_PACKAGED_PROVIDERS === '1';
   const underTest = forcedOff
-    || (Boolean(process.env.NODE_TEST_CONTEXT) && opts.packaged !== true);
+    || (underNodeTest() && opts.packaged !== true);
   const skipFirstClass = underTest && opts.dirs?.firstClass == null;
   const skipContrib = underTest && opts.dirs?.contrib == null;
 
@@ -314,9 +316,9 @@ export function loadProviders(bullswarmDir, opts = {}) {
     providers.push(loadOne({ dir, tier: 'contrib', enabled, load: enabled || opts.allContrib === true }, shared));
   }
 
-  // node:test children inherit NODE_TEST_CONTEXT: never execute the
-  // operator's own provider code unless the test names the directory.
-  const skipLocal = Boolean(process.env.NODE_TEST_CONTEXT) && opts.dirs?.local == null;
+  // Under a node test, never execute the operator's own provider code unless
+  // the test names the directory.
+  const skipLocal = underNodeTest() && opts.dirs?.local == null;
   if (!skipLocal) {
     for (const dir of listProviderDirs(dirs.local)) {
       providers.push(loadOne({ dir, tier: 'local', enabled: true, load: true }, shared));
