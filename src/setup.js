@@ -439,7 +439,13 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
   const discovered = discover(bullswarmDir);
   const repaired = repairConnectors(bullswarmDir);
 
-  const usable = discovered.filter((d) => !d.broken && d.discovered && !d.testFixture);
+  // A sign-in folder without the program keeps a pool in use on (this shell's
+  // PATH may be short), but turns nothing on: other tools make such folders
+  // too (`bullswarm integrate install` makes ~/.codex).
+  const before = existsSync(join(bullswarmDir, 'state.json')) ? loadState(bullswarmDir) : null;
+  const inUse = (pool) => before != null && before.pools?.[pool]?.enabled !== false;
+  const usable = discovered.filter((d) => !d.broken && d.discovered && !d.testFixture
+    && (d.installed !== false || providerPoolNames(d).some(inUse)));
   const found = new Set(usable.map((d) => d.name));
   const enabled = new Set(usable.flatMap((d) => providerPoolNames(d)));
 
@@ -470,6 +476,7 @@ export function autoSetup(bullswarmDir, { reason = 'auto', discover = discoverCo
       let why = 'not detected on this machine';
       if (on) why = 'detected on this machine';
       else if (d.testFixture && d.discovered) why = 'a test fixture, never turned on by automatic setup';
+      else if (d.discovered) why = 'its folder is here, its program is not on the PATH';
       for (const pool of providerPoolNames(d)) {
         setPoolEnabled(state, pool, on, {
           via: 'auto-setup',

@@ -718,6 +718,8 @@ function cmdHealth(opts) {
     healthy: findings.every((f) => !f.gateAteWork),
     gateFailures: findings.filter((f) => f.gateAteWork),
     decisionLogSize: decisionLog.length,
+    // Only outputs saved in <home>/runs, by versions before 0.37.0, are read.
+    outputsJudged: findings.length,
   };
   if (opts.json) {
     console.log(JSON.stringify(report, null, 2));
@@ -727,6 +729,7 @@ function cmdHealth(opts) {
   // format instead of being the inert flag it used to be.
   console.log(`bullswarm health — ${report.healthy ? 'HEALTHY' : 'UNHEALTHY'}`);
   console.log(`  decision log: ${report.decisionLogSize} entr${report.decisionLogSize === 1 ? 'y' : 'ies'}`);
+  console.log(`  outputs judged again: ${report.outputsJudged} (only those saved before 0.37.0)`);
   console.log(`  gate failures: ${report.gateFailures.length}`);
   for (const f of report.gateFailures) {
     console.log(`    ✗ ${f.file}: saved ${f.savedVerdict}, re-judges ${f.rejudge} — the verify gate ate real work`);
@@ -830,7 +833,7 @@ async function cmdDoctor(opts) {
   checks.push({
     id: 'connectors',
     ok: found.length > 0,
-    detail: `${found.length} agent CLI(s) found: ${found.map((d) => d.name).join(', ') || '(none)'}`,
+    detail: `${found.length} agent CLI(s) found: ${found.map((d) => (d.installed === false ? `${d.name} (only its folder, no program on the PATH)` : d.name)).join(', ') || '(none)'}`,
     fix: found.length ? null : 'install at least one agent CLI (codex, grok, opencode…)',
   });
 
@@ -870,15 +873,16 @@ async function cmdDoctor(opts) {
     packaged: true,
       getReadings: getAllMeterReadings,
     });
-    const live = pools.filter((p) => p.meterSource === 'live' || p.meterSource === 'cache');
+    const live = pools.filter((p) => ['live', 'cache', 'snapshot'].includes(p.meterSource));
     const enabled = pools.filter((p) => p.enabled);
     const delegates = enabled.filter((p) => !p.testFixture && !meterSignInDead(p));
     const signedOut = enabled.filter((p) => !p.testFixture && meterSignInDead(p));
     checks.push({
       id: 'meters',
       ok: enabled.length > 0,
+      warn: enabled.length > 0 && live.length === 0,
       detail: `${live.length}/${pools.length} pools with provider meters; ${enabled.length} enabled`,
-      fix: enabled.length ? null : 'bullswarm setup --yes',
+      fix: !enabled.length ? 'bullswarm setup --yes' : live.length ? null : 'bullswarm pools   # says why no meter answers',
     });
     checks.push({
       id: 'offload-capable',

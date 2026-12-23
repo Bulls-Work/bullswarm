@@ -449,7 +449,7 @@ const updateText = rich({
 
 const healthText = rich({
   usage: 'bullswarm health [--json]',
-  purpose: 'Re-judge every saved delegate output against the real verify gate and report where '
+  purpose: 'Re-judge the outputs saved before 0.37.0 against the real verify gate and report where '
     + 'a logged FAIL verdict re-judges as a pass (the "gate ate real work" signal).',
   args: [],
   options: [

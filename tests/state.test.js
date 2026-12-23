@@ -373,6 +373,10 @@ test('top-level doctor and pools honor BULLSWARM_HOME in subprocesses', async ()
     // capable depends on the host's installed CLIs; the exit code must agree.
     assert.equal(doctor.status, doctorJson.ok ? 0 : 1, doctor.stderr);
     assert.equal(typeof doctorJson.checks.find((check) => check.id === 'offload-capable').ok, 'boolean');
+    // No meter answers in an empty home: said as a warning, not with a tick.
+    const meters = doctorJson.checks.find((check) => check.id === 'meters');
+    assert.match(meters.detail, /^0\//);
+    assert.equal(meters.warn, meters.ok);
     assert.match(doctorJson.checks[0].detail, new RegExp(home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 
     const pools = spawnSync('node', [join(repo, 'bin/bullswarm.js'), 'pools', '--json'], {
