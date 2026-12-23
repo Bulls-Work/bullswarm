@@ -85,13 +85,15 @@ By hand, the two halves are:
 Use one route: an installed marketplace copy takes precedence over a
 skills-dir link with the same name, and Claude says so at startup.
 
-Typecheck against this build's own declarations: inside a session with the
-mod loaded, `/plugin-types mods/types` writes `claude-code.d.ts` (the engine
-API plus every built-in tool's input and result schema) next to this folder,
-where `tsconfig.json` includes it; `mods/types/` is generated, not committed.
+Typecheck against this build's own declarations. Claude Code brings
+`claude-code.d.ts` (the engine API plus every built-in tool's input and result
+schema) with its bundled `plugin-authoring` skill: load that skill once in a
+session, copy `types/claude-code.d.ts` from the folder it names into
+`mods/types/`, where `tsconfig.json` includes it, and run the check. The file
+belongs to Claude Code, so `mods/types/` is not committed, and the check runs
+by hand before a release, not at GitHub.
 
-    CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude --plugin-dir mods/bullswarm -p "/plugin-types mods/types"
-    npx -p typescript tsc -p mods/bullswarm/tsconfig.json
+    npx -p typescript@5 tsc -p mods/bullswarm/tsconfig.json
 
 Known limits: bullswarm's content gate wants real substance (80+ characters
 after any "I'll read…" narration), so a delegate that answers in one short

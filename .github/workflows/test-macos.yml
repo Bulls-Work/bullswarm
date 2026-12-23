@@ -1,0 +1,41 @@
+# The full suite on a Mac, where some tests take other paths (keychain, open,
+# read-only mode). Not part of every pull request: GitHub often has no Mac
+# free, and a job that never started would stop a merge. It runs every night
+# and by hand before a release:
+#   gh workflow run test-macos.yml --ref <branch>
+#
+# The add-on's type check needs a file that only a signed-in Claude Code has:
+# run it by hand before a release (mods/bullswarm/README.md).
+
+name: Test on macOS
+
+on:
+  schedule:
+    - cron: "40 18 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/test-macos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-macos:
+    # Intel: the Apple-chip machines were never free (2 tries, 23 Dec 2026).
+    # The code takes the same paths on both.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Test
+        run: npm test
