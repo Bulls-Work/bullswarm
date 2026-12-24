@@ -431,14 +431,26 @@ test('step rerun on a cancelled run never runs again an act step the cancellatio
   assert.equal(resumed.result.status, 'partial');
 });
 
-test('an act step a kernel signal stopped is not run again either, once its run is cancelled and reopened by a step rerun (F22)', async (t) => {
+// How the attempt of a worker the signal stopped can end: the cancel poll saw it
+// first, the worker died of the signal, or its CLI caught it and exited with 143.
+// A usage limit turned the last one away: it did nothing and may run.
+for (const [name, end, kept] of [
+  ['stopped by the cancel poll', null, true],
+  ['dead of the signal', { status: 'failed', failureKind: 'interrupted', why: 'killed by SIGTERM' }, true],
+  ['exited 143 on the signal', { status: 'failed', failureKind: 'process', why: 'exited 143' }, true],
+  ['turned away by a usage limit', { status: 'failed', failureKind: 'quota', why: 'usage limit' }, false],
+]) test(`an act step whose worker a kernel signal stopped (${name}) is ${kept ? 'not run again' : 'run again'} once its run is cancelled and reopened by a step rerun (F22)`, async (t) => {
   const f = fixture(t, { v3: true });
   const ctl = controller();
   for (const id of ['sendit', 'other2']) ctl.hold(id);
+  const dispatch = (options) => ctl.dispatch(end && options.action.id === 'sendit' ? {
+    ...options,
+    onAttempt: (stage, record) => options.onAttempt?.(stage, stage === 'finished' && record.status === 'cancelled' ? Object.assign(record, end) : record),
+  } : options).then((result) => (end && options.action.id === 'sendit' && !result.ok ? { ...result, status: 'failed', failureKind: end.failureKind } : result));
   const runId = 'wf-f22sg-abcdef';
   const runDir = join(f.bullswarmDir, 'workflows', runId);
   const before = new Set(process.listeners('SIGTERM'));
-  const kernel = start(f, runId, [actStep('sendit'), workV3('other2')], ctl);
+  const kernel = start(f, runId, [actStep('sendit'), workV3('other2')], { dispatch });
   const stopped = await guarded(runDir, kernel, async () => {
     await until(() => ['sendit', 'other2'].every((id) => ctl.count(id) === 1), 'both workers started');
     // Only the kernel's own listener, never the test runner's.
@@ -446,7 +458,7 @@ test('an act step a kernel signal stopped is not run again either, once its run 
     return kernel;
   });
   assert.equal(stopped.state.lifecycle.status, 'interrupted');
-  assert.deepEqual(stopped.state.attempts.map((attempt) => attempt.status), ['interrupted', 'interrupted']);
+  assert.equal(stopped.state.attempts.find((attempt) => attempt.actionId === 'sendit').failureKind, end?.failureKind ?? 'interrupted');
   cancelRun(runDir);
   const cancelled = await runV2AutonomousWorkflow({
     bullswarmDir: f.bullswarmDir, resumeRunId: runId, pools: [],
@@ -456,13 +468,13 @@ test('an act step a kernel signal stopped is not run again either, once its run 
   assert.deepEqual(statuses(runDir), { sendit: 'cancelled', other2: 'cancelled' });
 
   const rerun = await rerunV2Step({ bullswarmDir: f.bullswarmDir, token: runId, stepId: 'other2', waitMs: 0 });
-  assert.deepEqual([rerun.code, rerun.reopened.keptCancelled], [0, ['sendit']]);
+  assert.deepEqual([rerun.code, rerun.reopened.keptCancelled ?? []], [0, kept ? ['sendit'] : []]);
   await runV2AutonomousWorkflow({
     bullswarmDir: f.bullswarmDir, resumeRunId: runId, pools: [],
     dependencies: { dispatchV2Action: ctl.dispatch, controlPollMs: 10 },
   });
-  assert.equal(ctl.count('sendit'), 1, 'the act step\'s worker ran once');
-  assert.deepEqual(statuses(runDir), { sendit: 'cancelled', other2: 'succeeded' });
+  assert.equal(ctl.count('sendit'), kept ? 1 : 2);
+  assert.deepEqual(statuses(runDir), { sendit: kept ? 'cancelled' : 'succeeded', other2: 'succeeded' });
 });
 
 test('step accept on a cancelled run keeps a started act step cancelled too; an act step cancelled before any worker of it started is requeued (F22)', async (t) => {

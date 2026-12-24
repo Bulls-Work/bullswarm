@@ -103,13 +103,17 @@ function readRunStateLoose(runDir) {
   try { return JSON.parse(readFileSync(statePath(runDir), 'utf8')); } catch { return null; }
 }
 
-// A cancelled act step whose current attempt was stopped by the cancellation, or
-// before it by a signal to the kernel: its worker had started, so it may have
-// acted (D32).
+// Failures of a worker that was turned away before it could act: the kernel had
+// put such a step back in the queue itself.
+const TURNED_AWAY_KINDS = new Set(['quota', 'throttle', 'auth', 'model-not-in-plan', 'reasoning-refused']);
+
+// A cancelled act step whose current attempt had started may have acted (D32),
+// however that attempt ended: a cancellation, a signal to the kernel, or its CLI
+// exiting with a code of its own on that signal, which reads as a process failure.
 function actStoppedAfterStart(state, runtime) {
   if (roleOf(actionDefinition(state, runtime.id)) !== 'act') return false;
   const last = state.attempts.findLast((attempt) => attempt.actionId === runtime.id && attempt.ordinal > (runtime.supersededAttempts ?? 0));
-  return ['cancelled', 'interrupted'].includes(last?.status) || last?.failureKind === 'interrupted';
+  return Boolean(last) && !TURNED_AWAY_KINDS.has(last.failureKind);
 }
 
 // Apply one revision request to a run no kernel owns. The caller holds the
