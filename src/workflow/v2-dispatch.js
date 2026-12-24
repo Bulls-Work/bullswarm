@@ -1415,6 +1415,26 @@ async function dispatchUncapped({
       && !(snapshot.ok && snapshot.changedFiles.length === 0 && streamShowsWork(streamFile, pool.name) === false)) {
       verdict = { ...verdict, failureKind: 'process' };
     }
+    // A stop the kernel ordered (a signal, a cancel, pause --now, a step
+    // restart) can end the worker before the cancel poll sees it: a CLI that
+    // catches the signal exits with its own code (143, 1) and reads as a
+    // process failure, blamed on the pool. It is the same stop as when the
+    // poll wins. Only a plain process failure of a started worker: a usage
+    // limit, rate limit, sign-in or model refusal it reported keeps its kind.
+    // An act step keeps it too: `plan revise` runs a cancelled step again, and
+    // this one may already have acted (D32).
+    if (!verdict.ok && !workerNeverStarted(verdict) && roleOf(action) !== 'act'
+      && failureKindOf(verdict, pool) === 'process' && shouldCancel?.()) {
+      const exitCode = verdict.meta?.exitCode;
+      verdict = {
+        ...verdict, cancelled: true, why: 'workflow cancellation requested',
+        ...(exitCode != null ? {
+          notes: [...(Array.isArray(verdict.notes) ? verdict.notes : []), {
+            at: new Date(now()).toISOString(), kind: 'stopped-exit', text: `the worker ended with exit code ${exitCode} as it was stopped`,
+          }],
+        } : {}),
+      };
+    }
     const kind = failureKindOf(verdict, pool);
     // A provider-measured output cutoff on a file-writing step that produced
     // no file: the turn ended at the provider's output cap, not because the
