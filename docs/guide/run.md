@@ -74,6 +74,71 @@ The worker gets tools to read, search and use the web, and nothing else. Claude 
 - **An answer can still be wrong.** Text in the project can try to talk the worker into a false report. Treat the answer as a claim.
 - The worker does not see the project's `CLAUDE.md` rules or your personal settings.
 
+## Check a plan before the build
+
+For a job of a day or more, let one worker compare the plan with the code before anyone builds. It uses `--read-only`, so it needs macOS and a Claude login with Claude Code 2.1.355 or newer.
+
+1. At the top of your repository, make a folder that holds only the plan and the code as it is now. `git archive` copies what is committed, so an untracked `.env` stays out; a committed secret is copied too, and the reader can still open web pages, so take it out first. Submodules are not copied.
+
+```bash
+# your plan file in place of PLAN.md; it stops if the folder is left from the last plan: delete it first
+mkdir ~/plan-check && mkdir ~/plan-check/code &&
+  git archive HEAD | tar -x -C ~/plan-check/code &&
+  cp PLAN.md ~/plan-check/THE-PLAN.md
+```
+
+2. Save the task as `check-plan.md` in the folder where you are, not in `~/plan-check`:
+
+```text
+You read a building plan before anything is built. You did not write it and cannot ask its author.
+
+The plan is THE-PLAN.md in this folder. The code as it stands today, before the build, is under code/. Read only inside this folder. Do not use the web. Change nothing and run nothing.
+
+1. Say the plan in your own words, in at most 200 words: what will be there afterwards that is not there now.
+2. Go through the plan against the code and name every decision it leaves to the builder that can go wrong: a case it does not name, a statement about the code that is not true, two sentences that cannot both hold, an order of events or two things at the same moment it did not think of, a limit that will be reached, somebody who should not be allowed.
+3. Look whether the code already has something that does a part of this, and what could be left out.
+
+Write at most 15 findings, the most costly first. Each finding names the sentence of the plan it is about, the place in the code (file and line, paths starting with code/), the concrete thing that would go wrong for a user or operator, and the question to answer or the change to make in the plan. Leave out every finding without a place in the code. Leave out taste, wording, missing tests and general advice such as "handle errors". Fewer good findings are better than fifteen.
+```
+
+3. Save the form of the answer beside it, as `check-plan.schema.json`. An answer with a finding that names no file and line is refused and asked for once more:
+
+```json
+{
+  "type": "object",
+  "required": ["paraphrase", "findings"],
+  "properties": {
+    "paraphrase": { "type": "string" },
+    "findings": {
+      "type": "array",
+      "maxItems": 15,
+      "items": {
+        "type": "object",
+        "required": ["title", "kind", "plan_says", "code_place", "what_goes_wrong", "question_or_change"],
+        "properties": {
+          "title": { "type": "string" },
+          "kind": { "enum": ["left to the builder", "wrong about the code", "contradiction", "missing case", "already exists", "can be left out"] },
+          "plan_says": { "type": "string" },
+          "code_place": { "type": "string", "pattern": "^code/[^:]+:[0-9]+" },
+          "what_goes_wrong": { "type": "string" },
+          "question_or_change": { "type": "string" }
+        }
+      }
+    }
+  }
+}
+```
+
+4. Start the reader:
+
+```bash
+bullswarm run --lane analyze --read-only --effort high --add-dir ~/plan-check --task-file check-plan.md --answer-schema check-plan.schema.json --json
+```
+
+Look at `ok` first. `answer.findings` is the list, most costly first. Read `answer.paraphrase` before it: if it is not what you meant, the plan is unclear. Then answer each finding in the plan, or drop it. Bullswarm opens every `file:line` the answer names; if one is not there, the run tries once more and then fails as `bad-citation`, with the answer still in the verdict.
+
+It finds forgotten cases and sentences the code contradicts; it does not find faults of timing, database rights or screens, so it replaces no test. In a small trial on four plans, with a single judge, one worker named about a third of the 45 faults that came out later, and about a quarter of the findings was noise. It took about 3 minutes and 106,000 tokens, not counting what it read again from the cache; the total in the verdict is several times higher.
+
 ## Long prompts
 
 Use `--task-file` when the prompt is longer than a command line should hold. It is mutually exclusive with `--prompt` and with trailing task words; passing two sources exits 2 rather than guessing.

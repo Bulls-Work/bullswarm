@@ -112,7 +112,7 @@ Each provider describes how to launch its CLI, read its quota, list its models a
 
 A worker runs with the rights of your own account. It can read, change and send whatever your account can, and use the internet, in every lane. The lane (`analyze`, `build`, `chore`) only changes a sentence in the worker's task: an `analyze` worker is asked not to change files, and nothing stops it if it does. Grok is the exception: Bullswarm passes it no flag that skips its permission checks, so it follows its own settings. A worker on a Claude login starts none of that login's connected tools (MCP servers) unless the step or run asks for them; every other tool starts whatever its own configuration lists. Give a worker only work you would let your own account do, and point it only at repositories and pages you trust.
 
-For code you do not know, use `--read-only` (`"readOnly": true` in a program). The worker then starts without commands, git or edits. It can still use the web, so it could send out what it has read: keep secrets out of the folder. See [Read code you do not trust](https://bulls-work.github.io/bullswarm/guide/run#read-code-you-do-not-trust).
+For code you do not know, use `--read-only` (`"readOnly": true` in a program). It works for reading jobs (`--lane analyze`) on macOS, on a Claude login with Claude Code 2.1.355 or newer. The worker then starts without commands, git or edits. It can still use the web, so it could send out what it has read: keep secrets out of the folder. See [Read code you do not trust](https://bulls-work.github.io/bullswarm/guide/run#read-code-you-do-not-trust).
 
 ## Learn more
 
