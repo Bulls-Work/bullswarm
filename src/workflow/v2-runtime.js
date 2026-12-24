@@ -721,13 +721,21 @@ async function runV2Kernel({
             else if (stop?.kind === 'restarted') cause = 'stopped by workflow step restart';
             actStoppedWhy = actStoppedDuringChecksWhy(cause);
             record = { ...record, status: 'failed', failureKind: 'failed-evidence', willRetry: false, why: actStoppedWhy };
-          } else if (interrupted && checksStopped) {
+          } else if (interrupted && !state.cancellation.requested && checksStopped) {
             // A kernel signal during the checks (E16): the attempt did not fail
             // and was not cancelled by the caller; it runs again on resume, which
             // hands it on as it does a worker the kernel killed.
             record = {
               ...record, status: 'interrupted', failureKind: 'interrupted',
               why: 'kernel stopped during evidence; the attempt runs again on resume',
+            };
+          } else if (interrupted && !state.cancellation.requested && record.status === 'cancelled') {
+            // The same signal stops the worker and sets shouldCancel. When the
+            // poll wins, the worker reads as cancelled, though nobody cancelled
+            // it: stored that way, resume would not hand its work on.
+            record = {
+              ...record, status: 'interrupted', failureKind: 'interrupted',
+              why: 'kernel stopped while the worker ran; the attempt runs again on resume',
             };
           } else if (stop) {
             // An attempt stopped by a plan revision or a pause is not a failure of

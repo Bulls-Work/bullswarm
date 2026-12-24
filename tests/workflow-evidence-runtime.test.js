@@ -88,8 +88,9 @@ function realDispatch({ worker = null, runStepEvidence = null, seen = [] } = {})
       dependencies: {
         watchOnce: async (_pool, task, targetDir, files) => {
           writeFileSync(files.taskFile, task);
-          await worker?.({ targetDir, files, task, options });
+          const verdict = await worker?.({ targetDir, files, task, options });
           if (!existsSync(files.outFile)) writeFileSync(files.outFile, 'done\n');
+          if (verdict?.cancelled) return verdict;
           return { ok: true, why: 'ok', meta: { exitCode: 0, wallSec: 1 } };
         },
         loadState: () => structuredClone(core),
@@ -402,6 +403,61 @@ test('a kernel signal during a check stores the attempt interrupted, and resume 
   assert.doesNotMatch(seen[0].taskText, /Fix the work so every evidence item passes/, 'F9: no check judged the work');
   assert.equal(resumed.state.actions[0].status, 'succeeded');
   assert.equal(resumed.state.attempts[1].status, 'succeeded');
+});
+
+test('a kernel signal seen first as a cancel request stores the worker interrupted, and resume hands it on', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const runId = 'wf-evsig3-abcdef';
+  const signalKernel = kernelSignalFrom(new Set(process.listeners('SIGTERM')));
+  const first = await launch(f, {
+    runId,
+    steps: [stepV3()],
+    dispatch: realDispatch({
+      worker: ({ targetDir, options }) => {
+        writeFileSync(join(targetDir, 'write.txt'), 'half\n');
+        signalKernel();
+        assert.equal(options.shouldCancel(), true, 'the signal sets shouldCancel');
+        // What watch.js returns when its poll sees shouldCancel before the worker's end.
+        return { ok: false, why: 'workflow cancellation requested', cancelled: true, meta: { wallSec: 1 } };
+      },
+    }),
+  });
+  assert.equal(first.state.lifecycle.status, 'interrupted');
+  const [attempt] = first.state.attempts;
+  assert.equal(attempt.status, 'interrupted');
+  assert.equal(attempt.failureKind, 'interrupted');
+  assert.equal(eventsOf(first.runDir, 'attempt.finished').at(-1).payload.status, 'interrupted');
+
+  const seen = [];
+  const resumed = await runV2AutonomousWorkflow({
+    bullswarmDir: f.bullswarmDir, resumeRunId: runId, pools: [], parentEnv: {},
+    dependencies: {
+      refreshPools: async () => null,
+      dispatchV2Action: realDispatch({ seen, worker: ({ targetDir }) => writeFileSync(join(targetDir, 'write.txt'), 'whole\n') }),
+    },
+  });
+  assert.match(seen[0].taskText, /## Prior attempt on this step/);
+  assert.match(seen[0].taskText, /- Failure: interrupted — kernel stopped while the worker ran/);
+  assert.equal(resumed.state.actions[0].status, 'succeeded');
+});
+
+test('a kernel signal right after a real cancel leaves the attempt cancelled', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const runId = 'wf-evsig4-abcdef';
+  const signalKernel = kernelSignalFrom(new Set(process.listeners('SIGTERM')));
+  const run = await launch(f, {
+    runId,
+    steps: [stepV3()],
+    dispatch: realDispatch({
+      worker: ({ options }) => {
+        writeFileSync(join(f.bullswarmDir, 'workflows', runId, 'cancellation.json'), JSON.stringify({ requested: true, requestedAt: new Date().toISOString(), reason: 'caller cancelled' }));
+        assert.equal(options.shouldCancel(), true, 'the kernel has seen the cancel');
+        signalKernel();
+        return { ok: false, why: 'workflow cancellation requested', cancelled: true, meta: { wallSec: 1 } };
+      },
+    }),
+  });
+  assert.equal(run.state.attempts[0].status, 'cancelled');
 });
 
 test('pause --now during a check stores the attempt cancelled / paused, as for a worker', async (t) => {

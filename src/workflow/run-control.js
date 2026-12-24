@@ -103,12 +103,12 @@ function readRunStateLoose(runDir) {
   try { return JSON.parse(readFileSync(statePath(runDir), 'utf8')); } catch { return null; }
 }
 
-// An act step whose current attempt a cancellation stopped: its worker had
-// started, so it may have acted (D32).
+// A cancelled act step with an attempt of its own may have acted (D32), however
+// that attempt ended: a limit or a sign-in error can come in the middle of the
+// work, and a CLI can exit with a code of its own on a signal to the kernel.
 function actStoppedAfterStart(state, runtime) {
   if (roleOf(actionDefinition(state, runtime.id)) !== 'act') return false;
-  const last = state.attempts.findLast((attempt) => attempt.actionId === runtime.id && attempt.ordinal > (runtime.supersededAttempts ?? 0));
-  return last?.status === 'cancelled';
+  return state.attempts.some((attempt) => attempt.actionId === runtime.id && attempt.ordinal > (runtime.supersededAttempts ?? 0));
 }
 
 // Apply one revision request to a run no kernel owns. The caller holds the
