@@ -432,14 +432,14 @@ test('step rerun on a cancelled run never runs again an act step the cancellatio
 });
 
 // How the attempt of a worker the signal stopped can end: the cancel poll saw it
-// first, the worker died of the signal, or its CLI caught it and exited with 143.
-// A usage limit turned the last one away: it did nothing and may run.
-for (const [name, end, kept] of [
-  ['stopped by the cancel poll', null, true],
-  ['dead of the signal', { status: 'failed', failureKind: 'interrupted', why: 'killed by SIGTERM' }, true],
-  ['exited 143 on the signal', { status: 'failed', failureKind: 'process', why: 'exited 143' }, true],
-  ['turned away by a usage limit', { status: 'failed', failureKind: 'quota', why: 'usage limit' }, false],
-]) test(`an act step whose worker a kernel signal stopped (${name}) is ${kept ? 'not run again' : 'run again'} once its run is cancelled and reopened by a step rerun (F22)`, async (t) => {
+// first, the worker died of the signal, its CLI caught it and exited with 143, or a
+// usage limit came in the middle of its work.
+for (const [name, end] of [
+  ['stopped by the cancel poll', null],
+  ['dead of the signal', { status: 'failed', failureKind: 'interrupted', why: 'killed by SIGTERM' }],
+  ['exited 143 on the signal', { status: 'failed', failureKind: 'process', why: 'exited 143' }],
+  ['cut off by a usage limit', { status: 'failed', failureKind: 'quota', why: 'usage limit' }],
+]) test(`an act step whose worker a kernel signal stopped (${name}) is not run again once its run is cancelled and reopened by a step rerun (F22)`, async (t) => {
   const f = fixture(t, { v3: true });
   const ctl = controller();
   for (const id of ['sendit', 'other2']) ctl.hold(id);
@@ -468,13 +468,13 @@ for (const [name, end, kept] of [
   assert.deepEqual(statuses(runDir), { sendit: 'cancelled', other2: 'cancelled' });
 
   const rerun = await rerunV2Step({ bullswarmDir: f.bullswarmDir, token: runId, stepId: 'other2', waitMs: 0 });
-  assert.deepEqual([rerun.code, rerun.reopened.keptCancelled ?? []], [0, kept ? ['sendit'] : []]);
+  assert.deepEqual([rerun.code, rerun.reopened.keptCancelled], [0, ['sendit']]);
   await runV2AutonomousWorkflow({
     bullswarmDir: f.bullswarmDir, resumeRunId: runId, pools: [],
     dependencies: { dispatchV2Action: ctl.dispatch, controlPollMs: 10 },
   });
-  assert.equal(ctl.count('sendit'), kept ? 1 : 2);
-  assert.deepEqual(statuses(runDir), { sendit: kept ? 'cancelled' : 'succeeded', other2: 'succeeded' });
+  assert.equal(ctl.count('sendit'), 1, 'the act step\'s worker ran once');
+  assert.deepEqual(statuses(runDir), { sendit: 'cancelled', other2: 'succeeded' });
 });
 
 test('step accept on a cancelled run keeps a started act step cancelled too; an act step cancelled before any worker of it started is requeued (F22)', async (t) => {
