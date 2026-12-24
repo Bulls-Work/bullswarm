@@ -13,7 +13,8 @@ import { writeJsonAtomic } from '../src/lib/fsjson.js';
 import { readEvents } from '../src/workflow/events.js';
 import { createV2GoalDocument, createV2State } from '../src/workflow/v2-state.js';
 import { runV2AutonomousWorkflow } from '../src/workflow/v2-runtime.js';
-import { pauseV2Run, unpauseV2Run } from '../src/workflow/run-control.js';
+import { pauseV2Run, reviseV2Program, unpauseV2Run } from '../src/workflow/run-control.js';
+import { createRevisionRequest, exportV2Plan, normalizeRevisionInput } from '../src/workflow/v2-revision.js';
 import { acceptCallerPlannerResponse } from '../src/workflow/caller-planner.js';
 import { handoffBlock } from '../src/workflow/retry-handoff.js';
 import { dispatchV2Action, requestStepRestart } from '../src/workflow/v2-dispatch.js';
@@ -78,19 +79,21 @@ const V3_FEATURES = withProgramFormat(STAGE3_RUN_FEATURES, { v3: true });
 // The real dispatch with a fake worker. `worker` edits the workspace it is
 // handed; `runStepEvidence` replaces the real runner only where a test needs
 // to stage a moment (a kernel signal mid-check).
-function realDispatch({ worker = null, runStepEvidence = null, seen = [] } = {}) {
-  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+// `raw` returns every verdict the worker gives as it is; `pools` and `core`
+// let a test see which pool ran and what the decision log kept.
+function realDispatch({ worker = null, runStepEvidence = null, seen = [], raw = false, pools = ['codex'], core = null } = {}) {
+  core ??= { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
   return (options) => {
     seen.push(options);
     return dispatchV2Action({
       ...options,
-      pools: [connector('codex')],
+      pools: pools.map(connector),
       dependencies: {
-        watchOnce: async (_pool, task, targetDir, files) => {
+        watchOnce: async (pool, task, targetDir, files) => {
           writeFileSync(files.taskFile, task);
-          const verdict = await worker?.({ targetDir, files, task, options });
+          const verdict = await worker?.({ targetDir, files, task, options, pool });
           if (!existsSync(files.outFile)) writeFileSync(files.outFile, 'done\n');
-          if (verdict?.cancelled) return verdict;
+          if (verdict?.cancelled || (raw && verdict)) return verdict;
           return { ok: true, why: 'ok', meta: { exitCode: 0, wallSec: 1 } };
         },
         loadState: () => structuredClone(core),
@@ -441,6 +444,98 @@ test('a kernel signal seen first as a cancel request stores the worker interrupt
   assert.equal(resumed.state.actions[0].status, 'succeeded');
 });
 
+// A worker CLI that catches the kernel's signal and exits with its own code
+// before the cancel poll sees it: no `cancelled`, no meta.signal.
+const exited143 = { ok: false, why: 'exit code 143', failureKind: 'process', meta: { exitCode: 143, signal: null, wallSec: 1 } };
+
+test('a worker that exits 143 after the kernel signal is stored interrupted, and resume hands it on to the same pool', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const runId = 'wf-evsig5-abcdef';
+  const signalKernel = kernelSignalFrom(new Set(process.listeners('SIGTERM')));
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const first = await launch(f, {
+    runId,
+    steps: [stepV3()],
+    dispatch: realDispatch({
+      raw: true, core, pools: ['codex', 'luna'],
+      // No file changed and no answer: as a process failure, this would read
+      // as caused by the pool, and the resume would move.
+      worker: () => {
+        signalKernel();
+        return structuredClone(exited143);
+      },
+    }),
+  });
+  assert.equal(first.state.lifecycle.status, 'interrupted');
+  const [attempt] = first.state.attempts;
+  assert.equal(first.state.attempts.length, 1);
+  assert.equal(attempt.status, 'interrupted');
+  assert.equal(attempt.failureKind, 'interrupted');
+  assert.deepEqual(core.decisionLog.filter((row) => row.ok === false && row.failureKind !== 'cancelled'), [], 'no failed job for the pool');
+
+  const seen = [];
+  const resumed = await runV2AutonomousWorkflow({
+    bullswarmDir: f.bullswarmDir, resumeRunId: runId, pools: [], parentEnv: {},
+    dependencies: {
+      refreshPools: async () => null,
+      dispatchV2Action: realDispatch({ seen, core, pools: ['codex', 'luna'], worker: ({ targetDir }) => writeFileSync(join(targetDir, 'write.txt'), 'whole\n') }),
+    },
+  });
+  assert.match(seen[0].taskText, /- Failure: interrupted — kernel stopped while the worker ran/);
+  assert.equal(resumed.state.actions[0].status, 'succeeded');
+  assert.equal(resumed.state.attempts.at(-1).pool, attempt.pool, 'the resumed step starts on the same pool');
+});
+
+test('a worker that exits 143 with no stop ordered stays failed / process', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const run = await launch(f, {
+    runId: 'wf-evsig6-abcdef',
+    steps: [stepV3({ retry: 0 })],
+    dispatch: realDispatch({ raw: true, worker: () => structuredClone(exited143) }),
+  });
+  const [attempt] = run.state.attempts;
+  assert.equal(attempt.status, 'failed');
+  assert.equal(attempt.failureKind, 'process');
+});
+
+test('a usage limit the worker reports as the kernel signal arrives stays quota', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const signalKernel = kernelSignalFrom(new Set(process.listeners('SIGTERM')));
+  const run = await launch(f, {
+    runId: 'wf-evsig7-abcdef',
+    steps: [stepV3()],
+    dispatch: realDispatch({
+      raw: true,
+      worker: () => {
+        signalKernel();
+        return { ok: false, why: 'usage limit reached', failureKind: 'quota', meta: { exitCode: 1, signal: null, wallSec: 1 } };
+      },
+    }),
+  });
+  const [attempt] = run.state.attempts;
+  assert.equal(attempt.failureKind, 'quota');
+  assert.notEqual(attempt.status, 'interrupted');
+});
+
+test('a worker that succeeds as the kernel signal arrives stays succeeded', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const signalKernel = kernelSignalFrom(new Set(process.listeners('SIGTERM')));
+  const run = await launch(f, {
+    runId: 'wf-evsig8-abcdef',
+    steps: [stepV3()],
+    dispatch: realDispatch({
+      raw: true,
+      worker: ({ targetDir }) => {
+        writeFileSync(join(targetDir, 'write.txt'), 'whole\n');
+        signalKernel();
+        return { ok: true, why: 'ok', meta: { exitCode: 0, wallSec: 1 } };
+      },
+    }),
+  });
+  assert.equal(run.state.attempts[0].status, 'succeeded');
+  assert.equal(run.state.actions[0].status, 'succeeded');
+});
+
 test('a kernel signal right after a real cancel leaves the attempt cancelled', async (t) => {
   const f = fixture(t, {}, { v3: true });
   const runId = 'wf-evsig4-abcdef';
@@ -481,6 +576,104 @@ test('pause --now during a check stores the attempt cancelled / paused, as for a
   assert.equal(attempt.status, 'cancelled');
   assert.equal(attempt.failureKind, 'paused');
   assert.equal(run.state.lifecycle.status, 'paused');
+});
+
+test('a worker that exits 143 on pause --now is stored cancelled / paused, counts no failed job, and its work is handed on at resume', async (t) => {
+  const f = fixture(t, {}, { v3: true });
+  const runId = 'wf-evpau2-abcdef';
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const run = await launch(f, {
+    runId,
+    steps: [stepV3()],
+    dispatch: realDispatch({
+      raw: true, core,
+      worker: async ({ options }) => {
+        await pauseV2Run({ bullswarmDir: f.bullswarmDir, runId, mode: 'now' });
+        const deadline = Date.now() + 5000;
+        while (!options.shouldCancel() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.equal(options.shouldCancel(), true);
+        return structuredClone(exited143);
+      },
+    }),
+    dependencies: { controlPollMs: 20 },
+  });
+  const [attempt] = run.state.attempts;
+  assert.equal(attempt.status, 'cancelled');
+  assert.equal(attempt.failureKind, 'paused');
+  assert.deepEqual(core.decisionLog.filter((row) => row.ok === false && row.failureKind !== 'cancelled'), []);
+  assert.equal(run.state.lifecycle.status, 'paused');
+
+  assert.equal(unpauseV2Run({ bullswarmDir: f.bullswarmDir, runId }).status, 'unpaused');
+  const seen = [];
+  const resumed = await runV2AutonomousWorkflow({
+    bullswarmDir: f.bullswarmDir, resumeRunId: runId, pools: [], parentEnv: {},
+    dependencies: {
+      refreshPools: async () => null,
+      dispatchV2Action: realDispatch({ seen, worker: ({ targetDir }) => writeFileSync(join(targetDir, 'write.txt'), 'whole\n') }),
+    },
+  });
+  assert.match(seen[0].taskText, /- Failure: paused — /, 'the next worker is told what the paused one did');
+  assert.equal(resumed.state.actions[0].status, 'succeeded');
+});
+
+// A real workflow cancel, seen by a worker that exits with its own code.
+// `before` are steps that finish before the one that sees it.
+async function cancelledRun(t, { runId, before = [], over = {}, verdict = exited143 }) {
+  const f = fixture(t, {}, { v3: true });
+  const core = { config: { depthLimit: 2 }, pools: {}, incumbents: {}, decisionLog: [] };
+  const run = await launch(f, {
+    runId,
+    steps: [...before, stepV3(over)],
+    dispatch: realDispatch({
+      raw: true, core,
+      worker: ({ options, targetDir }) => {
+        if (options.action.id !== 'write') {
+          writeFileSync(join(targetDir, `${options.action.id}.txt`), 'whole\n');
+          return null;
+        }
+        writeFileSync(join(f.bullswarmDir, 'workflows', runId, 'cancellation.json'), JSON.stringify({ requested: true, requestedAt: new Date().toISOString(), reason: 'caller cancelled' }));
+        assert.equal(options.shouldCancel(), true, 'the kernel has seen the cancel');
+        return structuredClone(verdict);
+      },
+    }),
+  });
+  return { f, run, failedRows: core.decisionLog.filter((row) => row.ok === false && row.failureKind !== 'cancelled') };
+}
+
+test('a worker that exits 143 on a workflow cancel is stored cancelled, with its exit code in a note', async (t) => {
+  const { run, failedRows } = await cancelledRun(t, { runId: 'wf-evcan1-abcdef' });
+  const [attempt] = run.state.attempts;
+  assert.equal(attempt.status, 'cancelled');
+  assert.equal(run.state.actions[0].status, 'cancelled');
+  assert.match(attempt.notes.find((note) => note.kind === 'stopped-exit').text, /exit code 143/);
+  assert.deepEqual(failedRows, [], 'no failed job for the pool');
+});
+
+test('a worker whose refused level turned into a process failure is stored cancelled on a workflow cancel', async (t) => {
+  const { run, failedRows } = await cancelledRun(t, {
+    runId: 'wf-evcan2-abcdef',
+    verdict: { ok: false, why: 'reasoning level refused', failureKind: 'reasoning-refused', meta: { exitCode: 1, signal: null, wallSec: 1 } },
+  });
+  assert.equal(run.state.attempts[0].status, 'cancelled');
+  assert.deepEqual(failedRows, []);
+});
+
+test('an act step whose worker exits 143 on a workflow cancel stays failed, and plan revise --rerun of another step does not start it again', async (t) => {
+  const { f, run } = await cancelledRun(t, {
+    runId: 'wf-evcan3-abcdef',
+    before: [stepV3({ id: 'other', files: ['other.txt'], prompt: 'Write other.txt.' })],
+    over: { files: undefined, lane: 'analyze', deliverable: 'outward', prompt: 'Send the note.' },
+  });
+  const statuses = (state) => Object.fromEntries(state.actions.map((action) => [action.id, action.status]));
+  assert.equal(run.result.status, 'cancelled');
+  assert.deepEqual(statuses(run.state), { other: 'succeeded', write: 'failed' });
+  assert.equal(run.state.attempts.at(-1).failureKind, 'process');
+  const request = createRevisionRequest(normalizeRevisionInput(exportV2Plan(run.state), { rerun: ['other'] }));
+  const revised = await reviseV2Program({ bullswarmDir: f.bullswarmDir, runId: run.state.runId, request, waitMs: 0 });
+  assert.equal(revised.status, 'applied', JSON.stringify(revised.record?.issues ?? null));
+  assert.equal(revised.reopened.previousStatus, 'cancelled');
+  const state = JSON.parse(readFileSync(join(f.bullswarmDir, 'workflows', run.state.runId, 'state.json'), 'utf8'));
+  assert.deepEqual(statuses(state), { other: 'pending', write: 'failed' }, 'only the named step runs again');
 });
 
 test("onAttempt('corrected') stores failed and the new why, emits corrected, and adds no usage", async (t) => {

@@ -552,7 +552,8 @@ async function runV2Kernel({
     const durablePriorAttempt = resuming
       ? state.attempts.findLast((attempt) => attempt.actionId === action.id
         && attempt.ordinal > (runtime.supersededAttempts ?? 0)
-        && ['interrupted', 'failed'].includes(attempt.status))
+        // `pause --now` stores the attempt it stopped as cancelled / paused.
+        && (['interrupted', 'failed'].includes(attempt.status) || attempt.failureKind === 'paused'))
       : null;
     // A caller restart (workflow step restart) hands the next attempt the
     // stopped attempt's handoff and, when the caller named one, its pool.
