@@ -1,8 +1,8 @@
 // Imported first by every test file: tests must never run with the account's
 // real home folder, because the code under test could read its logins.
-import { homedir, userInfo } from 'node:os';
-import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { homedir, tmpdir, userInfo } from 'node:os';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 function realPath(p) {
   try { return realpathSync.native(p); } catch { return resolve(p); }
@@ -23,3 +23,13 @@ function accountHome() {
 }
 
 if (isRealHome(homedir(), accountHome())) throw new Error(HOME_GUARD_MESSAGE);
+
+// Each test file, and every command it starts, gets a temp folder of its own,
+// removed when the file ends, also after a failure. Before, folders a test made
+// in the system's temp folder stayed there for good.
+const ownTemp = mkdtempSync(join(tmpdir(), 'bst-'));
+process.env.TMPDIR = ownTemp;
+process.on('exit', () => {
+  // A detached process may still be writing into it: that never fails a test.
+  try { rmSync(ownTemp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch { /* left behind */ }
+});
