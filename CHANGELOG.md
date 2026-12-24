@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A running workflow writes its two busiest files less often. `state.json`, often about 1 MB, was written up to once a second for every running step only to note new output; now all steps together write it at most once every five seconds for that, and a fact (a step started, finished or failed, a check, a pause, a cancel) is still written at once. The `.tail` file beside a long worker stream is written at most once every two seconds, and no longer also after every 32 events.
+- When Bullswarm itself was stopped (a restart, a kill), a running worker's attempt could be recorded as `cancelled` though nobody cancelled it, and the resumed run then did not tell the next worker what the first had done. Such an attempt is now recorded as `interrupted` and its work is handed on. And a step that acts outward (sends, posts, deploys) and was stopped this way is not run again when its run is cancelled and later reopened by `step rerun`, `step accept` or `workflow add`: it stays cancelled and is listed, as after a plain cancel.
 
 ## 0.43.22 — A running worker no longer rewrites up to 32 MB at every step
 

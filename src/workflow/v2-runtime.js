@@ -729,6 +729,14 @@ async function runV2Kernel({
               ...record, status: 'interrupted', failureKind: 'interrupted',
               why: 'kernel stopped during evidence; the attempt runs again on resume',
             };
+          } else if (interrupted && !state.cancellation.requested && record.status === 'cancelled') {
+            // The same signal stops the worker and sets shouldCancel. When the
+            // poll wins, the worker reads as cancelled, though nobody cancelled
+            // it: stored that way, resume would not hand its work on.
+            record = {
+              ...record, status: 'interrupted', failureKind: 'interrupted',
+              why: 'kernel stopped while the worker ran; the attempt runs again on resume',
+            };
           } else if (stop) {
             // An attempt stopped by a plan revision or a pause is not a failure of
             // its pool: record why it stopped, the same kind action.finished carries.
