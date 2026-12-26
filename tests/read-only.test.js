@@ -78,7 +78,7 @@ test('D2: the packaged claude-code connector carries the read-only block with th
   assert.equal(block.cmd[block.cmd.indexOf('--allowedTools') + 1], 'WebFetch,WebSearch');
   assert.equal(block.cmd[block.cmd.indexOf('--settings') + 1], '{"disableAllHooks":true}');
   assert.equal(block.cmd.includes('--dangerously-skip-permissions'), false);
-  for (const name of ['codex', 'grok', 'agy']) {
+  for (const name of ['codex', 'grok']) {
     let other = null;
     try { other = JSON.parse(readFileSync(new URL(`../src/providers/${name}/connector.json`, import.meta.url), 'utf8')); } catch { continue; }
     assert.equal(other.readOnly, undefined, `${name} does not offer it`);

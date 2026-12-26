@@ -2,6 +2,8 @@
 // reasoning and conversation arguments substituted into the connector's
 // command, and the follow-up turn's), and its environment.
 
+import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appliedReasoningLevel, reasoningArgs } from './reasoning.js';
@@ -17,9 +19,21 @@ function fillPlaceholders(text, values) {
   ));
 }
 
+// The path the operating system sees (macOS /tmp is /private/tmp): a lock
+// outside the tool compares real paths. A path that does not exist stays as given.
+function realPath(path) {
+  try { return realpathSync(path); } catch { return resolve(path); }
+}
+
 export function substituteArgv(cmdTemplate, { taskFile, cwd }) {
   // {taskDir}: the run folder holding the task file (a read-only worker's second folder).
   const values = { taskFile, bullswarmDir: BULLSWARM_DIR, cwd, ...(taskFile ? { taskDir: dirname(taskFile) } : {}) };
+  // {home}, {realCwd}, {realTaskDir}: for a macOS lock (agy's readOnly.cmd).
+  if (cmdTemplate.some((a) => /\{(?:home|realCwd|realTaskDir)\}/.test(a))) {
+    values.home = realPath(homedir());
+    if (cwd) values.realCwd = realPath(cwd);
+    if (taskFile) values.realTaskDir = realPath(dirname(taskFile));
+  }
   return cmdTemplate.map((a) => fillPlaceholders(a, values));
 }
 

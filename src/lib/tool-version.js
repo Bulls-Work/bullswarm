@@ -96,9 +96,9 @@ function defaultHome() {
   return home || join(homedir(), '.bullswarm');
 }
 
-/** The version for a pool that carries none: of the program its locked command starts, through the cache. */
+/** The version for a pool that carries none: of the program its locked command starts (`tool` when a lock is started first), through the cache. */
 export function readOnlyToolVersion(pool, { bullswarmDir = defaultHome(), ...opts } = {}) {
   const connector = pool?.connector ?? pool;
-  const bin = connector?.readOnly?.cmd?.[0] ?? connector?.bin ?? connector?.spawn?.cmd?.[0] ?? null;
+  const bin = connector?.readOnly?.tool ?? connector?.readOnly?.cmd?.[0] ?? connector?.bin ?? connector?.spawn?.cmd?.[0] ?? null;
   return cachedToolVersion(bullswarmDir, bin, opts);
 }

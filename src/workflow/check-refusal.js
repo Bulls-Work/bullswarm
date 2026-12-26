@@ -7,7 +7,7 @@
 // no-pool-why.js and step-route.js can use it without an import cycle.
 
 // read-only.js readOnlyRefusal; kept here so this module imports nothing.
-const READ_ONLY_REFUSAL = /has no read-only mode|has a read-only mode from version|its read-only mode needs/;
+const READ_ONLY_REFUSAL = /has no read-only mode|has a read-only mode from version|its read-only mode needs|takes a read-only step only when you name it/;
 export const CHECK_REFUSAL = /takes build steps only with a check/;
 // connectedToolsRefusal in dispatch-pools.js: the pool has the tier, so the
 // why leads with the tools in the same way.
@@ -23,7 +23,7 @@ export function checkRefusalWhy(offTier = []) {
   const locks = offTier.filter((text) => READ_ONLY_REFUSAL.test(text));
   if (locks.length) {
     const others = offTier.filter((text) => !READ_ONLY_REFUSAL.test(text));
-    return `${[...locks, ...others].join('; ')}; route to a pool with a read-only mode (in this version only claude-code has one) with a model on the tier, or take readOnly off the step`;
+    return `${[...locks, ...others].join('; ')}; route to a pool with a read-only mode (claude-code; agy when you name it) with a model on the tier, or take readOnly off the step`;
   }
   const tools = offTier.filter((text) => TOOLS_REFUSAL.test(text));
   if (tools.length) {

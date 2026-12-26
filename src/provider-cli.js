@@ -185,7 +185,7 @@ function disableProvider(bullswarmDir, name) {
 // --- validate -----------------------------------------------------------------
 
 const PROVIDER_EXPORTS = ['name', 'displayName', 'connectors', 'discoverModels', 'readUsage', 'readTranscriptUsage', 'doctor'];
-const SPAWN_PLACEHOLDERS = ['taskFile', 'cwd', 'sessionId', 'bullswarmDir', 'taskDir'];
+const SPAWN_PLACEHOLDERS = ['taskFile', 'cwd', 'sessionId', 'bullswarmDir', 'taskDir', 'home', 'realCwd', 'realTaskDir'];
 const FOLLOW_UP_PLACEHOLDERS = ['taskFile', 'cwd', 'sessionId', 'prompt', 'bullswarmDir'];
 const TIERS = ['high', 'medium', 'low'];
 const LANES = ['analyze', 'build', 'chore'];
@@ -210,7 +210,7 @@ function schemaEnums() {
 const EXTRA_POOL_KEYS = [
   'model', 'env', 'unsetEnv', 'conversation', 'profile', 'upstreamGroup', 'preferredConcurrency', 'displayName',
   'connectedTools',
-  // Read-only mode for analyze steps (workflow/read-only.js); only claude-code has it.
+  // Read-only mode for analyze steps (workflow/read-only.js); claude-code and agy have it.
   'readOnly',
 ];
 
@@ -481,11 +481,11 @@ function checkPool(pool, providerName, { enums, hasReadUsage }) {
 // whole locked start command. Without it the pool never takes such a step.
 export function readOnlyBlockErrors(block) {
   if (block === undefined) return [];
-  if (!block || typeof block !== 'object' || Array.isArray(block)) return ['readOnly: must be an object {enforcedBy, limits?, started?, minVersion, cmd}'];
+  if (!block || typeof block !== 'object' || Array.isArray(block)) return ['readOnly: must be an object {enforcedBy, limits?, started?, tool?, onlyWhenNamed?, minVersion, cmd}'];
   const errors = [];
   if (typeof block.enforcedBy !== 'string' || !block.enforcedBy) errors.push('readOnly.enforcedBy: required string (who enforces it, shown to people)');
   if (typeof block.minVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(block.minVersion)) errors.push('readOnly.minVersion: required version like 2.1.355');
-  for (const key of ['limits', 'started']) {
+  for (const key of ['limits', 'started', 'tool', 'onlyWhenNamed']) {
     if (block[key] !== undefined && typeof block[key] !== 'string') errors.push(`readOnly.${key}: must be a string`);
   }
   if (block.cutOff !== undefined && !(Array.isArray(block.cutOff) && block.cutOff.every((rule) => rule?.match && typeof rule.path === 'string' && Array.isArray(rule.values)))) errors.push('readOnly.cutOff: must be an array of {match, path, values} rules');

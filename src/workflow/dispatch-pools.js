@@ -131,7 +131,7 @@ export function preparePools(pools, action, effort, {
     if (buildCheckRefusal(pool, action)) continue;
     if (connectedToolsRefusal(pool, action)) continue;
     // A read-only step goes only to a pool that can lock it (read-only.js).
-    if (readOnlyRefusal(pool, action)) continue;
+    if (readOnlyRefusal(pool, action, { pins: { strictPool, routeFilter } })) continue;
     // A rung limited to some lanes (strategy set-rung --lanes) leaves the pool
     // out of this tier for other lanes; a caller's exact model pin is not held to it.
     // An action with no lane runs as chore, as everywhere else (v2-dispatch.js, pick-preview.js).

@@ -40,7 +40,7 @@ export function pinnedPoolIssues(doc, program, pools, { now = Date.now() } = {})
     const checked = [...(action.evidence ?? []), { type: 'command' }];
     if (!capable.length && pinned && readOnlyRefusal(pinned, action)
       && prepareV2DispatchPools(pools, { ...action, readOnly: undefined, evidence: checked }, effort, { preferredModel, strictPool }).length) {
-      issues.push(`program.actions[${index}] (${action.id}) is read-only (readOnly: true), and the pinned pool ${readOnlyRefusal(pinned, action)}; pin a pool with a read-only mode (in this version only claude-code has one), or take readOnly off the step`);
+      issues.push(`program.actions[${index}] (${action.id}) is read-only (readOnly: true), and the pinned pool ${readOnlyRefusal(pinned, action)}; pin a pool with a read-only mode (claude-code or agy), or take readOnly off the step`);
     } else if (!capable.length && pinned && connectedToolsRefusal(pinned, action)
       && prepareV2DispatchPools(pools, { ...action, connectedTools: undefined, evidence: checked }, effort, { preferredModel, strictPool }).length) {
       issues.push(`program.actions[${index}] (${action.id}) asks for connected tools (connectedTools: true), and the pinned pool ${connectedToolsRefusal(pinned, action)}; pin a named Claude login (claude-code:<name>), or take connectedTools off the step`);
@@ -158,7 +158,7 @@ export function readOnlyAdvisories(actions, pools) {
   return asking.map((action) => ({
     code: 'read-only-no-pool',
     actionId: action.id,
-    message: `step ${action.id} is read-only (readOnly: true), and no enabled pool can start it locked${reasons.length ? `: ${reasons.join('; ')}` : ': no enabled tool has a read-only mode (in this version only claude-code has one)'}; as it stands the step comes back unstarted`,
+    message: `step ${action.id} is read-only (readOnly: true), and no enabled pool can start it locked${reasons.length ? `: ${reasons.join('; ')}` : ': no enabled tool has a read-only mode (claude-code and agy have one)'}; as it stands the step comes back unstarted`,
   }));
 }
 
