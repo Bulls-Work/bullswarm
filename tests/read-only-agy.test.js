@@ -115,7 +115,7 @@ test('the lock: what a program under it can and cannot do', { skip: process.plat
   const no = (sh, why) => { const got = run(sh); assert.notEqual(got.status, 0, why); assert.match(got.stderr, /not permitted|denied/i, why); };
 
   assert.equal(ok(`cat '${root}/work/a.txt' '${root}/run/task.md'`, 'reads its two folders'), 'contentcontent');
-  ok(`echo x > '${own}/conversations/c.db' && echo x > '${own}/conversation_summaries.db-wal'`, 'writes what agy needs');
+  ok(`echo x > '${own}/conversations/c.db' && mkdir -p '${own}/brain/id' '${own}/log' && echo x > '${own}/brain/id/n.md' && echo x > '${own}/log/a.log'`, 'writes what agy needs');
 
   no(`echo x > '${root}/work/new.txt'`, 'no write in the workspace');
   no(`echo x > '${root}/run/new.txt'`, 'no write in the run folder');
@@ -127,8 +127,7 @@ test('the lock: what a program under it can and cannot do', { skip: process.plat
   no(`echo x > '${own}/antigravity-oauth-token'`, 'not its login');
   no(`mkdir '${own}/skills'`, 'no new folder that steers a later session');
   no(`mkdir '${own}/SKILLS'`, 'nor in other letters: the disk ignores case');
-  ok(`mkdir -p '${own}/cache' && echo x > '${own}/cache/last.json'`, 'a file in its cache');
-  no(`mkdir '${own}/cache/marketplaces'`, 'not its plugin catalogue');
+  no(`mkdir '${own}/cache'`, 'not its cache, where its plugin catalogue is');
   no(`echo x > '${own}/AGENTS.md'`, 'no rules file');
   no(`echo x > '${own}/mcp/y.json'`, 'no MCP server');
   no(`ln -s '${home}/plain.txt' '${own}/skills'`, 'no link under a new name');
@@ -138,9 +137,13 @@ test('the lock: what a program under it can and cannot do', { skip: process.plat
   no(`cat '${home}/plain.txt'`, 'not the home folder');
   no(`ls '${root}/other'`, 'no listing of another folder');
   no(`cat '${own}/mcp/x.json'`, 'not its MCP servers');
-  // A link agy may write points outside: the lock follows it to the real file.
-  ok(`ln -s '${home}/plain.txt' '${own}/conversations/out'`, 'a link in its own folder');
-  no(`echo x > '${own}/conversations/out'`, 'does not open the file it points to');
+  // A link left in its own data: a later agy without the lock would write through it.
+  no(`ln -s '${home}/plain.txt' '${own}/conversations/out'`, 'no link in its own folder');
+  no(`rm -r '${own}/log' && ln -s '${home}' '${own}/log'`, 'nor in place of one of its folders');
+  no(`mkfifo '${own}/conversations/pipe'`, 'no pipe a later agy would wait on');
+  no(`ln '${home}/plain.txt' '${own}/conversations/hard'`, 'no hard link');
+  symlinkSync(join(home, 'plain.txt'), join(own, 'conversations', 'out'));
+  no(`echo x > '${own}/conversations/out'`, 'a link that was there does not open the file it points to');
   assert.equal(readFileSync(join(home, 'plain.txt'), 'utf8'), 'content');
   for (const file of ['work/new.txt', 'run/new.txt', 'home/new.txt', 'new.txt']) assert.equal(existsSync(join(root, file)), false, file);
 
