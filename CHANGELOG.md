@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.43.24 — agy can read without being able to write
+
 - `--read-only` (`"readOnly": true`) now works on agy too, on macOS with agy 1.6.4 or newer. agy has no such mode of its own, and it does obey an order hidden in what it reads: in our test it wrote files into the home folder. Now macOS holds the whole process: it reads the workspace and the run folder and searches the web, and cannot start a command, read files elsewhere in your home folder, on other disks or in the temp folders, or write anything but its own conversations and logs. It cannot list or search a folder there, so the task must name its files, and agy takes such a job only when you name it (`--use-pool agy`). Nothing changes for jobs that do not name it.
 
 ## 0.43.23 — Fewer writes while a run works, stopped workers told apart from crashes, prices for the 5.6 models

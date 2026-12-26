@@ -1,6 +1,6 @@
 {
   "name": "bullswarm",
-  "version": "0.43.23",
+  "version": "0.43.24",
   "description": "Route work across coding-agent CLI subscriptions — paced by live quota meters, verified by content, never trusting exit codes.",
   "type": "module",
   "bin": {
