@@ -25,10 +25,13 @@ const dir = join(process.env.BULLSWARM_HOME, 'workflows', 'wf-stub'); const file
 appendFileSync(join(process.env.BULLSWARM_HOME, 'calls.txt'), args.slice(0, 2).join(' ') + '\\n');
 const save = (status, actions = []) => writeFileSync(file, JSON.stringify({ lifecycle: { status, startedAt: '2026-12-26T10:00:00Z', ...(status === 'running' ? {} : { finishedAt: '2026-12-26T10:05:00Z' }) }, actions, attempts: [] }));
 if (args[0] === '--version') console.log('0.0.0');
+else if (args[1] === 'goal' && end === 'no-start') { console.error('bad flags'); process.exit(2); }
 else if (args[1] === 'goal') { mkdirSync(dir, { recursive: true }); save('running'); console.log(JSON.stringify({ runId: 'wf-stub', shortId: 'stub' })); }
 else if (args[1] === 'cancel') save('cancelled');
 else if (args[1] === 'watch') {
-  if (end === 'never') console.log(JSON.parse(readFileSync(file, 'utf8')).lifecycle.status === 'running' ? 'watch timed out' : 'outcome: cancelled');
+  if (end === 'watch-fails-once' && readFileSync(join(process.env.BULLSWARM_HOME, 'calls.txt'), 'utf8').split('workflow watch').length === 2) { console.error('watch broke'); process.exit(1); }
+  if (end === 'watch-fails-once') { save('completed'); console.log('outcome: completed'); }
+  else if (end === 'never') console.log(JSON.parse(readFileSync(file, 'utf8')).lifecycle.status === 'running' ? 'watch timed out' : 'outcome: cancelled');
   else {
     save(end === 'completed' ? 'completed' : 'partial', end === 'completed' ? [] : [{ id: 'a', status: 'failed', lastFailure: { kind: end, message: 'the reason' } }]);
     console.log('outcome: ' + end);
@@ -61,7 +64,7 @@ test('a run that ended is scored, in a copy: the hidden tests never enter its wo
 test('a run still at work at the time limit is cancelled and has no score', (t) => {
   const { result, text, calls, work } = bench(t, 'never', '--max-hours', '0.0003');
   assert.equal(result.score, null);
-  assert.match(result.unfinished, /still at work after 0\.0003 hours; cancelled/);
+  assert.match(result.unfinished, /still at work after [\d.]+ hours; cancelled/);
   assert.match(calls, /workflow cancel/);
   assert.equal(result.status, 'cancelled', 'the next task starts only when this one has ended');
   assert.match(text, /\| unfinished \|/);
@@ -77,6 +80,19 @@ test('a run whose step got no worker has no score; one whose worker failed has',
   assert.equal(bench(t, 'check').result.score.total, 32);
 });
 
+test('a run that never started has no score', (t) => {
+  const { result } = bench(t, 'no-start');
+  assert.equal(result.score, null);
+  assert.equal(result.unfinished, 'the run did not start');
+  assert.match(result.notes.join(), /launch failed: bad flags/);
+});
+
+test('a watch that breaks while the run works on is started again, not taken for the end', (t) => {
+  const { result, calls } = bench(t, 'watch-fails-once');
+  assert.equal(result.score.total, 32);
+  assert.doesNotMatch(calls, /workflow cancel/);
+});
+
 test('the ranking treats an unfinished task as not run', () => {
   const done = (id, passed) => ({ id, score: { passed, total: 10 }, interventions: 0, wallMin: 1, tokens: 1, apiUsdEquivalent: 1, attempts: 1 });
   const report = rank([
@@ -86,4 +102,5 @@ test('the ranking treats an unfinished task as not run', () => {
   assert.deepEqual(report.commonTasks, ['t1']);
   assert.deepEqual(report.skipped, { t2: ['a'] });
   assert.equal(report.ranking[0].label, 'a');
+  assert.equal(report.ranking[0].tasksRun, 1);
 });

@@ -196,20 +196,25 @@ function runTask(id, opts, workRoot, log) {
         continue;
       }
       if (/outcome: waiting/.test(text)) { interventions += 1; notes.push('run waiting for a person; left as is'); break; }
+      // The watch ended for another reason (an error of its own) while the run works on: watch again.
+      if (atWork(runId)) { spawnSync('sleep', ['5']); continue; }
       if (/needs you|back to you/i.test(text)) { interventions += 1; notes.push('a step came back to a person; not rescued'); }
       break;
     }
-    if (atWork(runId)) {
-      unfinished = `still at work after ${opts.maxHours} hours; cancelled`;
-      spawnSync(opts.bullswarm, ['workflow', 'cancel', shortId], { encoding: 'utf8' });
-      for (let i = 0; atWork(runId) && i < 300; i += 1) spawnSync('sleep', ['1']);
-      if (atWork(runId)) notes.push('did not end within 5 minutes of the cancel: look at it before the next task');
-    }
+  }
+  let stuck = false;
+  if (!runState(runId)) unfinished = 'the run did not start';
+  else if (atWork(runId)) {
+    unfinished = `still at work after ${Math.round((Date.now() - startedAt) / 36_000) / 100} hours; cancelled`;
+    spawnSync(opts.bullswarm, ['workflow', 'cancel', runId], { encoding: 'utf8' });
+    for (let i = 0; atWork(runId) && i < 300; i += 1) spawnSync('sleep', ['1']);
+    stuck = atWork(runId);
+    if (stuck) notes.push('did not end within 5 minutes of the cancel: the benchmark stops here');
   }
   const facts = runId ? runFacts(runId) : null;
   unfinished ??= noWorker(runId);
   const result = unfinished ? null : scoreCopy(id, dir);
-  return { id, mode: task.mode, runId, score: result, ...(unfinished ? { unfinished } : {}), interventions, notes, runnerMinutes: Math.round((Date.now() - startedAt) / 600) / 100, ...facts };
+  return { id, mode: task.mode, runId, score: result, ...(unfinished ? { unfinished } : {}), ...(stuck ? { stuck } : {}), interventions, notes, runnerMinutes: Math.round((Date.now() - startedAt) / 600) / 100, ...facts };
 }
 
 function markdown(results, meta) {
@@ -237,6 +242,7 @@ for (const id of ids) {
   results.push(runTask(id, opts, workRoot, log));
   writeFileSync(join(opts.out, 'bench.json'), `${JSON.stringify({ meta, results }, null, 2)}\n`);
   log(`${id}: done ${results.at(-1).unfinished ?? JSON.stringify(results.at(-1).score)}`);
+  if (results.at(-1).stuck) { process.exitCode = 1; break; }
 }
 const text = markdown(results, meta);
 writeFileSync(join(opts.out, 'bench.md'), text);

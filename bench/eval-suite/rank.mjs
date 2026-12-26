@@ -39,6 +39,9 @@ export function loadBench(dir) {
   return doc;
 }
 
+// An unfinished run has no score: the task counts as not run.
+const hasRun = (result) => !result?.unfinished;
+
 export function summarize(input, opts = {}, maybeOpts = {}) {
   let label = null;
   let source = input;
@@ -48,16 +51,17 @@ export function summarize(input, opts = {}, maybeOpts = {}) {
     source = opts;
     options = maybeOpts ?? {};
   }
-  const allResults = Array.isArray(source)
+  const given = Array.isArray(source)
     ? source
     : Array.isArray(source?.results)
       ? source.results
       : Array.isArray(source?.bench?.results)
         ? source.bench.results
         : null;
-  if (!allResults) {
+  if (!given) {
     throw new TypeError('summarize expects a bench object with results or a results array');
   }
+  const allResults = given.filter(hasRun);
   if (label == null && typeof source?.label === 'string') label = source.label;
   if (options.label != null) label = options.label;
 
@@ -157,9 +161,8 @@ export function rank(input) {
   const entries = normalizeEntries(input);
   const byLabelTasks = entries.map((entry) => {
     const map = new Map();
-    for (const r of entry.bench.results) {
-      // An unfinished run has no score: the task counts as not run for this label.
-      if (r?.id != null && !r.unfinished) map.set(String(r.id), r);
+    for (const r of entry.bench.results.filter(hasRun)) {
+      if (r?.id != null) map.set(String(r.id), r);
     }
     return map;
   });
