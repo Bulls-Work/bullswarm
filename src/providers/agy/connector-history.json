@@ -255,6 +255,35 @@
         "95c1eb454f32feac"
       ]
     },
+    "readOnly": {
+      "absent": true,
+      "values": [
+        "4fd709d6676377b5"
+      ],
+      "keys": {
+        "cmd": [
+          "d41097a84d44daa4"
+        ],
+        "enforcedBy": [
+          "c47f43b6018a1596"
+        ],
+        "limits": [
+          "ec20385a9f00fbeb"
+        ],
+        "minVersion": [
+          "63da1628e56d8814"
+        ],
+        "onlyWhenNamed": [
+          "e394ccfeec0e9565"
+        ],
+        "started": [
+          "a762db984e39639d"
+        ],
+        "tool": [
+          "ac2d232654fcdc05"
+        ]
+      }
+    },
     "reasoning": {
       "values": [
         "4bfdbb7ced1aa55b",
