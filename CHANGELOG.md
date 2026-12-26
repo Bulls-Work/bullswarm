@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `--read-only` (`"readOnly": true`) now works on agy too, on macOS with agy 1.6.4 or newer. agy has no such mode of its own, and it does obey an order hidden in what it reads: in our test it wrote files into the home folder. Now macOS holds the whole process: it reads the workspace and the run folder and searches the web, and cannot start a command, read files elsewhere in your home folder, on other disks or in the temp folders, or write anything but its own conversations and logs. It cannot list or search a folder there, so the task must name its files, and agy takes such a job only when you name it (`--use-pool agy`). Nothing changes for jobs that do not name it.
+
 ## 0.43.23 — Fewer writes while a run works, stopped workers told apart from crashes, prices for the 5.6 models
 
 - A running workflow writes its two busiest files less often. `state.json`, often about 1 MB, was written up to once a second for every running step only to note new output; now all steps together write it at most once every five seconds for that, and a fact (a step started, finished or failed, a check, a pause, a cancel) is still written at once. The `.tail` file beside a long worker stream is written at most once every two seconds, and no longer also after every 32 events.

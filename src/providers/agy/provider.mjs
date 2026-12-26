@@ -114,6 +114,7 @@ export function connectors(ctx = {}) {
   delete claude.modelDiscovery.ignorePattern;
   claude.knownModels = (template.knownModels ?? []).filter((id) => poolKeeps(claude, id));
   claude.spawn = pinModel(template.spawn, template.modelSelection?.flag ?? '--model', CLAUDE_POOL.model);
+  if (template.readOnly) claude.readOnly = pinModel(template.readOnly, template.modelSelection?.flag ?? '--model', CLAUDE_POOL.model);
   claude.reasoning = template.reasoning
     ? { ...template.reasoning, ...CLAUDE_POOL.reasoning }
     : undefined;

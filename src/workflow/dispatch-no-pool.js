@@ -57,7 +57,7 @@ export function tierOffReasons(allPools, action, effort, opts, keep = () => true
     // A pool that has the tier but cannot start the connected tools the step asks for.
     if (keep(pool) && pool.enabled !== false && toolsAloneRefuse(pool, action, effort, opts)) return [connectedToolsRefusal(pool, action)];
     // A pool that has the tier but cannot lock a read-only step.
-    if (keep(pool) && pool.enabled !== false && lockAloneRefuses(pool, action, effort, opts)) return [readOnlyRefusal(pool, action)];
+    if (keep(pool) && pool.enabled !== false && lockAloneRefuses(pool, action, effort, opts)) return [readOnlyRefusal(pool, action, { pins: opts })];
     // A pool that has the tier but takes builds only with a check (cf, 24 Nov).
     if (keep(pool) && pool.enabled !== false && checkWouldAdmit(pool, action, effort, opts)) return [buildCheckRefusal(pool, action)];
     // A pool whose rung for this tier serves other lanes only (set-rung --lanes).
@@ -84,7 +84,7 @@ function toolsAloneRefuse(pool, action, effort, opts) {
 
 // True when the pool would take the step were it not read-only.
 function lockAloneRefuses(pool, action, effort, opts) {
-  if (!readOnlyRefusal(pool, action)) return false;
+  if (!readOnlyRefusal(pool, action, { pins: opts })) return false;
   const plain = { ...action, readOnly: undefined, connectedTools: undefined, evidence: [...(action?.evidence ?? []), { type: 'command' }] };
   return preparePools([pool], plain, effort, { ...opts, ignoreBurstGate: true }).length > 0;
 }
@@ -113,7 +113,7 @@ export function noPoolCandidates(allPools, action, effort, {
   const withoutIndependence = routeFilter ? { ...routeFilter, independentProviders: [] } : null;
   return allPools.filter((pool) => pool.enabled !== false).map((pool) => {
     const provider = modelFamilyOf(pool);
-    const tiers = STRATEGY_TIER_ORDER.filter((tier) => preparePools([pool], action, tier, { preferredModel, pinSource, now, ignoreBurstGate: true }).length);
+    const tiers = STRATEGY_TIER_ORDER.filter((tier) => preparePools([pool], action, tier, { preferredModel, pinSource, now, strictPool, ignoreBurstGate: true }).length);
     const inRoute = !withoutIndependence || poolPassesRoute(pool, withoutIndependence);
     const lanes = onLane(pool) && servesLane(pool, lane);
     const sharedWith = Object.entries(routeFilter?.independentOf ?? {}).filter(([, providers]) => providers.includes(provider)).map(([step]) => step);
@@ -122,7 +122,7 @@ export function noPoolCandidates(allPools, action, effort, {
     else if (!lanes) excluded = servesLane(pool, lane) ? `not on the ${lane} lane` : offLaneText(pool, lane);
     else if (failedProbes.has(pool.name)) excluded = 'failed its probe';
     else if (!inRoute) excluded = `outside the route (${routeFilter.summary})`;
-    else if (readOnlyRefusal(pool, action)) excluded = readOnlyRefusal(pool, action);
+    else if (readOnlyRefusal(pool, action, { pins: { strictPool, routeFilter } })) excluded = readOnlyRefusal(pool, action, { pins: { strictPool, routeFilter } });
     else if (connectedToolsRefusal(pool, action)) excluded = connectedToolsRefusal(pool, action);
     else if (buildCheckRefusal(pool, action)) excluded = buildCheckRefusal(pool, action);
     else if (sharedWith.length) excluded = `shares provider ${provider} with ${sharedWith.join(', ')}`;

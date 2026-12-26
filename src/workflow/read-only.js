@@ -1,11 +1,15 @@
 // Read-only mode for analyze steps (`readOnly: true`, `run --read-only`).
 // The worker starts with a connector's locked start command, so it cannot
-// change files on this computer; the tool enforces it with its own rules, not
-// the operating system. A connector offers the mode with a `readOnly` block:
-//   { enforcedBy, limits, minVersion, cmd }
-// Only claude-code has one in this version. A pool without the block, or
-// with an older or unknown tool version, never gets such a step.
+// change files on this computer. Who enforces it differs by tool: claude-code
+// its own rules, agy a macOS lock (sandbox-exec) around the whole process. A
+// connector offers the mode with a `readOnly` block:
+//   { enforcedBy, limits, minVersion, cmd, tool?, onlyWhenNamed? }
+// `tool` is the program whose version counts when `cmd` starts another one
+// first. `onlyWhenNamed` says why the pool takes such a step only when the
+// caller names it. A pool without the block, or with an older or unknown tool
+// version, never gets such a step.
 
+import { holdPins, poolIsPinned } from '../lib/pool-limits.js';
 import { readOnlyToolVersion } from '../lib/tool-version.js';
 
 export const READ_ONLY_PLATFORMS = Object.freeze(['darwin']);
@@ -42,15 +46,17 @@ export function compareToolVersions(a, b) {
  * Why a pool may not take a read-only step, or null. Asked only for a step
  * with `readOnly: true`. The tool version comes from the pool
  * (`pool.toolVersion` when a caller sets one) or, usually, from the
- * cached read of its tool (src/lib/tool-version.js).
+ * cached read of its tool (src/lib/tool-version.js). `pins` ({strictPool,
+ * routeFilter}) is what the caller named; without it the pool counts as named.
  */
-export function readOnlyRefusal(pool, action, { versionOf = readOnlyToolVersion } = {}) {
+export function readOnlyRefusal(pool, action, { versionOf = readOnlyToolVersion, pins = null } = {}) {
   if (action?.readOnly !== true) return null;
   const block = readOnlyBlock(pool);
   if (!block) return `${pool.name} has no read-only mode (not offered)`;
   const version = pool.toolVersion !== undefined ? pool.toolVersion : versionOf(pool);
   if (!versionParts(version)) return `${pool.name} has a read-only mode from version ${block.minVersion}, and its tool version is unknown`;
   if (compareToolVersions(version, block.minVersion) < 0) return `${pool.name} runs version ${versionParts(version).join('.')}; its read-only mode needs ${block.minVersion} or newer`;
+  if (block.onlyWhenNamed && pins && !poolIsPinned(pool, holdPins(pins))) return `${pool.name} takes a read-only step only when you name it (--use-pool ${pool.name}): ${block.onlyWhenNamed}`;
   return null;
 }
 
@@ -91,7 +97,7 @@ export function readOnlyPreviewLine(actions, pools) {
     if (!tools.has(tool) || (block && !tools.get(tool))) tools.set(tool, block);
   }
   const offered = [...tools].filter(([, block]) => block)
-    .map(([tool, block]) => `${tool} (${[block.enforcedBy ?? 'its own rules', block.limits].filter(Boolean).join('; ')})`);
+    .map(([tool, block]) => `${tool} (${[block.enforcedBy ?? 'its own rules', block.limits, block.onlyWhenNamed ? 'only when named' : null].filter(Boolean).join('; ')})`);
   const not = [...tools].filter(([, block]) => !block).map(([tool]) => tool);
   return `read-only: ${offered.length ? offered.join(', ') : 'no enabled tool'}${not.length ? `; not offered: ${not.join(', ')}` : ''}`;
 }

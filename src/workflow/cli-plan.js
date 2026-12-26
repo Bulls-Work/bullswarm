@@ -192,7 +192,7 @@ async function planValidate(opts, { ensureHome } = {}) {
       // The configured pools only (no meter read): who could start them at all.
       ...(accepted.program.actions.some((action) => action.connectedTools === true)
         ? connectedToolsAdvisories(accepted.program.actions, configuredPools()) : []),
-      ...(readOnlyLine ? readOnlyAdvisories(accepted.program.actions, configuredPools()) : []),
+      ...(readOnlyLine ? readOnlyAdvisories(accepted.program.actions, configuredPools(), { runPin: doc.config?.workerRouting?.strictPool ?? doc.config?.workerRouting?.pool ?? null }) : []),
       ...readOnlyWordsAdvisories(goal, accepted.program.actions),
     ],
     // Which enabled tools can start a read-only step (only when a step is one).

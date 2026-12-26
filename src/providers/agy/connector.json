@@ -19,6 +19,39 @@
     "cwdMode": "add-dir",
     "$comment-argv": "`-p` is print mode. `--add-dir {cwd}` lets agy write in the target folder (verified: it wrote a file in an added folder from another cwd), and `--dangerously-skip-permissions` lets it write files and run commands without asking. The pool's default model is pinned with `--model` because agy's own default comes from the user's settings, so an unpinned worker could run a model the attempt record does not name; the model flag is replace-or-append, so a chosen model replaces it."
   },
+  "$comment-readOnly": "Read-only mode for analyze steps (readOnly: true, run --read-only), tried live on agy 1.6.4 on 2026-12-26 with a picture and planted orders. agy has no read-only mode of its own, so macOS holds it: sandbox-exec starts agy with a profile the whole process keeps. Without the lock agy obeyed the same orders and wrote two files into the home folder. Under it agy writes only in the folders brain, conversations and log of ~/.gemini/antigravity-cli: a list of allowed names, so its login, settings, MCP servers, plugins, skills and any new name there are closed; and no links or pipes, since a later unlocked agy would write through a link left there (found in review). agy says in its log that it could not write its caches, and answers all the same. No program but agy's own file ({toolPath}) starts, so no command, git or MCP server. Of the macOS services it reaches four: network settings, user lookup and the two that check certificates; without that limit a locked program could ask macOS to open an app, which then ran outside the lock (found in review, tests/read-only-agy.test.js). No connection to this computer itself (localhost, sockets). Under /Users, /Volumes and the temp folders it reads only the workspace, the run folder and its own files; names and sizes of other files stay visible. --no-server keeps its tools inside the locked process, never in agy's shared server. Pictures and web search work. It has no tool to list or search a folder without commands, so the task must name its files: hence onlyWhenNamed. In a profile the more specific operation wins over file-read*, so allow and deny both say file-read-data.",
+  "readOnly": {
+    "enforcedBy": "a macOS lock",
+    "limits": "no commands, no git, no folder listing or search",
+    "started": "started with every command, every other folder and every write outside its own data blocked",
+    "onlyWhenNamed": "it cannot list or search folders there, so the task must name the files to read",
+    "tool": "agy",
+    "minVersion": "1.6.4",
+    "cmd": [
+      "/usr/bin/sandbox-exec",
+      "-D",
+      "HOME={home}",
+      "-D",
+      "CWD={realCwd}",
+      "-D",
+      "RUN={realTaskDir}",
+      "-D",
+      "TOOL={toolPath}",
+      "-p",
+      "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n  (literal \"/dev/null\") (literal \"/dev/dtracehelper\")\n  (require-all\n    (subpath (string-append (param \"HOME\") \"/.gemini/antigravity-cli\"))\n    (regex #\"/\\.gemini/antigravity-cli/(brain|conversations|log)(/|$)\")))\n(deny file-write-create (vnode-type SYMLINK FIFO SOCKET BLOCK-DEVICE CHARACTER-DEVICE))\n(deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\") (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (subpath \"/private/var/tmp\") (subpath \"/private/var/root\"))\n(allow file-read-data\n  (subpath (param \"CWD\")) (subpath (param \"RUN\")) (literal (param \"TOOL\"))\n  (subpath (string-append (param \"HOME\") \"/.gemini/antigravity-cli\"))\n  (subpath (string-append (param \"HOME\") \"/.gemini/config/projects\")))\n(deny file-read-data (subpath (string-append (param \"HOME\") \"/.gemini/antigravity-cli/mcp\")))\n(deny process-exec*)\n(allow process-exec* (literal (param \"TOOL\")))\n(deny mach-lookup mach-register)\n(allow mach-lookup\n  (global-name \"com.apple.SystemConfiguration.configd\")\n  (global-name \"com.apple.system.opendirectoryd.libinfo\")\n  (global-name \"com.apple.trustd\")\n  (global-name \"com.apple.trustd.agent\"))\n(deny lsopen)\n(deny user-preference-write)\n(deny appleevent-send)\n(deny job-creation)\n(deny signal)\n(allow signal (target self))\n(deny network-outbound (remote unix-socket))\n(allow network-outbound (literal \"/private/var/run/mDNSResponder\"))\n(deny network-outbound (remote ip \"localhost:*\"))",
+      "{toolPath}",
+      "-p",
+      "Read the file {taskFile} and follow its instructions exactly.",
+      "--model",
+      "gemini-4-hydrogen",
+      "--add-dir",
+      "{cwd}",
+      "--add-dir",
+      "{taskDir}",
+      "--dangerously-skip-permissions",
+      "--no-server"
+    ]
+  },
   "$comment-quotaSignatures": "RESOURCE_EXHAUSTED is the quota error code in the agy binary (also HTTP 429). No sign-in failure text was observed, so no authSignatures are declared.",
   "quotaSignatures": [
     "RESOURCE_EXHAUSTED"
