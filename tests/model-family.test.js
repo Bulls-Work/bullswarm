@@ -127,7 +127,11 @@ test('real prices: Opus 5.5, Fable 5.1 and the gpt-6 models carry their own rate
   assert.equal(price('claude-opus-5').inputUsdPerMillion, 5);
   assert.equal(price('claude-fable-5-1[1m]').cacheReadUsdPerMillion, 0.25);
   assert.equal(price('claude-fable-5').cacheReadUsdPerMillion, 1);
-  assert.equal(price('claude-opus-5-6'), null);
+  // The same page, read 2026-12-26.
+  assert.deepEqual(price('claude-opus-5-6'), price('claude-opus-5-5'));
+  assert.deepEqual(price('claude-sonnet-5-6[1m]'), price('claude-sonnet-5-5'));
+  assert.equal(price('claude-fable-5-2').outputUsdPerMillion, 40);
+  assert.equal(price('claude-opus-5-9'), null, 'a new version gets no price');
   // developers.openai.com/api/docs/pricing, read 2026-09-30; cache writes at
   // 1.25x input per the prompt-caching guide.
   const codex = connector('codex');
