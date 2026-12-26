@@ -148,18 +148,23 @@ export function routePoolIssues(actions, pools, doc, labels = loadPoolLabels(BUL
 
 // A read-only step (`readOnly: true`) when no enabled pool can lock it: no
 // tool with the mode, or only older or unknown versions. As it stands such
-// a step comes back unstarted.
-export function readOnlyAdvisories(actions, pools) {
+// a step comes back unstarted. A pool that takes such a step only when named
+// counts for the steps that name it (`runPin`, or the step's own route).
+export function readOnlyAdvisories(actions, pools, { runPin = null } = {}) {
   const asking = (actions ?? []).filter((action) => action?.readOnly === true);
   if (!asking.length) return [];
   const enabled = pools.filter((pool) => pool.enabled !== false);
-  if (enabled.some((pool) => !readOnlyRefusal(pool, { readOnly: true }))) return [];
-  const reasons = [...new Set(enabled.filter((pool) => readOnlyBlock(pool)).map((pool) => readOnlyRefusal(pool, { readOnly: true })))];
-  return asking.map((action) => ({
-    code: 'read-only-no-pool',
-    actionId: action.id,
-    message: `step ${action.id} is read-only (readOnly: true), and no enabled pool can start it locked${reasons.length ? `: ${reasons.join('; ')}` : ': no enabled tool has a read-only mode (claude-code and agy have one)'}; as it stands the step comes back unstarted`,
-  }));
+  return asking.flatMap((action) => {
+    const pins = { strictPool: runPin, routeFilter: { usePools: action.route?.pools?.use, useProviders: action.route?.providers?.use } };
+    const refusals = enabled.map((pool) => [pool, readOnlyRefusal(pool, action, { pins })]);
+    if (refusals.some(([, refusal]) => !refusal)) return [];
+    const reasons = [...new Set(refusals.filter(([pool]) => readOnlyBlock(pool)).map(([, refusal]) => refusal))];
+    return [{
+      code: 'read-only-no-pool',
+      actionId: action.id,
+      message: `step ${action.id} is read-only (readOnly: true), and no enabled pool can start it locked${reasons.length ? `: ${reasons.join('; ')}` : ': no enabled tool has a read-only mode (claude-code and agy have one)'}; as it stands the step comes back unstarted`,
+    }];
+  });
 }
 
 // An analyze step whose own text, or the goal, begins with "read-only" and

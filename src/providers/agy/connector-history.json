@@ -258,10 +258,12 @@
     "readOnly": {
       "absent": true,
       "values": [
-        "4fd709d6676377b5"
+        "4fd709d6676377b5",
+        "55be2186a1a7819d"
       ],
       "keys": {
         "cmd": [
+          "b1a6f66017cad356",
           "d41097a84d44daa4"
         ],
         "enforcedBy": [
@@ -277,7 +279,8 @@
           "e394ccfeec0e9565"
         ],
         "started": [
-          "a762db984e39639d"
+          "a762db984e39639d",
+          "aadb36c1ab51eb6f"
         ],
         "tool": [
           "ac2d232654fcdc05"

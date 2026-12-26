@@ -185,7 +185,7 @@ function disableProvider(bullswarmDir, name) {
 // --- validate -----------------------------------------------------------------
 
 const PROVIDER_EXPORTS = ['name', 'displayName', 'connectors', 'discoverModels', 'readUsage', 'readTranscriptUsage', 'doctor'];
-const SPAWN_PLACEHOLDERS = ['taskFile', 'cwd', 'sessionId', 'bullswarmDir', 'taskDir', 'home', 'realCwd', 'realTaskDir'];
+const SPAWN_PLACEHOLDERS = ['taskFile', 'cwd', 'sessionId', 'bullswarmDir', 'taskDir', 'home', 'realCwd', 'realTaskDir', 'toolPath'];
 const FOLLOW_UP_PLACEHOLDERS = ['taskFile', 'cwd', 'sessionId', 'prompt', 'bullswarmDir'];
 const TIERS = ['high', 'medium', 'low'];
 const LANES = ['analyze', 'build', 'chore'];

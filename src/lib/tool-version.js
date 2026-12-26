@@ -17,9 +17,9 @@ export const CACHE_MS = 6 * 60 * 60 * 1000;
 const UNKNOWN_CACHE_MS = 5 * 60 * 1000;
 const READ_TIMEOUT_MS = 3000;
 
-// The file a command runs, followed through links, as `path|size|mtime`; null
-// when it cannot be found (then only the clock decides).
-function toolIdentity(bin) {
+// The file a command runs, followed through links: {path, stat}, or null when
+// it cannot be found.
+function toolFile(bin) {
   const candidates = isAbsolute(bin) || bin.includes('/') ? [bin]
     : String(process.env.PATH ?? '').split(delimiter).filter(Boolean).map((dir) => join(dir, bin));
   for (const candidate of candidates) {
@@ -28,10 +28,22 @@ function toolIdentity(bin) {
       const real = realpathSync(candidate);
       const stat = statSync(real);
       if (!stat.isFile()) continue;
-      return `${real}|${stat.size}|${stat.mtimeMs}`;
+      return { path: real, stat };
     } catch { /* next */ }
   }
   return null;
+}
+
+/** The real path of the file `bin` runs, or null when it cannot be found. */
+export function toolPath(bin) {
+  return bin ? toolFile(bin)?.path ?? null : null;
+}
+
+// That file as `path|size|mtime`; null when it cannot be found (then only the
+// clock decides).
+function toolIdentity(bin) {
+  const found = toolFile(bin);
+  return found ? `${found.path}|${found.stat.size}|${found.stat.mtimeMs}` : null;
 }
 
 export function toolVersionsFile(bullswarmDir) {

@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appliedReasoningLevel, reasoningArgs } from './reasoning.js';
+import { toolPath } from './tool-version.js';
 
 const BULLSWARM_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -25,9 +26,11 @@ function realPath(path) {
   try { return realpathSync(path); } catch { return resolve(path); }
 }
 
-export function substituteArgv(cmdTemplate, { taskFile, cwd }) {
+export function substituteArgv(cmdTemplate, { taskFile, cwd }, tool = null) {
   // {taskDir}: the run folder holding the task file (a read-only worker's second folder).
   const values = { taskFile, bullswarmDir: BULLSWARM_DIR, cwd, ...(taskFile ? { taskDir: dirname(taskFile) } : {}) };
+  // {toolPath}: the one program file a macOS lock lets start; the bare name when it is not found, which no lock lets start.
+  if (tool) values.toolPath = toolPath(tool) ?? tool;
   // {home}, {realCwd}, {realTaskDir}: for a macOS lock (agy's readOnly.cmd).
   if (cmdTemplate.some((a) => /\{(?:home|realCwd|realTaskDir)\}/.test(a))) {
     values.home = realPath(homedir());
@@ -92,7 +95,7 @@ function lockedConnector(connector) {
 }
 
 export function argvWithModel(connector, paths, model = null, conversation = null, reasoning = null) {
-  const argv = substituteArgv(connector.spawn.cmd, paths);
+  const argv = substituteArgv(connector.spawn.cmd, paths, connector.readOnlyStarted ? connector.readOnly?.tool : null);
   if (model && connector.modelSelection?.flag) {
     const flag = connector.modelSelection.flag;
     const index = argv.indexOf(flag);

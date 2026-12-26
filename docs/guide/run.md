@@ -76,14 +76,14 @@ The worker gets tools to read, search and use the web, and nothing else. Claude 
 
 ### With agy
 
-agy (Google's Antigravity CLI, 1.6.4 or newer) has no such mode of its own, so macOS holds it: every write outside agy's own data, every other program and every other folder is blocked for the whole process. It suits reading pictures and documents you can name:
+agy (Google's Antigravity CLI, 1.6.4 or newer) has no such mode of its own, so macOS holds it. For the whole process it blocks every write outside agy's own conversations, caches and logs, every other program, connections to this computer itself, and reading what is in files under `/Users`, `/Volumes` and the temp folders, except the workspace, the run folder and agy's own data. It suits reading pictures and documents you can name:
 
 ```bash
 bullswarm run --lane analyze --read-only --use-pool agy --add-dir ~/photos "Read ~/photos/menu-1.jpg and ~/photos/menu-2.jpg and list the dishes with prices."
 ```
 
 - **Name the files.** Under the lock agy cannot list or search a folder. For that reason it takes such a job only when you name it.
-- It still writes its own login, conversations and logs in `~/.gemini/antigravity-cli`, and can read what is there. Its settings, MCP servers, plugins and skills are closed to it.
+- It still writes its own conversations, caches and logs in `~/.gemini/antigravity-cli`, and can read what is there. It cannot change its login, settings, MCP servers, plugins or skills.
 - It can still search the web, so the warning about sending holds here too.
 
 ## Check a plan before the build
