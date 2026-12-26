@@ -436,3 +436,15 @@ test('a reversed line range resolves only when it is a real range', () => {
   assert.deepEqual(checkCitations({ value: 'notes.md:8-3', dirs: [cwd], calls: read }).bad, [{ cite: 'notes.md:8-3', why: 'reversed range: line 8 comes after line 3' }]);
   assert.deepEqual(checkCitations({ value: 'notes.md:3-8', dirs: [cwd], calls: read }).bad, []);
 });
+
+test('26 Dec 2026: a range that begins inside the file may end up to three lines past its end; nothing else may', () => {
+  const { cwd } = tree();
+  const anyRead = [readCall(join(cwd, 'notes.md'))];
+  const bad = (value) => checkCitations({ value, dirs: [cwd], calls: anyRead, baseDir: cwd }).bad.map((item) => item.why);
+  assert.deepEqual(bad('notes.md:4-13'), [], 'three lines past the end');
+  assert.deepEqual(bad('notes.md:10-11'), [], 'from the last line');
+  assert.deepEqual(bad('notes.md:4-14'), ['line 14 past the end (10 lines)'], 'four lines past the end');
+  assert.deepEqual(bad('notes.md:11'), ['line 11 past the end (10 lines)'], 'one line, past the end');
+  assert.deepEqual(bad('notes.md:11-12'), ['line 11 past the end (10 lines)'], 'a range that begins past the end');
+  assert.deepEqual(bad('notes.md:0-12'), ['line 0 past the end (10 lines)'], 'a range that begins before the first line');
+});
