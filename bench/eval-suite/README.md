@@ -54,7 +54,11 @@ node bench/eval-suite/rank.mjs \
 
 The runner copies a task's `fixture/` to a fresh git repo, replaces `{cwd}`
 in `prompt.md` / `program.json`, runs it, and scores it with `check.sh`
-(hidden tests copied in after the run). Interventions count each time a run
+(hidden tests, in a throwaway copy of the finished folder). A run is scored
+only when it has ended and every step had a worker; otherwise the report says
+`unfinished` with the reason, and `rank.mjs` counts the task as not run. A
+program still at work after `--max-hours` (default 12, waiting for a free
+place included) is cancelled. Interventions count each time a run
 stopped for a person: a run that came back, or a loop out of rounds, which the
 runner ends with `workflow continue` (condition not met). It never rescues a
 failed step. Since loops end by themselves by default (CHANGELOG Unreleased,
@@ -74,6 +78,12 @@ point.
   them only with a note here.
 
 ## History
+
+- After the eval of 2026-12-27: unfinished runs have no score. Until then the
+  runner stopped watching after `timeoutSec` of `task.json` (90 minutes for t2
+  and t3, 4 hours for t4), waiting time included, and scored what was there;
+  one run got 30/77 at its first of three steps. `timeoutSec` now counts only
+  for mode `run`. Scores of runs that had ended are not affected.
 
 - 2026-10-31: first eval (baseline), Bullswarm 0.38.18. Results:
   `~/Repo/bullswork/out/evals/2026-10-31/`.

@@ -158,7 +158,8 @@ export function rank(input) {
   const byLabelTasks = entries.map((entry) => {
     const map = new Map();
     for (const r of entry.bench.results) {
-      if (r?.id != null) map.set(String(r.id), r);
+      // An unfinished run has no score: the task counts as not run for this label.
+      if (r?.id != null && !r.unfinished) map.set(String(r.id), r);
     }
     return map;
   });
