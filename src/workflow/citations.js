@@ -13,6 +13,10 @@ import { namedPaths, readPaths } from './outside-writes.js';
 export const CITATIONS_MAX_CHECKED = 200;
 export const CITATIONS_BAD_KEPT = 10;
 const MAX_READ_BYTES = 5 * 1024 * 1024;
+// A range that begins inside the file may end this many lines past its end
+// (26 Dec 2026: `run_state.py:522-540` for a file of 537 lines): the place is
+// right and only the count at the end is off. One line past the end stays bad.
+const RANGE_END_SLACK = 3;
 const NO_READS = 'no reads recorded';
 // Folders and paths named in shell commands (cd targets, rg/sed/cat paths) are
 // roots too: codex, command-code and agy workers read through the shell.
@@ -310,7 +314,11 @@ function judgeCites(cites, calls, { dirs, base, linesOf, repoOf, lists }) {
       ...files.filter((file) => file === path || file.endsWith(`/${path}`) || (!path.includes('/') && basename(file) === path)),
       ...roots.map((dir) => join(dir, path)),
     ]));
-    const fits = (candidate) => { const known = linesOf(candidate); return known && item.start >= 1 && item.start <= item.end && item.end <= known.lines; };
+    const fits = (candidate) => {
+      const known = linesOf(candidate);
+      if (!known || item.start < 1 || item.start > item.end || item.start > known.lines) return false;
+      return item.end <= known.lines + (item.end > item.start ? RANGE_END_SLACK : 0);
+    };
     if (direct.some(fits) || fromReads.some(fits)) return { resolved: true };
     let existing = [...direct, ...fromReads].map((candidate) => linesOf(candidate)).find(Boolean);
     // Not resolved by the rules above (no file, or a line past its end): a

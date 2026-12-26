@@ -9,15 +9,18 @@ const claude = JSON.parse(readFileSync(new URL('../src/providers/claude-code/con
 
 // Every Claude model Bullswarm dispatches has a dated price row with the
 // numbers https://platform.claude.com/docs/en/about-claude/pricing published
-// (re-read 2026-10-09). claude-sonnet-5-5 had none until 0.38.8, so 34 attempts in a
+// (re-read 2026-12-26). claude-sonnet-5-5 had none until 0.38.8, so 34 attempts in a
 // week recorded no price although the CLI reported one.
 const PUBLISHED = {
+  'claude-fable-5-2': [8, 10, 16, 0.2, 40],
   'claude-fable-5-1': [10, 12.5, 20, 0.25, 50],
   'claude-fable-5': [10, 12.5, 20, 1, 50],
+  'claude-opus-5-6': [4, 5, 8, 0.2, 20],
   'claude-opus-5-5': [4, 5, 8, 0.2, 20],
   'claude-opus-5': [5, 6.25, 10, 0.5, 25],
   // Cache hits at 0.05x input ($0.10): the page's footnote 2, read 2026-10-09.
   'claude-sonnet-5-5': [2, 2.5, 4, 0.1, 10],
+  'claude-sonnet-5-6': [2, 2.5, 4, 0.1, 10],
   'claude-sonnet-5': [2, 2.5, 4, 0.2, 10],
   'claude-haiku-4-5': [1, 1.25, 2, 0.1, 5],
 };

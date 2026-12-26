@@ -239,3 +239,18 @@ test('pools shows no bench or strikes for an old bench record, and --json carrie
     assert.deepEqual(JSON.parse(readFileSync(join(f.dir, 'state.json'), 'utf8')).pools.echo.bench, bench, 'the old record is left alone');
   } finally { f.cleanup(); }
 });
+
+// The result of a finished run names the command as it was started. It showed
+// the connector's template: an unfilled {taskFile} and the pool's default model
+// (an agy run on gemini-4-hydrogen named gemini-4-carbon, 26 Dec 2026).
+test('the result of a run shows the command as started, not the template', () => {
+  const f = home({ config: { testFixturesMigrated: true } });
+  try {
+    const result = bullswarm(f.dir, ['run', '--lane', 'analyze', '--no-retry', '--json', '--prompt', 'hi']);
+    const verdict = JSON.parse(result.stdout);
+    const { command } = verdict.pick;
+    assert.ok(command.some((arg) => arg.endsWith('echo-worker.mjs')), command.join(' '));
+    assert.ok(command.some((arg) => arg.includes(verdict.runId) && arg.endsWith('.md')), command.join(' '));
+    assert.equal(command.some((arg) => /\{\w+\}/.test(arg)), false, command.join(' '));
+  } finally { f.cleanup(); }
+});

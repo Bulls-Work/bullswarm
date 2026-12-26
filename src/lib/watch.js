@@ -46,7 +46,7 @@ import { getMeterReading, refreshMeterAfterQuota } from '../meters/registry.js';
 import { relayedQuotaNotice, matchLikelyAuthFailure, matchLoginRefusedSignature, matchModelPlanSignature, providerErrorMessage } from './provider-errors.js';
 import { updateState } from './state.js';
 import { recordPlanExcludedModel } from './strategy.js';
-import { followUpArgv } from './worker-argv.js';
+import { argvWithModel, followUpArgv } from './worker-argv.js';
 import { FOLLOW_UP_PROMPT, derivedReport, outputIsTruncated, extractOutput } from './worker-report.js';
 import {
   finiteNonNegative, usageApiUsd, usageSessionId, decoderUsageForEstimate, captureAtExit,
@@ -813,7 +813,14 @@ export async function watchOnce(connector, taskText, targetDir, paths, opts = {}
     ...(outputTruncated || readOnlyCutOff ? { outputTruncated: true, outputSource } : {}),
     ...(notes.length ? { notes } : {}),
     ok: verdict.ok,
-    pick: { pool: connector.name, model: selectedModel, command: connector.spawn.cmd },
+    pick: {
+      pool: connector.name,
+      model: selectedModel,
+      // As the worker was started (runDelegate), not the connector's template:
+      // the template names the pool's default model.
+      command: opts.argv ?? argvWithModel(connector, { taskFile: paths.taskFile, cwd: resolve(targetDir) },
+        opts.model, opts.conversation, opts.reasoning ?? null),
+    },
     contentUsableDespiteExit: usableDespite,
     ...(structured ? { structured } : {}),
     ...(meterRefresh ? {
