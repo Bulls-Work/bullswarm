@@ -153,7 +153,7 @@ test('the lock: what a program under it can and cannot do', { skip: process.plat
   spawnSync('/bin/sleep', ['1']);
   assert.equal(existsSync(join(root, 'escaped')), false, 'nothing ran outside the lock');
 
-  const direct = (file, ...args) => spawnSync('/usr/bin/sandbox-exec', ['-D', `HOME=${home}`, '-D', `CWD=${join(root, 'work')}`, '-D', `RUN=${join(root, 'run')}`, '-D', `TOOL=${tool}`, '-p', profileOf(block.cmd), file, ...args], { encoding: 'utf8', cwd: join(root, 'work') });
+  const direct = (file, ...args) => spawnSync('/usr/bin/sandbox-exec', ['-D', `HOME=${home}`, '-D', `CWD=${join(root, 'work')}`, '-D', `RUN=${join(root, 'run')}`, '-D', `TOOL=${tool}`, '-p', profileOf(block.cmd), file, ...args], { encoding: 'utf8', cwd: join(root, 'work'), env: { PATH: '/usr/bin:/bin', HOME: home } });
   const started = direct(tool, '-e', 'console.log("hi")');
   assert.equal(started.stdout, 'hi\n', `the tool itself starts: ${started.stderr}`);
   mkdirSync(join(own, 'brain', 'w'), { recursive: true }); copyFileSync('/bin/echo', join(own, 'brain', 'w', 'agy')); chmodSync(join(own, 'brain', 'w', 'agy'), 0o755);
