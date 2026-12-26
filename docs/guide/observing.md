@@ -815,7 +815,7 @@ Exit 0 while the run continues or when it delivered; exit 1 when it ended withou
 | `--jsonl` | one JSON object per event, each carrying its `sequence`, and no relaunch line | off (human text) |
 | `--once` | print one current snapshot and exit | off |
 | `--verbose` | include started, retry, and steering-delivered lines | off |
-| `--stall-after <seconds>` | report a running agent as silent after this long without activity | 300 |
+| `--stall-after <seconds>` | report a running agent as silent after this long without activity (use 15 or more: activity is saved only every 5 to 10 seconds) | 300 |
 | `--heartbeat <seconds>` | periodic line when nothing has changed; opt-in for event mode | off (60 with `--classic`) |
 | `--classic` | the older heartbeat-based watcher instead of event mode | off |
 | `--interval <seconds>` | poll interval | 2 |

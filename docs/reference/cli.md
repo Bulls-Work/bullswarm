@@ -1265,7 +1265,7 @@ bullswarm workflow watch ab12cd --until trouble
 | `--classic` | force the older heartbeat-based watcher instead of event mode; V2 runs only; cannot combine with `--next` | off (event mode) |
 | `--interval <seconds>` | poll interval while following | `2` |
 | `--heartbeat <seconds>` | print a periodic heartbeat line when nothing has changed; opt-in for V2, must be >= 1 | off in event mode, `60` with `--classic` |
-| `--stall-after <seconds>` | report a running agent as silent after this many seconds without activity; must be >= 1 | `300` |
+| `--stall-after <seconds>` | report a running agent as silent after this many seconds without activity; must be >= 1, and below 15 a busy agent can be reported too, because its activity is saved only every 5 to 10 seconds | `300` |
 | `--next` | print no attach line; exit after the first poll that printed a notable event, or immediately at a pause or terminal status | off (follows until terminal or pause) |
 | `--until <outcome\|trouble>` | print only trouble and outcome lines, plus one line per v3 loop that finished (not a wake-up); `trouble` exits for a needs-you block (a usage limit or no free pool is one), a review needing you, a rejected revision, a gate waiting or, in a run whose saved setting is `wait` (including one saved before the setting existed), a loop out of rounds, pause, stale step, or steering; blocked dependents are listed inside the needs-you block | off |
 | `--after <sequence>` | start from this durable event sequence instead of the current high-water mark | attach at the current high-water mark |
