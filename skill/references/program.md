@@ -146,7 +146,8 @@ by conditions, and printed by `workflow wait`, `watch` and `runs result`. An
 An answer that passes its schema also gets its citations checked: every
 `path:LINE` or `path:LINE-LINE` in its strings (a path with a file extension;
 not URLs, times or `host:port`; a bare path with no line is not checked) must
-name a file and a line inside it. A cite resolves against the step's cwd and
+name a file and a line inside it (a range must begin inside the file and may
+end at most 3 lines past its end). A cite resolves against the step's cwd and
 add-dirs first, then against the files the worker read or wrote in this
 attempt or the step's earlier ones (a read path that ends with the cited path,
 or the same file name), then as a shortened path among the tracked files of
