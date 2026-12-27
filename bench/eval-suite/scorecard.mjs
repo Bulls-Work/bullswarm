@@ -399,7 +399,7 @@ function byKind(facts) {
   return out;
 }
 
-// Jobs `bullswarm run` refused before a run was recorded (since 0.43.25; they
+// Jobs `bullswarm run` refused before a run was recorded (since 0.44.0; they
 // were failed runs without an attempt before). The log names no task.
 function refusedFacts(home, fromMs, toMs) {
   let text = '';

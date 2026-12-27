@@ -14,8 +14,9 @@ export const BRAKE_AT = 20;
 export const BRAKE_MS = 30_000;
 const JOB_WINDOW_MS = 24 * 60 * 60_000;
 const CALLER_WINDOW_MS = 60 * 60_000;
-// The newest lines are enough for both counts: about 2,000 of them.
-const TAIL_BYTES = 256 * 1024;
+// The newest lines are enough for both counts: about 6,500 refusals, where
+// the busiest day seen had some 1,300.
+const TAIL_BYTES = 1024 * 1024;
 
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 const file = (home) => join(home, 'history', 'refusals.jsonl');

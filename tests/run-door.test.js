@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { cmdRun, parseArgs } from '../src/cli.js';
 import { registerAssignment } from '../src/lib/assignments.js';
 import { acquireCallerSlot, writeCaps } from '../src/lib/caps.js';
+import { spawn } from 'node:child_process';
 import { recordRefusal } from '../src/lib/refusals.js';
+import { refusedAtDoor } from '../src/workflow/door.js';
 import { scorecard } from '../bench/eval-suite/scorecard.mjs';
 
 const HOUR = 60 * 60_000;
@@ -148,9 +150,13 @@ test('a caller that goes through many jobs is slowed too, and another caller is 
 test('the log holds no task text or folder, and the scorecard counts it', async (t) => {
   const { root, ask } = desk(t);
   writeCaps(root, { pools: { 'acme-1': 0 } });
-  for (const task of ['secret plan', 'secret plan', 'other']) await ask([connector('acme-1')], [], task);
+  for (const task of ['secret plan', 'secret plan', 'other']) await ask([connector('acme-1')], ['--caller', 'wren-lead'], task);
   const log = readFileSync(join(root, 'history', 'refusals.jsonl'), 'utf8');
-  assert.doesNotMatch(log, /secret|repo/);
+  for (const line of log.trim().split('\n')) {
+    const row = JSON.parse(line);
+    assert.deepEqual(Object.keys(row), ['at', 'job', 'caller', 'failureKind', 'retryAfter']);
+    assert.match(`${row.job} ${row.caller}`, /^[0-9a-f]{16} [0-9a-f]{16}$/);
+  }
   const card = scorecard({ home: root, days: 1, until: iso(Date.now() + 1000) });
   assert.deepEqual(card.refused, { refusals: 3, jobs: 2, mostForOneJob: 2 });
   assert.equal(card.runsByKind.all.failed, 0);
@@ -180,6 +186,11 @@ test('a hold, each reserved window, an error hold and a nearly spent week all co
   assert.equal(await timeOf({ ...hold, ...meter(10, 80), ...reserve }), iso(h72), 'the reserve behind the hold');
   assert.equal(await timeOf({ ...meter(80, 80), ...reserve }), iso(h72), 'the weekly window behind the 5-hour one');
   assert.equal(await timeOf({ ...meter(80, 10), ...reserve }), iso(h2));
+  assert.equal(await timeOf({ authHold: { until: iso(h2), at: iso(now) } }), iso(h2), 'a sign-in failure at dispatch');
+  assert.equal(await timeOf({ errorHold: { until: iso(h1), at: iso(now), count: 5, kind: 'provider', trial: true } }), null, 'a trial job has no known end');
+  const soonWeek = now + 3 * HOUR;
+  assert.equal(await timeOf(meter(100, 99.5, soonWeek)), iso(soonWeek), 'nearly spent behind a spent 5-hour window');
+  assert.equal(await timeOf({ ...meter(10, 99.5, soonWeek), throttleCool: { at: iso(now), until: iso(now + 300_000), via: 'x' } }), iso(soonWeek), 'nearly spent behind a cool-off');
   assert.equal(await timeOf({ errorHold: { until: iso(h1), at: iso(now), count: 5, kind: 'provider' } }), iso(h1));
   assert.equal(await timeOf(meter(10, 99.5, now + 3 * HOUR)), iso(now + 3 * HOUR), 'a week that is nearly spent and ends soon');
 });
@@ -203,6 +214,55 @@ test('a closed or held pool in a short cool-off is refused at once; an open one 
   assert.equal((await ask([connector('acme-2', { ...cool(60), ...hold })])).code, 3);
   assert.equal((await ask([connector('acme-1', cool(60)), connector('acme-3', cool(65))])).code, 0);
   assert.equal(started.length, 1);
+});
+
+test('a pool whose other reason ends within the wait for a cool-off is waited for', async (t) => {
+  const { root, ask, started } = desk(t);
+  writeCaps(root, { pools: { 'acme-1': 0 } });
+  const at = (seconds) => iso(Date.now() + seconds * 1000);
+  const cool = (seconds) => ({ throttleCool: { at: at(0), until: at(seconds), via: 'x' } });
+  const hold = (seconds) => ({ hold: { until: at(seconds), reason: 'kept for tests', at: at(0) } });
+  const failing = { errorHold: { until: at(30), at: at(0), count: 5, kind: 'provider' } };
+  assert.equal((await ask([connector('acme-2', { ...cool(90), ...hold(60) })])).code, 0);
+  assert.equal((await ask([connector('acme-1', cool(90)), connector('acme-2', failing)])).code, 0);
+  assert.equal((await ask([connector('acme-2', { ...cool(90), ...hold(3600) }), connector('acme-3', { meterSnapshot: { five_hour: { utilization: 100, resets_at: at(60) } } })])).code, 0);
+  assert.equal(started.length, 3);
+  assert.equal((await ask([connector('acme-2', { ...cool(60), ...hold(115) })])).code, 3, 'back only after the wait');
+  assert.equal((await ask([connector('acme-2', cool(115))])).code, 0, 'dispatch waits up to two minutes');
+  assert.equal((await ask([connector('acme-2', cool(135))])).code, 3, 'and no longer');
+});
+
+test('a lane no pool serves is explained by the run, not refused', async (t) => {
+  const { ask, started } = desk(t);
+  await ask([connector('acme-1', { lanes: ['build'] })]);
+  assert.equal(started.length, 1);
+});
+
+test('jobs asked at the same moment by several processes all count', async (t) => {
+  const { root } = desk(t);
+  const start = Date.now() + 1500;
+  const url = new URL('../src/lib/refusals.js', import.meta.url).href;
+  const code = `import(${JSON.stringify(url)}).then(({ recordRefusal }) => { while (Date.now() < ${start}); console.log(recordRefusal(${JSON.stringify(root)}, { request: { taskText: 'x' }, caller: { name: 'lead' }, failureKind: 'quota' }).job); })`;
+  const counts = await Promise.all(Array.from({ length: 6 }, () => new Promise((resolve) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code]);
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.on('close', () => resolve(Number(out)));
+  })));
+  counts.sort((a, b) => a - b).forEach((count, i) => assert.ok(count >= i + 1, `each sees the ones before it: ${counts}`));
+  assert.equal(readFileSync(join(root, 'history', 'refusals.jsonl'), 'utf8').trim().split('\n').length, 6);
+});
+
+test('a job refused for the 20th time in a day is slowed though its caller is quiet this hour', async (t) => {
+  const { root } = desk(t);
+  writeCaps(root, { pools: { 'acme-1': 0 } });
+  const request = { targetDir: root, taskText: 'look', lane: 'analyze', effort: 'medium', model: null };
+  const slept = [];
+  const now = Date.now();
+  const ask = (at) => refusedAtDoor({ home: root, request, pools: [connector('acme-1')], coreState: { decisionLog: [] }, sleep: async (ms) => { slept.push(ms); }, now: at });
+  let last;
+  for (let i = 0; i < 20; i += 1) last = await ask(now - (19 - i) * 1.1 * HOUR);
+  assert.deepEqual([last.refusals, slept], [{ job: 20, caller: 1 }, [30_000]]);
 });
 
 test('a job that waits for a slot of a busy pool starts, and so does one whose look fails', async (t) => {
