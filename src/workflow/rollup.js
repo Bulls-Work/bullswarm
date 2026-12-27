@@ -275,14 +275,16 @@ export function appendRollupIndex(bullswarmDir, record) {
   const path = rollupIndexPath(bullswarmDir);
   const line = JSON.stringify(record);
   const lines = readIndexLines(bullswarmDir);
-  const existing = lines.filter((entry) => parseIndexLine(entry)?.runId === record.runId);
+  // Only a line that holds the id is parsed: the index has one line per run ever made.
+  const isThisRun = (entry) => entry.includes(record.runId) && parseIndexLine(entry)?.runId === record.runId;
+  const existing = lines.filter(isThisRun);
   if (existing.length === 1 && existing[0] === line) {
     return { runId: record.runId, appended: false, replaced: false };
   }
   if (existing.length) {
     // Rewrite: one line per run, the newest wins. Atomic, so a concurrent
     // reader never sees a half-written index.
-    const kept = lines.filter((entry) => parseIndexLine(entry)?.runId !== record.runId);
+    const kept = lines.filter((entry) => !isThisRun(entry));
     atomicWriteFileSync(path, `${[...kept, line].join('\n')}\n`);
     return { runId: record.runId, appended: true, replaced: true };
   }

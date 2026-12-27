@@ -5,7 +5,8 @@
 
 import { existsSync, statSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { resolveRunId, listRuns } from './short-id.js';
+import { activeDashboardRows } from './dashboard-rows.js';
+import { resolveRunId } from './short-id.js';
 import { programAdvisories } from './action-validator.js';
 import { isProgramV3, v3IssueWording } from './program-v3.js';
 import { validateV2GoalDocument } from './v2-state.js';
@@ -40,8 +41,7 @@ export function shouldAutoWatchGoal(opts) {
 // workflows in one directory. Only V2 runs can be ongoing, and `ongoing`
 // already accounts for a kernel that died without saying so.
 function ongoingGoalRun(goal, cwd) {
-  for (const run of listRuns(BULLSWARM_DIR())) {
-    if (!run.ongoing) continue;
+  for (const run of activeDashboardRows(BULLSWARM_DIR())) {
     const intent = run.state?.intent;
     if (typeof intent?.goal !== 'string' || typeof intent?.cwd !== 'string') continue;
     if (intent.goal.trim() === goal && resolve(intent.cwd) === cwd) return run;

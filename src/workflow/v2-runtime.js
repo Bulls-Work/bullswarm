@@ -8,7 +8,8 @@ import {
   commitV2Revision, pendingRevisionRequests, planV2Revision, rejectedRevisionRecord, removeStaleReceipts,
   revisionEventPayload, acceptedEventPayloads,
 } from './v2-revision.js';
-import { generateShortId, isProcessAlive, listRuns, newRunId, v2RunnerLiveness } from './short-id.js';
+import { freeShortId } from './free-short-id.js';
+import { isProcessAlive, newRunId, v2RunnerLiveness } from './short-id.js';
 import { invalidateRequirements } from './ledger.js';
 import { captureWorkspaceManifest, checkOwnership } from './ownership.js';
 import { scheduleV2Actions } from './v2-scheduler.js';
@@ -93,10 +94,6 @@ function goalPath(runDir) { return join(runDir, 'goal.json'); }
 function cancellationRequested(runDir, state) {
   if (state.cancellation?.requested) return true;
   try { return JSON.parse(readFileSync(join(runDir, 'cancellation.json'), 'utf8'))?.requested === true; } catch { return false; }
-}
-
-function nextShortId(bullswarmDir) {
-  return generateShortId({ existing: listRuns(bullswarmDir).map((run) => run.shortId).filter(Boolean) });
 }
 
 async function runV2Kernel({
@@ -247,7 +244,7 @@ async function runV2Kernel({
     // rewritten. `dependencies.runFeatures` lets a test launch a run the way
     // an earlier stage did (a saved-run twin).
     writeRunFeatures(runDir, withProgramFormat(dependencies.runFeatures ?? STAGE3_RUN_FEATURES, { v3: isProgramV3(initialPlannerResponse) }));
-    state = createV2DurableState(goalDocument, { runId: id, shortId: nextShortId(bullswarmDir) });
+    state = createV2DurableState(goalDocument, { runId: id, shortId: freeShortId(bullswarmDir) });
   }
   // Read once. Missing or unreadable is `{}`: the legacy lane rule stays off
   // and only steps that declare evidence carry a proof label, so a run started
