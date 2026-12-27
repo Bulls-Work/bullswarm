@@ -33,21 +33,21 @@ import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPin
  * when no pool could take the step on any day (a model or a lane none
  * offers), and when dispatch would wait out a rate-limit cool-off.
  */
-function roomAhead({ pools, action, effort, lane, now, routeFilter, drainingAmong, capsPools }) {
-  const prepare = (how) => prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ...how })
-    .filter((pool) => lanesOf(pool, [lane]).includes(lane));
+function roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, drainingAmong, capsPools }) {
+  const prepare = (how) => prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ...how });
   const closed = (pool) => capsPools[pool.name] === 0;
-  const capable = prepare({ ignoreBurstGate: true });
+  const capable = prepare({ ignoreBurstGate: true }).filter((pool) => lanesOf(pool, [lane]).includes(lane));
   // Asked over every capable pool: one out for another reason can be nearly spent too.
-  const draining = drainingAmong(capable);
+  const viewed = new Map(forecastOf(capable).map((pool) => [pool.name, pool]));
+  const draining = drainingAmong([...viewed.values()]);
   const limits = (pool) => operatorLimitParts(pool, now, holdPins({ routeFilter }));
   const reasons = (pool) => [signInPart(pool, now), spentWindowPart(pool, now), ...limits(pool), errorHoldPart(pool, now), coolPart(pool, now)].filter(Boolean);
   // Two more that a later look can judge otherwise: nearly spent, and a
-  // reserve reached only by the charge for an old reading (staleAdjusted),
-  // which the next reading may end at any time.
+  // reserve reached only as the router sees the pool, with the charge for an
+  // old reading (staleAdjusted) and the work in flight: no known end.
   const byForecast = (pool) => [
     ...(draining.has(pool.name) ? [drainingPart(draining.get(pool.name))] : []),
-    ...(limits(staleAdjusted(pool, now)).length > limits(pool).length ? [['at its reserve by an old meter reading', null, false]] : []),
+    ...(limits(staleAdjusted(viewed.get(pool.name), now)).length > limits(pool).length ? [['at its reserve by forecast (an old meter reading or work in flight)', null, false]] : []),
   ];
   const opens = [];
   const backs = [];
@@ -61,10 +61,11 @@ function roomAhead({ pools, action, effort, lane, now, routeFilter, drainingAmon
     if (parts.length && !untimed) backs.push(Math.max(...parts.map(([, back]) => back)));
     else opens.push(`${pool.name}: ${untimed ? untimed[0] : 'refused by the router'}, no time known`);
   }
-  // As dispatch: when every pool it could take is only cooling, the step waits
-  // once for the soonest end within MARKED_THROTTLE_MAX_WAIT_MS and picks
-  // again from all of them. Worth it only when one is back by then; as there,
-  // the forecast does not count before the second pick.
+  // As dispatch, which asks this over the pools of every lane: when all are
+  // only cooling, the step waits once for the soonest end within
+  // MARKED_THROTTLE_MAX_WAIT_MS and picks again from all of them. Worth it
+  // only when one is back by then; as there, the forecast does not count
+  // before the second pick.
   const ends = prepare({ ignoreCool: true }).map((pool) => Date.parse(pool.throttleCool?.until ?? ''));
   const soonest = Math.min(...ends);
   const waits = ends.length > 0 && ends.every((end) => end > now) && soonest - now <= MARKED_THROTTLE_MAX_WAIT_MS
@@ -146,9 +147,10 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   // The kernel keeps a draining pool off a marked step unless the caller named it.
   const named = routeFilter?.usePools?.length === 1 ? routeFilter.usePools[0] : null;
   // As the kernel's drainingAt: pool name -> { until, forecast }.
-  const drainingAmong = (list) => {
+  const forecastOf = (list) => attachForecast(list.map((pool) => ({ ...pool })), bullswarmDir, { now, decisionLog });
+  const drainingAmong = (viewed) => {
     const found = new Map();
-    for (const pool of attachForecast(list.map((item) => ({ ...item })), bullswarmDir, { now, decisionLog })) {
+    for (const pool of viewed) {
       if (pool.name === named) continue;
       const view = expiringSoonView(pool, { now, candidateMinutes: expected.expectedMinutes, inflightPenaltyPct });
       if (view.state !== 'draining') continue;
@@ -157,11 +159,11 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
     }
     return found;
   };
-  const draining = drainingAmong(prepared);
+  const draining = drainingAmong(forecastOf(prepared));
   // As dispatch: a pool capped at 0 is closed and leaves the pick; with no
   // open pool left the step cannot start (caps.js, weekly review 2026-12-05).
   const capsNow = readCaps(bullswarmDir);
-  const room = () => roomAhead({ pools, action, effort, lane, now, routeFilter, drainingAmong, capsPools: capsNow.pools });
+  const room = () => roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, drainingAmong, capsPools: capsNow.pools });
   // Dispatch keeps the draining pools out before this check, so a step whose
   // only open pools are draining stops on the closed ones there too.
   const undrained = prepared.filter((pool) => !draining.has(pool.name));

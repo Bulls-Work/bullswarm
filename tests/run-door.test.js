@@ -242,7 +242,39 @@ test('what a later look can judge otherwise: nearly spent does not stop the wait
   const old = { reserve: { pct: 30, window: 'weekly' }, usedPct: 67, pacingWindow: 'weekly', paceResetsAt: at(3000), meterCapturedAt: at(-60) };
   const { code, verdict } = await ask([connector('acme-1', { ...old, hold: { until: at(30), reason: 'kept for tests', at: at(0) } })], ['--json']);
   assert.deepEqual([code, verdict.retryAfter], [3, null]);
-  assert.match(verdict.opens[0], /^acme-1: at its reserve by an old meter reading, no time known$/);
+  assert.match(verdict.opens[0], /^acme-1: at its reserve by forecast \(an old meter reading or work in flight\), no time known$/);
+});
+
+test('work in flight that brings a pool to its reserve gives no time, also at the rate it is measured to spend', async (t) => {
+  const at = (minutes) => iso(Date.now() + minutes * 60_000);
+  const held = (extra) => connector('acme-1', {
+    reserve: { pct: 30, window: 'weekly' }, pacingWindow: 'weekly', paceResetsAt: at(72 * 60), meterCapturedAt: at(0),
+    hold: { until: at(5), reason: 'kept for tests', at: at(0) },
+    // The rate is measured from the reading itself.
+    meterSnapshot: { captured_at: extra.meterCapturedAt ?? at(0), seven_day: { utilization: extra.usedPct, resets_at: at(72 * 60) } }, ...extra,
+  });
+  const backOf = async (extra, job) => {
+    const { root, ask } = desk(t);
+    if (job) registerAssignment(root, { pool: 'acme-1', lane: 'analyze', effort: 'medium', source: 'run', startedAt: at(-job.ran), expectedMinutes: job.expected });
+    const { code, verdict } = await ask([held(extra)], ['--json']);
+    assert.equal(code, 3);
+    return verdict.retryAfter;
+  };
+  assert.ok(await backOf({ usedPct: 60 }), 'with nothing in flight the end of the hold');
+  assert.equal(await backOf({ usedPct: 60 }, { ran: 60, expected: 180 }), null, 'the job still running');
+  assert.ok(await backOf({ usedPct: 55, meterCapturedAt: at(-60) }), 'the flat charge for an old reading stays below');
+  assert.equal(await backOf({ usedPct: 55, meterCapturedAt: at(-60) }, { ran: 90, expected: 60 }), null, 'the measured rate over the old reading');
+});
+
+test('a cooling pool of another lane is part of the wait, as in dispatch', async (t) => {
+  const { ask, started } = desk(t);
+  const at = (seconds) => iso(Date.now() + seconds * 1000);
+  const back = connector('acme-1', { meterSnapshot: { five_hour: { utilization: 100, resets_at: at(50) } } });
+  const other = (extra) => connector('acme-2', { lanes: ['build'], ...extra });
+  assert.equal((await ask([back, other({ throttleCool: { at: at(0), until: at(60), via: 'x' } })])).code, 0);
+  assert.equal((await ask([back, other()])).code, 3, 'nothing to wait for');
+  assert.equal((await ask([back])).code, 3);
+  assert.equal(started.length, 1);
 });
 
 test('a pool the caller names: a hold that lets pins through does not count, and nearly spent does not refuse', async (t) => {
