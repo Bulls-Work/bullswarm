@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.44.1 — A run no longer fails to start when an old run's folder goes
+
 - `bullswarm run` also refuses a job at the door when no pool could ever take it: `--read-only` or `--connected-tools` on pools that do not offer it, a lane, a model or a tier none has. It used to leave a failed run. The answer says that only a change of the job or the pools helps; `--json` has `neverFits`.
 - A run no longer fails to start when an old run's folder is deleted or moved away at the same moment. Lists, the dashboard and the look-up of a short name also go on without it; they used to end with `ENOENT`.
 
