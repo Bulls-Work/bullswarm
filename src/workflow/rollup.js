@@ -276,7 +276,8 @@ export function appendRollupIndex(bullswarmDir, record) {
   const line = JSON.stringify(record);
   const lines = readIndexLines(bullswarmDir);
   // Only a line that holds the id is parsed: the index has one line per run ever made.
-  const isThisRun = (entry) => entry.includes(record.runId) && parseIndexLine(entry)?.runId === record.runId;
+  const written = JSON.stringify(record.runId);
+  const isThisRun = (entry) => entry.includes(written) && parseIndexLine(entry)?.runId === record.runId;
   const existing = lines.filter(isThisRun);
   if (existing.length === 1 && existing[0] === line) {
     return { runId: record.runId, appended: false, replaced: false };
