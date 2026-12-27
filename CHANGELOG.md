@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.44.0 — A job is refused at the door when every login is full
+
 - `bullswarm run` refuses a job at the door when every pool it may use is full, held or closed. Nothing starts and no run is recorded; it used to leave a failed run each time (1,902 in two weeks here). The answer names the earliest time there is room, also when one of the pools is closed, or says that no time is known and what each pool waits for. `--json` has `refused`, `retryAfter`, `opens`. **The exit code of such a refusal is 3; it was 1.** A job that would only wait for a free slot or a short cool-off starts as before.
 - A program that asks for a refused job again and again is told so from the third time, and from the 20th refusal its answers come 30 seconds late. A job that has room is never delayed.
 - `run --dry-run --json` has `wouldRefuse`, `retryAfter` and `opens` too when no pool can take the job.
