@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A run starts and ends faster on a home with many runs. It read every run folder to pick a free short name (0.75 s with 3,233 runs, now 0.04 s), and each run that ended parsed the whole history file. A short name in the history is now also not given again when its run's folder was moved away.
+
 ## 0.44.1 — A run no longer fails to start when an old run's folder goes
 
 - `bullswarm run` also refuses a job at the door when no pool could ever take it: `--read-only` or `--connected-tools` on pools that do not offer it, a lane, a model or a tier none has. It used to leave a failed run. The answer says that only a change of the job or the pools helps; `--json` has `neverFits`.
