@@ -24,7 +24,15 @@ export function formatRunHeartbeat({ elapsedMs, events, bytes, idleMs }) {
   ].join(' ');
 }
 
-export function createRunHeartbeat({ intervalSec, write = (line) => process.stderr.write(`${line}\n`), now = Date.now }) {
+// A caller may have closed stderr. A line nobody reads must not end the run:
+// without a listener the write error is thrown and the verdict is lost.
+function toStderr(line) {
+  if (!process.stderr.listeners('error').includes(ignore)) process.stderr.on('error', ignore);
+  try { process.stderr.write(`${line}\n`); } catch { /* display only */ }
+}
+function ignore() {}
+
+export function createRunHeartbeat({ intervalSec, write = toStderr, now = Date.now }) {
   const startedAt = now();
   let lastActivityAt = startedAt;
   let bytes = 0;
@@ -66,7 +74,7 @@ export function createRunHeartbeat({ intervalSec, write = (line) => process.stde
  * looked like a hanging one (28 Dec: 20 minutes, then stopped by hand); 558 of
  * 3,152 runs waited. Takes the run's events; a run that never waits says nothing.
  */
-export function createRunWaitLines({ write = (line) => process.stderr.write(`${line}\n`), now = Date.now } = {}) {
+export function createRunWaitLines({ write = toStderr, now = Date.now } = {}) {
   let since = null;
   let said = null;
   return (event) => {
