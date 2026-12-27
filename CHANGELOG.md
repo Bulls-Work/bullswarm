@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `bullswarm run` refuses a job at the door when every pool it may use is full, held or closed. Nothing starts and no run is recorded; it used to leave a failed run each time (1,902 in two weeks here). The answer names the earliest time there is room, also when one of the pools is closed, or says that no time is known and what each pool waits for. `--json` has `refused`, `retryAfter`, `opens`. **The exit code of such a refusal is 3; it was 1.** A job that would only wait for a free slot or a short cool-off starts as before.
+- A program that asks for a refused job again and again is told so from the third time, and from the 20th refusal its answers come 30 seconds late. A job that has room is never delayed.
+- `run --dry-run --json` has `retryAfter` and `opens` too when no pool can take the job.
+
 ## 0.43.24 — agy can read without being able to write
 
 - `--read-only` (`"readOnly": true`) now works on agy too, on macOS with agy 1.6.4 or newer. agy has no such mode of its own, and it does obey an order hidden in what it reads: in our test it wrote files into the home folder. Now macOS holds the whole process: it reads the workspace and the run folder and searches the web, and cannot start a command, read files elsewhere in your home folder, on other disks or in the temp folders, or write anything but its own conversations and logs. It cannot list or search a folder there, so the task must name its files, and agy takes such a job only when you name it (`--use-pool agy`). Nothing changes for jobs that do not name it.

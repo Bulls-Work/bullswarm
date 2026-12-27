@@ -19,11 +19,39 @@ import { resolveLeanDecisionLog } from '../lib/state.js';
 import { expectedMinutesFromSpendModel } from '../lib/assignments.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
-import { closedPoolsWhy, tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
+import { MARKED_THROTTLE_MAX_WAIT_MS, closedPoolsWhy, tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
 import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { lanesOf, offLaneText } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
 import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+
+/**
+ * When a capable pool can take the step again: `{ shut, retryAfter, opens }`.
+ * A pool is back when the last of its reasons ends; one with a reason that
+ * has no end (closed, signed out) has no time and is named in `opens`.
+ * `shut` is false when no pool could take the step on any day (a model or a
+ * lane none offers): no waiting helps then.
+ */
+function roomAhead({ pools, action, effort, lane, now, routeFilter, draining, capsPools }) {
+  const capable = prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ignoreBurstGate: true })
+    .filter((pool) => lanesOf(pool, [lane]).includes(lane));
+  const opens = [];
+  const backs = [];
+  for (const pool of capable) {
+    if (capsPools[pool.name] === 0) {
+      opens.push(`${pool.name}: closed (pool cap 0), until its owner raises the cap (bullswarm caps show)`);
+      continue;
+    }
+    const parts = [
+      signInPart(pool, now), spentWindowPart(pool, now), operatorLimitPart(pool, now, holdPins({ routeFilter })),
+      draining.has(pool.name) ? drainingPart(draining.get(pool.name)) : null, coolPart(pool, now), errorHoldPart(pool, now),
+    ].filter(Boolean);
+    const untimed = parts.find(([, back]) => back == null);
+    if (parts.length && !untimed) backs.push(Math.max(...parts.map(([, back]) => back)));
+    else opens.push(`${pool.name}: ${untimed ? untimed[0] : 'refused by the router'}, no time known`);
+  }
+  return { shut: capable.length > 0, retryAfter: backs.length ? new Date(Math.min(...backs)).toISOString() : null, opens };
+}
 
 /**
  * Why no pool was picked, as dispatchV2Action says it for a marked step that
@@ -80,8 +108,8 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
  * `{ ok, why, routeWhy, routeCandidates, candidates, forecast, pick, reasoning }`
  * (plus `waitsForSlot: [{pool, running, max}]` when only pools at their cap
  * could take the step, so a real run waits for a slot first),
- * with no `pick` and a `failureKind` (quota or unavailable) when no pool can
- * take the step now.
+ * with no `pick`, a `failureKind` (quota or unavailable) and roomAhead's
+ * `shut`, `retryAfter` and `opens` when no pool can take the step now.
  */
 export async function previewStepPick({ action, pools, bullswarmDir, coreState, targetDir, runReasoning = null, now = Date.now() }) {
   const lane = action.lane ?? 'chore';
@@ -107,6 +135,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   // As dispatch: a pool capped at 0 is closed and leaves the pick; with no
   // open pool left the step cannot start (caps.js, weekly review 2026-12-05).
   const capsNow = readCaps(bullswarmDir);
+  const room = () => roomAhead({ pools, action, effort, lane, now, routeFilter, draining, capsPools: capsNow.pools });
   // Dispatch keeps the draining pools out before this check, so a step whose
   // only open pools are draining stops on the closed ones there too.
   const undrained = prepared.filter((pool) => !draining.has(pool.name));
@@ -116,7 +145,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   if (closed.length && !routingPools.length) {
     // As dispatch: a pin the caller made on every closed pool is named.
     const why = closedPoolsWhy(closedPools, holdPins({ routeFilter }));
-    return { ok: false, dryRun: true, why, failureKind: 'unavailable', routeWhy: null, routeCandidates: [], candidates: [] };
+    return { ok: false, dryRun: true, why, failureKind: 'unavailable', ...room(), routeWhy: null, routeCandidates: [], candidates: [] };
   }
   attachForecast(routingPools, bullswarmDir, { now, decisionLog });
   const configuredAssignment = pools.find((pool) => pool.strategyAssignments?.[effort])?.strategyAssignments?.[effort] ?? null;
@@ -160,7 +189,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   route ??= routeOn(routingPools);
   if (!route.pick) {
     const { why, failureKind } = noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy: route.why, capsPools: capsNow.pools });
-    return { ok: false, dryRun: true, why, failureKind, routeWhy: route.why, routeCandidates: route.candidates, candidates: route.candidates };
+    return { ok: false, dryRun: true, why, failureKind, ...room(), routeWhy: route.why, routeCandidates: route.candidates, candidates: route.candidates };
   }
   const pool = route.pick.connector;
   const connector = pool.connector ?? pool;
@@ -196,4 +225,17 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
     },
     reasoning,
   };
+}
+
+/**
+ * Whether dispatch would wait out a rate-limit cool-off instead of refusing:
+ * every capable pool is cooling and the first is back within its limit.
+ */
+export function waitsForCool({ action, pools, targetDir, now = Date.now() }) {
+  const lane = action.lane ?? 'chore';
+  const effort = action.effort ?? DEFAULT_EFFORT_BY_LANE[lane] ?? 'medium';
+  const routeFilter = resolveRouteFilter({ attempts: [], intent: { cwd: targetDir } }, action, pools);
+  const ends = prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ignoreCool: true })
+    .map((pool) => Date.parse(pool.throttleCool?.until ?? ''));
+  return ends.length > 0 && ends.every((end) => end > now) && Math.min(...ends) - now <= MARKED_THROTTLE_MAX_WAIT_MS;
 }
