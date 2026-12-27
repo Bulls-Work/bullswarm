@@ -292,7 +292,15 @@ test('a pool the caller names: a hold that lets pins through does not count, and
   assert.equal(started.length, 2);
 });
 
+// --read-only is offered on macOS only; these tests hold on every computer.
+function onMac(t) {
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
+  t.after(() => Object.defineProperty(process, 'platform', real));
+}
+
 test('a job no pool can ever take is refused with the reason, and told that only a change helps', async (t) => {
+  onMac(t);
   const { root, ask, started } = desk(t);
   const locked = { toolVersion: '3.0.0', readOnly: { enforcedBy: 'its own rules', minVersion: '2.0.0', cmd: ['fake', '{taskFile}'] } };
   const cases = [
@@ -300,6 +308,8 @@ test('a job no pool can ever take is refused with the reason, and told that only
     ['too old for it', [connector('acme-1', { ...locked, toolVersion: '1.9.0' })], ['--read-only'], /its read-only mode needs 2\.0\.0/],
     ['no connected tools', [connector('acme-1')], ['--connected-tools'], /cannot start its login's connected tools/],
     ['a lane none serves', [connector('acme-1', { lanes: ['build'] })], [], /acme-1/],
+    ['a pool that builds only with a check', [connector('acme-1', { buildsNeedCheck: true, ...spentUntil(Date.now() + HOUR) })], ['--lane', 'build'], /takes build steps only with a check/],
+    ['the pool named lacks the lane, another has it', [connector('acme-1', { lanes: ['build'] }), connector('acme-2')], ['--use-pool', 'acme-1'], /acme-1/],
     ['a tier none has', [connector('acme-1', { strategyAssignments: {}, strategyConfiguredTiers: ['medium', 'high'], strategyModelTiers: { 'acme-1': {} } })], [], /no enabled pool has a model on the medium tier/],
     ['a model none offers', [connector('acme-1', { knownModels: ['acme-model'] })], ['--model', 'nobody-has-it'], /nobody-has-it/],
   ];
@@ -320,10 +330,13 @@ test('a job no pool can ever take is refused with the reason, and told that only
 test('with no pool set up at all the run says so itself', async (t) => {
   const { ask, started } = desk(t);
   assert.equal((await ask([])).code, 0);
+  const { verdict } = await ask([], ['--dry-run', '--json']);
+  assert.deepEqual([verdict.wouldRefuse, verdict.neverFits], [false, undefined]);
   assert.equal(started.length, 1);
 });
 
 test('a job one pool can take starts, and one it could take later names the time, whatever the other pools lack', async (t) => {
+  onMac(t);
   const { ask, started } = desk(t);
   const locked = { toolVersion: '3.0.0', readOnly: { enforcedBy: 'its own rules', minVersion: '2.0.0', cmd: ['fake', '{taskFile}'] } };
   assert.equal((await ask([connector('acme-1'), connector('acme-2', locked)], ['--read-only'])).code, 0);
@@ -331,6 +344,19 @@ test('a job one pool can take starts, and one it could take later names the time
   const back = Date.now() + 2 * HOUR;
   const { code, verdict } = await ask([connector('acme-1'), connector('acme-2', { ...locked, ...spentUntil(back) })], ['--read-only', '--json']);
   assert.deepEqual([code, verdict.retryAfter, verdict.neverFits, verdict.stopAsking], [3, iso(back), undefined, undefined]);
+  const named = connector('acme-3', { ...locked, readOnly: { ...locked.readOnly, onlyWhenNamed: 'it cannot list folders' }, ...spentUntil(back) });
+  const pinned = await ask([connector('acme-1'), named], ['--read-only', '--use-pool', 'acme-3', '--json']);
+  assert.deepEqual([pinned.code, pinned.verdict.retryAfter, pinned.verdict.neverFits], [3, iso(back), undefined]);
+});
+
+test('a tool version that could not be read is no "never": it is read again in minutes', async (t) => {
+  onMac(t);
+  const { ask } = desk(t);
+  const unread = { toolVersion: null, readOnly: { enforcedBy: 'its own rules', minVersion: '2.0.0', cmd: ['fake', '{taskFile}'] } };
+  const { code, verdict } = await ask([connector('acme-1', unread), connector('acme-2')], ['--read-only', '--json']);
+  assert.deepEqual([code, verdict.neverFits, verdict.stopAsking, verdict.retryAfter], [3, undefined, undefined, null]);
+  assert.deepEqual(verdict.opens, ['acme-1: its tool version could not be read; it is read again within 5 minutes, no time known']);
+  assert.equal((await ask([connector('acme-1', { ...unread, lanes: ['build'] })], ['--read-only', '--json'])).verdict.neverFits, true, 'another lane stays never');
 });
 
 test('jobs asked at the same moment by several processes all count', async (t) => {

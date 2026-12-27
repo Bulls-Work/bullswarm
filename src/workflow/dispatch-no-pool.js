@@ -92,7 +92,7 @@ function lockAloneRefuses(pool, action, effort, opts) {
 function checkWouldAdmit(pool, action, effort, opts) {
   if (!buildCheckRefusal(pool, action)) return false;
   const checked = { ...action, evidence: [...(action?.evidence ?? []), { type: 'command' }] };
-  return preparePools([pool], checked, effort, opts).length > 0;
+  return preparePools([pool], checked, effort, { ...opts, ignoreBurstGate: true }).length > 0;
 }
 
 /**

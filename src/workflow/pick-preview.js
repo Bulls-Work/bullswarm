@@ -23,6 +23,7 @@ import { COOL_STEP_JITTER_MS, MARKED_THROTTLE_MAX_WAIT_MS, closedPoolsWhy, tierO
 import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { lanesOf, offLaneText } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
+import { readOnlyBlock, readOnlyVersionUnknown } from './read-only.js';
 import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, operatorLimitParts, signInPart, spentWindowPart } from './no-pool-why.js';
 
 /**
@@ -30,11 +31,13 @@ import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPin
  * A pool is back when the last of its reasons ends; one with a reason that
  * has no end still to come (closed, signed out) has no time and is named in
  * `opens`. `wouldRefuse` is what `bullswarm run` does with it (door.js): false
- * when dispatch would wait out a rate-limit cool-off. `neverFits` says no pool
- * could take the step on any day (a mode, a lane or a model none offers).
+ * when dispatch would wait out a rate-limit cool-off, or no pool is set up.
+ * `neverFits` says no pool could take the step on any day (a mode, a lane or a
+ * model none offers). A tool version that could not be read is no "never": it
+ * is read again a few minutes later (tool-version.js).
  */
 function roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, drainingAmong, capsPools }) {
-  const prepare = (how) => prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ...how });
+  const prepare = (how, list = pools) => prepareV2DispatchPools(list, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ...how });
   const closed = (pool) => capsPools[pool.name] === 0;
   const capable = prepare({ ignoreBurstGate: true }).filter((pool) => lanesOf(pool, [lane]).includes(lane));
   // Asked over every capable pool: one out for another reason can be nearly spent too.
@@ -61,6 +64,10 @@ function roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, 
     if (parts.length && !untimed) backs.push(Math.max(...parts.map(([, back]) => back)));
     else opens.push(`${pool.name}: ${untimed ? untimed[0] : 'refused by the router'}, no time known`);
   }
+  const unread = pools.filter((pool) => readOnlyVersionUnknown(pool, action));
+  const maybe = capable.length ? [] : prepare({ ignoreBurstGate: true }, unread.map((pool) => ({ ...pool, toolVersion: readOnlyBlock(pool).minVersion })))
+    .filter((pool) => lanesOf(pool, [lane]).includes(lane));
+  for (const pool of maybe) opens.push(`${pool.name}: its tool version could not be read; it is read again within 5 minutes, no time known`);
   // As dispatch, which asks this over the pools of every lane: when all are
   // only cooling, the step waits once for the soonest end within
   // MARKED_THROTTLE_MAX_WAIT_MS and picks again from all of them. Worth it
@@ -71,8 +78,8 @@ function roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, 
   const waits = ends.length > 0 && ends.every((end) => end > now) && soonest - now <= MARKED_THROTTLE_MAX_WAIT_MS
     && capable.some((pool) => !closed(pool) && reasons(pool).every(([, back]) => back != null && back <= soonest + COOL_STEP_JITTER_MS));
   return {
-    wouldRefuse: !waits,
-    ...(capable.length ? {} : { neverFits: true }),
+    wouldRefuse: pools.length > 0 && !waits,
+    ...(pools.length && !capable.length && !maybe.length ? { neverFits: true } : {}),
     retryAfter: backs.length ? new Date(Math.min(...backs)).toISOString() : null,
     opens,
   };

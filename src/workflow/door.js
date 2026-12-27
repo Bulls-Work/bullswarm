@@ -19,10 +19,9 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
  * The refusal as a verdict, or null when the job may start: some pool can take
  * it, or a real run would wait for one (a slot, a short cool-off, the caller's
  * own cap). A fault in the look also lets the job start, and so does an empty
- * list of pools: nothing is set up yet, which the run says itself.
+ * list of pools (roomAhead): nothing is set up yet, which the run says itself.
  */
 export async function refusedAtDoor({ home, request, pools, coreState, sleep = wait, now = Date.now() }) {
-  if (!pools?.length) return null;
   const caller = callerIdentity();
   let seen;
   try {
