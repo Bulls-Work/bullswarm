@@ -189,7 +189,7 @@ reasoning: medium (connector)
 |---|---|---|
 | `ok: true` | The step passed by its facts. | Read `outFile` (and `answer`, with `--answer-schema`); check it before using it. |
 | `ok: false` | `why` says what failed and `failureKind` its kind. | Read `outFile` before re-running — the delegate may still have written something usable. |
-| `refused: true` | No pool the job may use had room, so nothing started and there is no run and no `outFile` (exit 3). | Ask again after `retryAfter`; with none, `opens` says what each pool waits for, or let the job use other pools. |
+| `refused: true` | No pool the job may use had room, so nothing started and there is no run and no `outFile` (exit 3). | Ask again after `retryAfter`; with none, `opens` says what each pool waits for, or let the job use other pools. With `neverFits: true` waiting does not help: `why` says what no pool offers. |
 | `failureKind: "not-produced"` | A build or chore run changed no file. | Ask for the change, or run it on `--lane analyze` if it is a question. |
 | `failureKind: "quota"` | A usage limit; `retryAfter` says when, when it is known. | Run it again later, or `--avoid-pool` that pool. |
 | `contentUsableDespiteExit: true` | The process exited non-zero, but the content still verified. | Read `outFile` first; re-run only if it is incomplete. |

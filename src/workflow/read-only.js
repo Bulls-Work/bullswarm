@@ -60,6 +60,12 @@ export function readOnlyRefusal(pool, action, { versionOf = readOnlyToolVersion,
   return null;
 }
 
+/** True when only the unread version of the pool's tool keeps a read-only step off it. */
+export function readOnlyVersionUnknown(pool, action, { versionOf = readOnlyToolVersion } = {}) {
+  if (action?.readOnly !== true || !readOnlyBlock(pool)) return false;
+  return !versionParts(pool.toolVersion !== undefined ? pool.toolVersion : versionOf(pool));
+}
+
 /**
  * Why a step cannot be read-only, as validate issues (empty when it can or
  * does not ask). `at` names the step; `platform` is process.platform.

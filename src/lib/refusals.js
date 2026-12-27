@@ -69,7 +69,8 @@ export function recordRefusal(home, { request, caller, failureKind, retryAfter }
 }
 
 /** The text lines under `REFUSED <why>`. */
-export function refusalLines({ retryAfter, opens, refusals, stopAsking }) {
+export function refusalLines({ retryAfter, opens, refusals, stopAsking, neverFits }) {
+  if (neverFits) return ['not started, no run recorded · no pool can take this job as it is; asking again helps only once the job or the pools change'];
   return [
     `not started, no run recorded · ${retryAfter ? `room at the earliest ${retryAfter}` : 'no time is known'}`,
     ...opens.map((line) => `opens: ${line}`),
