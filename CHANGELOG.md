@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A run starts and ends faster on a home with many runs. It read every run folder to pick a free short name (0.75 s with 3,233 runs, now 0.04 s), and each run that ended parsed the whole history file. A short name in the history is now also not given again when its run's folder was moved away.
+- `bullswarm run` says on stderr when it waits for a free slot, at which pool or caller limit, and when its worker starts. It used to say nothing, so a waiting run looked like a hanging one. `--timeout` counts from the start of the worker, as before.
 
 ## 0.44.1 — A run no longer fails to start when an old run's folder goes
 
