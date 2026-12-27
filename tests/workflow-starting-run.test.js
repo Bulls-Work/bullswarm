@@ -11,7 +11,7 @@
 import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -379,4 +379,19 @@ test('launchDetachedGoal waits only while its real child lives: an exited child 
     else process.env.BULLSWARM_HOME = previousHome;
     h.cleanup();
   }
+});
+
+test('a run folder that goes away while the runs are read is left out, and no command fails over it', (t) => {
+  // 28 Dec: old runs were packed away while three runs started; each ended with ENOENT.
+  const { dir, cleanup } = home(); t.after(cleanup);
+  const root = join(dir, 'workflows'); mkdirSync(join(root, 'wf-mstart2-abcdef'), { recursive: true });
+  writeFileSync(join(root, 'wf-mstart2-abcdef', 'state.json'), JSON.stringify({ schemaVersion: 'bullswarm.workflow.state.v2', runId: 'wf-mstart2-abcdef', shortId: 'abc234', lifecycle: { status: 'completed' } }));
+  // The name is still in the listing and the folder is not there any more.
+  for (const name of ['wf-mstart1-aaaaaa', 'wf-mstart3-cccccc', 'zz-other']) symlinkSync(join(dir, 'gone'), join(root, name));
+  assert.deepEqual(listRuns(dir).map((run) => run.runId), ['wf-mstart2-abcdef']);
+  assert.equal(shortIdModule.resolveRunId(dir, 'abc234')?.runId, 'wf-mstart2-abcdef');
+  assert.equal(shortIdModule.resolveRunId(dir, 'zzz999'), null);
+  const cli = spawnSync(process.execPath, [BIN, 'workflow', 'runs', 'list', '--all', '--json'], { encoding: 'utf8', env: { ...process.env, BULLSWARM_HOME: dir } });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.doesNotMatch(cli.stderr + cli.stdout, /ENOENT/);
 });

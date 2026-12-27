@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `bullswarm run` also refuses a job at the door when no pool could ever take it: `--read-only` or `--connected-tools` on pools that do not offer it, a lane, a model or a tier none has. It used to leave a failed run. The answer says that only a change of the job or the pools helps; `--json` has `neverFits`.
+- A run no longer fails to start when an old run's folder is deleted or moved away at the same moment. Every command that lists the runs or looks one up skips a folder that has just gone; it used to end with `ENOENT`.
 
 ## 0.44.0 — A job is refused at the door when every login is full
 
