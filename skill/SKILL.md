@@ -52,15 +52,14 @@ user's rights. Use `--task-file` for long text. Options you will use:
 - `--timeout <seconds>`: stop the worker after that long (failure kind
   `interrupted`; the retry runs).
 
-Read the verdict. `ok: true`: read `outFile` (and `answer`) and check the content
-before you use it. `refused: true` (exit 3): no pool had room, nothing started;
-do not ask again before `retryAfter`, or see `opens`. `ok: false`: inspect and
-report it; `failureKind` and `why` say what failed. `pool` and `model` name who
-ran it, `shortId` the run, the last field, `details`, the command for its record
-and cost. A build or chore run that changes no file (files git ignores count)
-fails `not-produced`, also outside git; files written outside the cwd (named in
-the worker's tool calls) count and are listed. Run `doctor` only when dispatch
-reports a readiness problem.
+Read the verdict. `ok: true`: read `outFile` (and `answer`) and check it before
+you use it. `refused: true` (exit 3): no pool had room; ask
+again only after `retryAfter`, or see `opens`. `ok: false`: inspect and report
+it; `failureKind` and `why` say what failed. `pool` and `model` ran it,
+`shortId` names the run, `details` the command for its record and cost. A build
+or chore run that changes no file (files git ignores count) fails
+`not-produced`, also outside git; files the worker's tool calls wrote outside
+the cwd count and are listed. Run `doctor` on a readiness problem only.
 
 ## 3. A workflow: write, validate, launch, watch
 
