@@ -9,7 +9,7 @@
 import { BURST_BLOCK_PCT, windowSpent } from '../meters/framework.js';
 import { authHoldActive, meterSignInDead, meterSignInText } from './dispatch-pools.js';
 import { AUTH_HOLD_WORDS, signedInAgain } from '../lib/auth-hold.js';
-import { PINNED_ALLOWED, operatorLimit, poolIsPinned } from '../lib/pool-limits.js';
+import { PINNED_ALLOWED, operatorLimits, poolIsPinned } from '../lib/pool-limits.js';
 import { checkRefusalWhy } from './check-refusal.js';
 import { poolCanRunModel } from '../lib/model-pin.js';
 import { coolActive } from '../lib/throttle-cool.js';
@@ -39,8 +39,15 @@ export function spentWindowPart(pool, at) {
  * are the caller's pins, which an allow-pinned hold lets through.
  */
 export function operatorLimitPart(pool, at, pins = null) {
-  const limit = operatorLimit(pool, at, { pinned: poolIsPinned(pool, pins) });
-  if (!limit) return null;
+  return operatorLimitParts(pool, at, pins)[0] ?? null;
+}
+
+/** The hold and every reserved window at its ceiling, each as a held reason. */
+export function operatorLimitParts(pool, at, pins = null) {
+  return operatorLimits(pool, at, { pinned: poolIsPinned(pool, pins) }).map((limit) => limitPart(pool, limit));
+}
+
+function limitPart(pool, limit) {
   if (limit.kind === 'hold') return [`held (${limit.reason}${limit.allowPinned ? `; ${PINNED_ALLOWED}` : ''})`, toMs(limit.until), false];
   const back = limit.window === '5h' ? toMs(pool.fiveHourResetsAt) : toMs(pool.paceResetsAt);
   return [`at its ${limit.pct}% reserve (${limit.window} ${limit.levelPct}% >= ${limit.ceiling}%)`, back, false];

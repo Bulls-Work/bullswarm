@@ -74,6 +74,9 @@ point.
   few were interrupted or abandoned before their first worker. Nothing was
   tried, so judge the work by `success once started`. Scorecards from
   before 27 Dec 2026 have neither figure; the trend shows a dash for them.
+- From 0.44.0 a job whose pools are all full or closed is refused before a
+  run is recorded. Those are counted under `Refused at the door`, so compare
+  `failed` across that release only without `never got a worker`.
 - `not: … (by the router's rule)`: scorecards from before 27 Dec 2026 counted
   most `expiring-soon` picks as `other`, because the reason text had come to
   open with other notes. Do not compare that split across the date.

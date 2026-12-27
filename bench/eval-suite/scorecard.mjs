@@ -399,12 +399,31 @@ function byKind(facts) {
   return out;
 }
 
+// Jobs `bullswarm run` refused before a run was recorded (since 0.44.0; they
+// were failed runs without an attempt before). The log names no task.
+function refusedFacts(home, fromMs, toMs) {
+  let text = '';
+  try { text = readFileSync(join(home, 'history', 'refusals.jsonl'), 'utf8'); } catch { /* none yet */ }
+  const jobs = {};
+  let refusals = 0;
+  for (const line of text.split('\n')) {
+    let row;
+    try { row = JSON.parse(line); } catch { continue; }
+    const at = ms(row?.at);
+    if (at == null || at < fromMs || at >= toMs) continue;
+    refusals += 1;
+    jobs[row.job] = (jobs[row.job] ?? 0) + 1;
+  }
+  return { refusals, jobs: Object.keys(jobs).length, mostForOneJob: Math.max(0, ...Object.values(jobs)) };
+}
+
 function trend(current, previous) {
   if (!previous) return null;
   const pick = (s) => ({
     runs: s.runsByKind.all.runs,
     successRate: s.runsByKind.all.runs ? s.runsByKind.all.success / s.runsByKind.all.runs : null,
     neverStarted: s.runsByKind.all.neverStarted ?? null,
+    refusedAtDoor: s.refused?.refusals ?? null,
     successRateOnceStarted: s.runsByKind.all.successRateOnceStarted ?? null,
     wallMinP50: s.runsByKind.all.wallMinP50,
     tokensPerSuccessfulRun: s.runsByKind.all.tokensPerSuccessfulRun,
@@ -430,6 +449,7 @@ function markdown(card) {
   lines.push('Definitions: a run is in the window when it started in it. review = the goal starts with the word "Review" (the blind reviews leads launch; other reviews inside workflows count as workflow); task = any other run with one step (`bullswarm run`); workflow = the rest. success = result completed; failed = partial, interrupted, or abandoned (still marked running with no event for over a day); never got a worker = the part of failed without a single attempt; success once started leaves those and the cancelled runs out; wall time counts every finished run (completed, partial, cancelled). v2 figures: a loop ended `continued` when its caller ended it after it ran out of rounds, `rounds-spent` when it ended itself (the default from the release that carries --out-of-rounds, or --out-of-rounds end before it); a stale episode is a saved attempt.stale warning at level 1; a strict review is any run with a checked answer carrying a boolean `passed` (first try = first per working directory); loop reviewer answers are findings lists without `passed` in runs that have a dry loop.', '');
   lines.push('## Runs', '', '| kind | runs | success | failed | of them never got a worker | success once started | cancelled | stalled | open | wall p50 (min) | wall p90 (min) | tokens / successful run (all) | output tokens / successful run | API-equivalent USD |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const [kind, s] of Object.entries(k)) lines.push(`| ${kind} | ${s.runs} | ${s.success} | ${s.failed} | ${s.neverStarted} | ${s.successRateOnceStarted == null ? '—' : `${round(100 * s.successRateOnceStarted)}%`} | ${s.cancelled} | ${s.stalled} | ${s.open} | ${s.wallMinP50 ?? '—'} | ${s.wallMinP90 ?? '—'} | ${s.tokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.outputTokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.apiUsdEquivalent} |`);
+  lines.push('', `Refused at the door, not in the table: ${card.refused.refusals} times, ${card.refused.jobs} different jobs, one job up to ${card.refused.mostForOneJob} times.`);
   lines.push('', 'Tokens per merged or accepted outcome: not recorded (Bullswarm does not know which outputs were merged).', '');
   const r = card.routing;
   lines.push('## Routing', '');
@@ -478,6 +498,7 @@ export function scorecard({ home, days, until, orders = null, previous = null })
     window: { from: new Date(fromMs).toISOString(), until: new Date(toMs).toISOString(), days },
     source: { home, runDirs: runs.length },
     runsByKind: byKind(facts),
+    refused: refusedFacts(home, fromMs, toMs),
     routing: routingFacts(rows),
     failovers: { sameModel: sum(facts.map((f) => f.sameModelFailovers)), crossModel: sum(facts.map((f) => f.crossModelFailovers)) },
     stalls: {

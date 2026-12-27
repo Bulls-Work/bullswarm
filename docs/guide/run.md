@@ -189,6 +189,7 @@ reasoning: medium (connector)
 |---|---|---|
 | `ok: true` | The step passed by its facts. | Read `outFile` (and `answer`, with `--answer-schema`); check it before using it. |
 | `ok: false` | `why` says what failed and `failureKind` its kind. | Read `outFile` before re-running — the delegate may still have written something usable. |
+| `refused: true` | No pool the job may use had room, so nothing started and there is no run and no `outFile` (exit 3). | Ask again after `retryAfter`; with none, `opens` says what each pool waits for, or let the job use other pools. |
 | `failureKind: "not-produced"` | A build or chore run changed no file. | Ask for the change, or run it on `--lane analyze` if it is a question. |
 | `failureKind: "quota"` | A usage limit; `retryAfter` says when, when it is known. | Run it again later, or `--avoid-pool` that pool. |
 | `contentUsableDespiteExit: true` | The process exited non-zero, but the content still verified. | Read `outFile` first; re-run only if it is incomplete. |
@@ -198,7 +199,7 @@ reasoning: medium (connector)
 bullswarm run --lane analyze --add-dir . --prompt "Summarize the verify gate"
 ```
 
-The human line is `OK`/`FAIL`, the pool, and `why`. An `--lane analyze` run also prints the worker's answer after its `output:` line, each line behind a `|`, cut after 60 lines or 8,000 characters (not with `--answer-schema`; a `build` or `chore` run prints only where the file is). With `--json` you also get `pick`, `meta` (exit code, wall time, token and cost usage, the reasoning level actually applied), and the file paths. A `why` of `announcement without substance` means the delegate promised work instead of doing it — ask for a checkable shape next time.
+The human line is `OK`/`FAIL`, the pool, and `why`; `REFUSED` when nothing was started. An `--lane analyze` run also prints the worker's answer after its `output:` line, each line behind a `|`, cut after 60 lines or 8,000 characters (not with `--answer-schema`; a `build` or `chore` run prints only where the file is). With `--json` you also get `pick`, `meta` (exit code, wall time, token and cost usage, the reasoning level actually applied), and the file paths. A `why` of `announcement without substance` means the delegate promised work instead of doing it — ask for a checkable shape next time.
 
 ::: tip
 A run is a one-step workflow: `runId` names it, and `bullswarm workflow runs show <shortId>` shows its step, attempts and files.

@@ -33,6 +33,7 @@ import { normaliseProgramV3 } from './workflow/program-v3.js';
 import { authHoldActive, meterSignInDead, meterSignInText } from './workflow/dispatch-pools.js';
 import { signedInAgain } from './lib/auth-hold.js';
 import { previewStepPick } from './workflow/pick-preview.js';
+import { REFUSED_EXIT, refusedAtDoor } from './workflow/door.js';
 import { runOneStep } from './workflow/run-one-step.js';
 import { runVerdictJson, runVerdictLines, workerReport } from './workflow/run-verdict.js';
 import { poolLanesText } from './lib/pool-lanes.js';
@@ -640,6 +641,8 @@ export async function cmdRun(opts, dependencies = {}) {
     const { pools } = await buildPools();
     request = withAvoidLabelsResolved(request, pools, home);
     if (!request) return 2;
+    const refused = await refusedAtDoor({ home, request, pools, coreState: state, ...(dependencies.sleep ? { sleep: dependencies.sleep } : {}) });
+    if (refused) { emitRun(refused, opts); return REFUSED_EXIT; }
     verdict = await (dependencies.runOneStep ?? runOneStep)({
       bullswarmDir: home, request, pools,
       ...(opts['no-wait'] ? { noWait: true } : {}),

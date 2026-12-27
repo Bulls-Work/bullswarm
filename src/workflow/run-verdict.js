@@ -17,6 +17,7 @@ import { closeSync, openSync, readSync } from 'node:fs';
 import { terminalLine, terminalText } from '../lib/terminal-text.js';
 import { apiMoney, apiMoneyText, formatMoneyPair } from '../lib/usage-basis.js';
 import { poolLabel, withPoolLabels } from '../lib/pool-labels.js';
+import { refusalLines } from '../lib/refusals.js';
 import { failedCheckFacts, failedCheckLines } from './evidence-runner.js';
 import { notDoneSummary } from './time-box.js';
 import { formatV2ProofLabel, stepProof } from './v2-outcome.js';
@@ -210,7 +211,8 @@ const plainRoute = (text) => text
 export function runVerdictLines(verdict, bullswarmDir, { report = null } = {}) {
   const lines = [];
   const say = (line) => lines.push(withPoolLabels(line, bullswarmDir));
-  say([verdict.ok ? 'OK' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.dryRun ? plainRoute(verdict.why ?? '') : verdict.why ?? ''].filter(Boolean).join(' '));
+  say([verdict.ok ? 'OK' : verdict.refused ? 'REFUSED' : 'FAIL', verdict.pick?.pool ? `[${verdict.pick.pool}]` : '', verdict.dryRun ? plainRoute(verdict.why ?? '') : verdict.why ?? ''].filter(Boolean).join(' '));
+  if (verdict.refused) refusalLines(verdict).forEach(say);
   if (verdict.routeWhy && verdict.routeWhy !== verdict.why) say(`route: ${plainRoute(verdict.routeWhy)}`);
   if (verdict.readOnly) lines.push(verdict.readOnly);
   if (Array.isArray(verdict.pick?.command) && verdict.dryRun) lines.push(`command: ${verdict.pick.command.join(' ')}`);

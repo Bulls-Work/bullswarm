@@ -12,18 +12,70 @@ import { join } from 'node:path';
 import { poolsAtCap, readCaps } from '../lib/caps.js';
 
 import { argvWithModel, connectorForStep } from '../lib/worker-argv.js';
-import { expiringSoonView, pickPool } from '../lib/route.js';
+import { expiringSoonView, pickPool, staleAdjusted } from '../lib/route.js';
 import { attachForecast, forecastRecord, inflightPenaltyFrom, poolMetersDir } from '../lib/forecast.js';
 import { poolsWithSlotFreed } from '../lib/spend.js';
 import { resolveLeanDecisionLog } from '../lib/state.js';
 import { expectedMinutesFromSpendModel } from '../lib/assignments.js';
 import { isReasoningLevel, resolveReasoningLevel } from '../lib/reasoning.js';
 import { DEFAULT_EFFORT_BY_LANE } from './action-validator.js';
-import { closedPoolsWhy, tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
+import { COOL_STEP_JITTER_MS, MARKED_THROTTLE_MAX_WAIT_MS, closedPoolsWhy, tierOffV2DispatchReasons, prepareV2DispatchPools, selectedV2DispatchModel } from './v2-dispatch.js';
 import { resolveRouteFilter, routeOffLaneTexts, routeUnavailableWhy } from './step-route.js';
 import { lanesOf, offLaneText } from '../lib/pool-lanes.js';
 import { holdPins } from '../lib/pool-limits.js';
-import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, signInPart, spentWindowPart } from './no-pool-why.js';
+import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPinWhy, noPoolFailureKind, noPoolWhy, operatorLimitPart, operatorLimitParts, signInPart, spentWindowPart } from './no-pool-why.js';
+
+/**
+ * When a capable pool can take the step again: `{ wouldRefuse, retryAfter, opens }`.
+ * A pool is back when the last of its reasons ends; one with a reason that
+ * has no end still to come (closed, signed out) has no time and is named in
+ * `opens`. `wouldRefuse` is what `bullswarm run` does with it (door.js): false
+ * when no pool could take the step on any day (a model or a lane none
+ * offers), and when dispatch would wait out a rate-limit cool-off.
+ */
+function roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, drainingAmong, capsPools }) {
+  const prepare = (how) => prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ...how });
+  const closed = (pool) => capsPools[pool.name] === 0;
+  const capable = prepare({ ignoreBurstGate: true }).filter((pool) => lanesOf(pool, [lane]).includes(lane));
+  // Asked over every capable pool: one out for another reason can be nearly spent too.
+  const viewed = new Map(forecastOf(capable).map((pool) => [pool.name, pool]));
+  const draining = drainingAmong([...viewed.values()]);
+  const limits = (pool) => operatorLimitParts(pool, now, holdPins({ routeFilter }));
+  const reasons = (pool) => [signInPart(pool, now), spentWindowPart(pool, now), ...limits(pool), errorHoldPart(pool, now), coolPart(pool, now)].filter(Boolean);
+  // Two more that a later look can judge otherwise: nearly spent, and a
+  // reserve reached only as the router sees the pool, with the charge for an
+  // old reading (staleAdjusted) and the work in flight: no known end.
+  const byForecast = (pool) => [
+    ...(draining.has(pool.name) ? [drainingPart(draining.get(pool.name))] : []),
+    ...(limits(staleAdjusted(viewed.get(pool.name), now)).length > limits(pool).length ? [['at its reserve by forecast (an old meter reading or work in flight)', null, false]] : []),
+  ];
+  const opens = [];
+  const backs = [];
+  for (const pool of capable) {
+    if (closed(pool)) {
+      opens.push(`${pool.name}: closed (pool cap 0), until its owner raises the cap (bullswarm caps show)`);
+      continue;
+    }
+    const parts = [...reasons(pool), ...byForecast(pool)];
+    const untimed = parts.find(([, back]) => back == null || back <= now);
+    if (parts.length && !untimed) backs.push(Math.max(...parts.map(([, back]) => back)));
+    else opens.push(`${pool.name}: ${untimed ? untimed[0] : 'refused by the router'}, no time known`);
+  }
+  // As dispatch, which asks this over the pools of every lane: when all are
+  // only cooling, the step waits once for the soonest end within
+  // MARKED_THROTTLE_MAX_WAIT_MS and picks again from all of them. Worth it
+  // only when one is back by then; as there, the forecast does not count
+  // before the second pick.
+  const ends = prepare({ ignoreCool: true }).map((pool) => Date.parse(pool.throttleCool?.until ?? ''));
+  const soonest = Math.min(...ends);
+  const waits = ends.length > 0 && ends.every((end) => end > now) && soonest - now <= MARKED_THROTTLE_MAX_WAIT_MS
+    && capable.some((pool) => !closed(pool) && reasons(pool).every(([, back]) => back != null && back <= soonest + COOL_STEP_JITTER_MS));
+  return {
+    wouldRefuse: capable.length > 0 && !waits,
+    retryAfter: backs.length ? new Date(Math.min(...backs)).toISOString() : null,
+    opens,
+  };
+}
 
 /**
  * Why no pool was picked, as dispatchV2Action says it for a marked step that
@@ -80,8 +132,8 @@ function noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, ro
  * `{ ok, why, routeWhy, routeCandidates, candidates, forecast, pick, reasoning }`
  * (plus `waitsForSlot: [{pool, running, max}]` when only pools at their cap
  * could take the step, so a real run waits for a slot first),
- * with no `pick` and a `failureKind` (quota or unavailable) when no pool can
- * take the step now.
+ * with no `pick`, a `failureKind` (quota or unavailable) and roomAhead's
+ * `wouldRefuse`, `retryAfter` and `opens` when no pool can take the step now.
  */
 export async function previewStepPick({ action, pools, bullswarmDir, coreState, targetDir, runReasoning = null, now = Date.now() }) {
   const lane = action.lane ?? 'chore';
@@ -94,19 +146,24 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   const prepared = prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null });
   // The kernel keeps a draining pool off a marked step unless the caller named it.
   const named = routeFilter?.usePools?.length === 1 ? routeFilter.usePools[0] : null;
-  const viewed = attachForecast(prepared.map((pool) => ({ ...pool })), bullswarmDir, { now, decisionLog });
   // As the kernel's drainingAt: pool name -> { until, forecast }.
-  const draining = new Map();
-  for (const pool of viewed) {
-    if (pool.name === named) continue;
-    const view = expiringSoonView(pool, { now, candidateMinutes: expected.expectedMinutes, inflightPenaltyPct });
-    if (view.state !== 'draining') continue;
-    const until = Date.parse(pool.paceResetsAt ?? '');
-    draining.set(pool.name, { until: Number.isFinite(until) ? until : null, forecast: view.forecast });
-  }
+  const forecastOf = (list) => attachForecast(list.map((pool) => ({ ...pool })), bullswarmDir, { now, decisionLog });
+  const drainingAmong = (viewed) => {
+    const found = new Map();
+    for (const pool of viewed) {
+      if (pool.name === named) continue;
+      const view = expiringSoonView(pool, { now, candidateMinutes: expected.expectedMinutes, inflightPenaltyPct });
+      if (view.state !== 'draining') continue;
+      const until = Date.parse(pool.paceResetsAt ?? '');
+      found.set(pool.name, { until: Number.isFinite(until) ? until : null, forecast: view.forecast });
+    }
+    return found;
+  };
+  const draining = drainingAmong(forecastOf(prepared));
   // As dispatch: a pool capped at 0 is closed and leaves the pick; with no
   // open pool left the step cannot start (caps.js, weekly review 2026-12-05).
   const capsNow = readCaps(bullswarmDir);
+  const room = () => roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, drainingAmong, capsPools: capsNow.pools });
   // Dispatch keeps the draining pools out before this check, so a step whose
   // only open pools are draining stops on the closed ones there too.
   const undrained = prepared.filter((pool) => !draining.has(pool.name));
@@ -116,7 +173,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   if (closed.length && !routingPools.length) {
     // As dispatch: a pin the caller made on every closed pool is named.
     const why = closedPoolsWhy(closedPools, holdPins({ routeFilter }));
-    return { ok: false, dryRun: true, why, failureKind: 'unavailable', routeWhy: null, routeCandidates: [], candidates: [] };
+    return { ok: false, dryRun: true, why, failureKind: 'unavailable', ...room(), routeWhy: null, routeCandidates: [], candidates: [] };
   }
   attachForecast(routingPools, bullswarmDir, { now, decisionLog });
   const configuredAssignment = pools.find((pool) => pool.strategyAssignments?.[effort])?.strategyAssignments?.[effort] ?? null;
@@ -160,7 +217,7 @@ export async function previewStepPick({ action, pools, bullswarmDir, coreState, 
   route ??= routeOn(routingPools);
   if (!route.pick) {
     const { why, failureKind } = noPickWhy({ pools, action, lane, effort, now, routeFilter, draining, routerWhy: route.why, capsPools: capsNow.pools });
-    return { ok: false, dryRun: true, why, failureKind, routeWhy: route.why, routeCandidates: route.candidates, candidates: route.candidates };
+    return { ok: false, dryRun: true, why, failureKind, ...room(), routeWhy: route.why, routeCandidates: route.candidates, candidates: route.candidates };
   }
   const pool = route.pick.connector;
   const connector = pool.connector ?? pool;

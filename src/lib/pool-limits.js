@@ -75,15 +75,15 @@ export function reserveOf(pool) {
 }
 
 /**
- * The window whose reading (or projection, when in-flight work is attached)
- * has reached the reserve ceiling, or null. A reserve on `all` covers the 5h
+ * Every window whose reading (or projection, when in-flight work is attached)
+ * has reached the reserve ceiling, 5h first. A reserve on `all` covers the 5h
  * window and the pacing window; `5h`, `weekly` or `monthly` covers that one.
  * The projection counts work already in flight, so a burst of parallel picks
  * stops at the ceiling instead of overshooting it.
  */
-export function reserveReached(pool) {
+export function reservesReached(pool) {
   const reserve = reserveOf(pool);
-  if (!reserve) return null;
+  if (!reserve) return [];
   const checks = [];
   if (reserve.window === 'all' || reserve.window === '5h') {
     checks.push(['5h', num(pool.fiveHourUsedPct), num(pool.projectedFiveHourPct)]);
@@ -92,26 +92,32 @@ export function reserveReached(pool) {
   if (pacing && pacing !== '5h' && (reserve.window === 'all' || reserve.window === pacing)) {
     checks.push([pacing, num(pool.usedPct), num(pool.projectedPacingPct)]);
   }
-  for (const [window, used, projected] of checks) {
+  return checks.flatMap(([window, used, projected]) => {
     const level = Math.max(used ?? -Infinity, projected ?? -Infinity);
-    if (Number.isFinite(level) && level >= reserve.ceiling) {
-      return { window, levelPct: Math.round(level * 10) / 10, ceiling: reserve.ceiling, pct: reserve.pct };
-    }
-  }
-  return null;
+    return Number.isFinite(level) && level >= reserve.ceiling
+      ? [{ window, levelPct: Math.round(level * 10) / 10, ceiling: reserve.ceiling, pct: reserve.pct }] : [];
+  });
 }
+
+/** The first window at the reserve ceiling, or null. */
+export const reserveReached = (pool) => reservesReached(pool)[0] ?? null;
 
 /**
  * Why a pool is out of routing by an operator limit, or null. `pinned` says
  * the caller pinned this pool (poolIsPinned): an allow-pinned hold then does
  * not keep it out, though a reserve still does.
  */
-export function operatorLimit(pool, now = Date.now(), { pinned = false } = {}) {
+export function operatorLimit(pool, now = Date.now(), pins = {}) {
+  return operatorLimits(pool, now, pins)[0] ?? null;
+}
+
+/** All of them, the hold first: the pool is back when the last one ends. */
+export function operatorLimits(pool, now = Date.now(), { pinned = false } = {}) {
   const hold = activeHold(pool, now);
-  if (hold && !(hold.allowPinned && pinned)) return { kind: 'hold', ...hold };
-  const reserve = reserveReached(pool);
-  if (reserve) return { kind: 'reserve', ...reserve };
-  return null;
+  return [
+    ...(hold && !(hold.allowPinned && pinned) ? [{ kind: 'hold', ...hold }] : []),
+    ...reservesReached(pool).map((reserve) => ({ kind: 'reserve', ...reserve })),
+  ];
 }
 
 export const PINNED_ALLOWED = 'pinned runs allowed';
