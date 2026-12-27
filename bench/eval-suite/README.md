@@ -67,6 +67,16 @@ nothing; pass `--goal-flags '--out-of-rounds wait'` to count it as before.
 Interventions in reports from before that change are not comparable on this
 point.
 
+## Reading the scorecard
+
+- `of them never got a worker` is the part of `failed` without a single
+  attempt: every pool the run was allowed to use was full or closed. Nothing
+  was tried, so judge the work by `success once started`. Scorecards from
+  before 27 Dec 2026 have neither figure; the trend shows a dash for them.
+- `not: … (by the router's rule)`: scorecards from before 27 Dec 2026 counted
+  most `expiring-soon` picks as `other`, because the reason text had come to
+  open with other notes. Do not compare that split across the date.
+
 ## Rules for changing it
 
 - Do not change a task, its hidden tests or a program between evals unless
