@@ -1,7 +1,7 @@
 // Durable, ordered workflow events. The JSONL file is the replay source of
 // truth; state.json only stores the last committed sequence for quick display.
 
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { appendFileSync, closeSync, openSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const EVENT_SCHEMA_VERSION = 1;
@@ -12,9 +12,14 @@ export function eventsPath(runDir) {
 
 export function readEvents(runDir, { after = 0 } = {}) {
   const path = eventsPath(runDir);
-  if (!existsSync(path)) return [];
+  let text;
+  // Read without asking first: the file can go with its whole run in between.
+  try { text = readFileSync(path, 'utf8'); } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw error;
+  }
   const out = [];
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
+  for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
       const event = JSON.parse(line);

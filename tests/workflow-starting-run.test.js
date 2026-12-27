@@ -11,7 +11,8 @@
 import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -19,6 +20,7 @@ import * as shortIdModule from '../src/workflow/short-id.js';
 import { runWorkflowWatch } from '../src/workflow/watch-cli.js';
 import * as dashboardModule from '../src/workflow/dashboard.js';
 import { renderDetails } from '../src/workflow/dashboard-details.js';
+import { activeDashboardRows, catalogRows } from '../src/workflow/dashboard-rows.js';
 import * as launchModule from '../src/workflow/cli-launch.js';
 import { createV2GoalDocument, createV2State } from '../src/workflow/v2-state.js';
 import { processIdentity } from '../src/workflow/v2-process.js';
@@ -378,5 +380,57 @@ test('launchDetachedGoal waits only while its real child lives: an exited child 
     if (previousHome === undefined) delete process.env.BULLSWARM_HOME;
     else process.env.BULLSWARM_HOME = previousHome;
     h.cleanup();
+  }
+});
+
+test('a run folder that goes away while the runs are read is left out, and no command fails over it', (t) => {
+  // 28 Dec: old runs were packed away while three runs started; each ended with ENOENT.
+  const { dir, cleanup } = home(); t.after(cleanup);
+  const root = join(dir, 'workflows'); mkdirSync(join(root, 'wf-mstart2-abcdef'), { recursive: true });
+  writeFileSync(join(root, 'wf-mstart2-abcdef', 'state.json'), JSON.stringify({ schemaVersion: 'bullswarm.workflow.state.v2', runId: 'wf-mstart2-abcdef', shortId: 'abc234', lifecycle: { status: 'completed' } }));
+  // The name is still in the listing and the folder is not there any more.
+  for (const name of ['wf-mstart1-aaaaaa', 'wf-mstart3-cccccc', 'zz-other']) symlinkSync(join(dir, 'gone'), join(root, name));
+  assert.deepEqual(listRuns(dir).map((run) => run.runId), ['wf-mstart2-abcdef']);
+  assert.equal(shortIdModule.resolveRunId(dir, 'abc234')?.runId, 'wf-mstart2-abcdef');
+  assert.equal(shortIdModule.resolveRunId(dir, 'zzz999'), null);
+  const cli = spawnSync(process.execPath, [BIN, 'workflow', 'runs', 'list', '--all', '--json'], { encoding: 'utf8', env: { ...process.env, BULLSWARM_HOME: dir } });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.doesNotMatch(cli.stderr + cli.stdout, /ENOENT/);
+});
+
+test('a run that goes just before one of its files is read does not stop a list or a look-up', (t) => {
+  const read = fs.readFileSync;
+  t.after(() => { fs.readFileSync = read; syncBuiltinESMExports(); });
+  const readers = {
+    listRuns: (dir) => listRuns(dir),
+    resolveRunId: (dir) => shortIdModule.resolveRunId(dir, 'zzz999') ?? [],
+    dashboardRows: (dir) => dashboardRows(dir, { all: true }),
+    catalogRows: (dir) => catalogRows(dir),
+    activeDashboardRows: (dir) => activeDashboardRows(dir),
+  };
+  for (const [name, reader] of Object.entries(readers)) {
+    for (const file of ['state.json', 'cancellation.json', 'events.jsonl', 'result.json']) {
+      const { dir, cleanup } = home(); t.after(cleanup);
+      const make = (id, shortId, status) => {
+        const run = join(dir, 'workflows', id); mkdirSync(run, { recursive: true });
+        writeFileSync(join(run, 'state.json'), JSON.stringify({ schemaVersion: 'bullswarm.workflow.state.v2', runId: id, shortId, lifecycle: { status, startedAt: '2026-12-28T00:00:00.000Z' } }));
+        writeFileSync(join(run, 'cancellation.json'), '{"requested":true}');
+        writeFileSync(join(run, 'events.jsonl'), '{"sequence":1,"type":"x"}\n');
+        if (status === 'completed') writeFileSync(join(run, 'result.json'), '{}');
+        return run;
+      };
+      const going = make('wf-mgoing1-abcdef', 'abc234', name === 'activeDashboardRows' ? 'running' : 'completed');
+      make('wf-mstays1-abcdef', 'abc235', 'completed');
+      fs.readFileSync = (path, ...rest) => {
+        if (path === join(going, file)) rmSync(going, { recursive: true, force: true });
+        return read(path, ...rest);
+      };
+      syncBuiltinESMExports();
+      let rows;
+      assert.doesNotThrow(() => { rows = reader(dir); }, `${name}, gone before ${file}`);
+      if (['listRuns', 'dashboardRows', 'catalogRows'].includes(name)) assert.ok(rows.some((row) => row.runId === 'wf-mstays1-abcdef'), `${name}, ${file}: the other run is listed`);
+      if (name === 'listRuns' && file === 'state.json') assert.equal(rows.length, 1, 'a run without anything left is no legacy run');
+      fs.readFileSync = read; syncBuiltinESMExports();
+    }
   }
 });

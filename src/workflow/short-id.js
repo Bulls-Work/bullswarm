@@ -164,6 +164,12 @@ export function newRunId() {
   return `wf-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
 }
 
+// A run folder can go while the others are read: somebody deletes or packs old
+// runs. That is no fault of the command that is reading, so it is left out.
+function isRunFolder(dir) {
+  try { return statSync(dir).isDirectory(); } catch { return false; }
+}
+
 /**
  * Resolve a short ID or a full runId to the full runId by scanning
  * `~/.bullswarm/workflows/`. The runs root holds one subdirectory per
@@ -195,7 +201,7 @@ export function resolveRunId(bullswarmDir, token) {
   let match = null;
   for (const name of readdirSync(runsRoot)) {
     const dir = join(runsRoot, name);
-    if (!statSync(dir).isDirectory()) continue;
+    if (!isRunFolder(dir)) continue;
     const sf = join(dir, 'state.json');
     if (!existsSync(sf)) continue;
     let state;
@@ -226,9 +232,10 @@ export function listRuns(bullswarmDir) {
   const out = [];
   for (const name of readdirSync(runsRoot).sort()) {
     const dir = join(runsRoot, name);
-    if (!statSync(dir).isDirectory()) continue;
-    if (!name.startsWith('wf-')) continue;
-    out.push(runEntry(name, dir));
+    if (!name.startsWith('wf-') || !isRunFolder(dir)) continue;
+    const entry = runEntry(name, dir);
+    if (!entry.shortId && !isRunFolder(dir)) continue;   // it went while it was read
+    out.push(entry);
   }
   return out;
 }
