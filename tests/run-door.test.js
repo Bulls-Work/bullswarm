@@ -232,6 +232,35 @@ test('a pool whose other reason ends within the wait for a cool-off is waited fo
   assert.equal((await ask([connector('acme-2', cool(135))])).code, 3, 'and no longer');
 });
 
+test('what a later look can judge otherwise: nearly spent does not stop the wait, an old reading gives no time', async (t) => {
+  const { ask, started } = desk(t);
+  const at = (minutes) => iso(Date.now() + minutes * 60_000);
+  const nearly = { meterSnapshot: { five_hour: { utilization: 98, resets_at: at(7) } }, fiveHourUsedPct: 98, fiveHourResetsAt: at(7), usedPct: 98, pacingWindow: '5h', paceResetsAt: at(7), elapsedPct: 97.7 };
+  assert.equal((await ask([connector('acme-1', nearly), connector('acme-2', nearly)], ['--json'])).code, 3, 'nearly spent');
+  assert.equal((await ask([connector('acme-1', { ...nearly, throttleCool: { at: at(0), until: at(1), via: 'x' } })])).code, 0);
+  assert.equal(started.length, 1);
+  const old = { reserve: { pct: 30, window: 'weekly' }, usedPct: 67, pacingWindow: 'weekly', paceResetsAt: at(3000), meterCapturedAt: at(-60) };
+  const { code, verdict } = await ask([connector('acme-1', { ...old, hold: { until: at(30), reason: 'kept for tests', at: at(0) } })], ['--json']);
+  assert.deepEqual([code, verdict.retryAfter], [3, null]);
+  assert.match(verdict.opens[0], /^acme-1: at its reserve by an old meter reading, no time known$/);
+});
+
+test('a pool the caller names: a hold that lets pins through does not count, and nearly spent does not refuse', async (t) => {
+  const { ask, started } = desk(t);
+  const at = (minutes) => iso(Date.now() + minutes * 60_000);
+  const pinned = { hold: { until: at(72 * 60), reason: 'kept for tests', at: at(0), allowPinned: true } };
+  const cooling = { throttleCool: { at: at(0), until: at(1), via: 'x' } };
+  assert.equal((await ask([connector('acme-1', { ...pinned, ...cooling })])).code, 3, 'without the pin the hold counts');
+  assert.equal((await ask([connector('acme-1', { ...pinned, ...cooling })], ['--use-pool', 'acme-1'])).code, 0);
+  const spent = { meterSnapshot: { five_hour: { utilization: 100, resets_at: at(120) } } };
+  const { verdict } = await ask([connector('acme-1', { ...pinned, ...spent })], ['--use-pool', 'acme-1', '--json']);
+  assert.ok(Math.abs(Date.parse(verdict.retryAfter) - Date.now() - 2 * HOUR) < 10_000, verdict.retryAfter);
+  const nearly = { meterSnapshot: { seven_day: { utilization: 99.5, resets_at: at(180) } }, usedPct: 99.5, pacingWindow: 'weekly', paceResetsAt: at(180) };
+  assert.equal((await ask([connector('acme-1', nearly)])).code, 3);
+  assert.equal((await ask([connector('acme-1', nearly)], ['--use-pool', 'acme-1'])).code, 0);
+  assert.equal(started.length, 2);
+});
+
 test('a lane no pool serves is explained by the run, not refused', async (t) => {
   const { ask, started } = desk(t);
   await ask([connector('acme-1', { lanes: ['build'] })]);

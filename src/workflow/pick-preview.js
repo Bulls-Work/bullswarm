@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { poolsAtCap, readCaps } from '../lib/caps.js';
 
 import { argvWithModel, connectorForStep } from '../lib/worker-argv.js';
-import { expiringSoonView, pickPool } from '../lib/route.js';
+import { expiringSoonView, pickPool, staleAdjusted } from '../lib/route.js';
 import { attachForecast, forecastRecord, inflightPenaltyFrom, poolMetersDir } from '../lib/forecast.js';
 import { poolsWithSlotFreed } from '../lib/spend.js';
 import { resolveLeanDecisionLog } from '../lib/state.js';
@@ -40,10 +40,15 @@ function roomAhead({ pools, action, effort, lane, now, routeFilter, drainingAmon
   const capable = prepare({ ignoreBurstGate: true });
   // Asked over every capable pool: one out for another reason can be nearly spent too.
   const draining = drainingAmong(capable);
-  const reasons = (pool) => [
-    signInPart(pool, now), spentWindowPart(pool, now), ...operatorLimitParts(pool, now, holdPins({ routeFilter })),
-    draining.has(pool.name) ? drainingPart(draining.get(pool.name)) : null, errorHoldPart(pool, now), coolPart(pool, now),
-  ].filter(Boolean);
+  const limits = (pool) => operatorLimitParts(pool, now, holdPins({ routeFilter }));
+  const reasons = (pool) => [signInPart(pool, now), spentWindowPart(pool, now), ...limits(pool), errorHoldPart(pool, now), coolPart(pool, now)].filter(Boolean);
+  // Two more that a later look can judge otherwise: nearly spent, and a
+  // reserve reached only by the charge for an old reading (staleAdjusted),
+  // which the next reading may end at any time.
+  const byForecast = (pool) => [
+    ...(draining.has(pool.name) ? [drainingPart(draining.get(pool.name))] : []),
+    ...(limits(staleAdjusted(pool, now)).length > limits(pool).length ? [['at its reserve by an old meter reading', null, false]] : []),
+  ];
   const opens = [];
   const backs = [];
   for (const pool of capable) {
@@ -51,14 +56,15 @@ function roomAhead({ pools, action, effort, lane, now, routeFilter, drainingAmon
       opens.push(`${pool.name}: closed (pool cap 0), until its owner raises the cap (bullswarm caps show)`);
       continue;
     }
-    const parts = reasons(pool);
+    const parts = [...reasons(pool), ...byForecast(pool)];
     const untimed = parts.find(([, back]) => back == null || back <= now);
     if (parts.length && !untimed) backs.push(Math.max(...parts.map(([, back]) => back)));
     else opens.push(`${pool.name}: ${untimed ? untimed[0] : 'refused by the router'}, no time known`);
   }
   // As dispatch: when every pool it could take is only cooling, the step waits
   // once for the soonest end within MARKED_THROTTLE_MAX_WAIT_MS and picks
-  // again from all of them. Worth it only when one is back by then.
+  // again from all of them. Worth it only when one is back by then; as there,
+  // the forecast does not count before the second pick.
   const ends = prepare({ ignoreCool: true }).map((pool) => Date.parse(pool.throttleCool?.until ?? ''));
   const soonest = Math.min(...ends);
   const waits = ends.length > 0 && ends.every((end) => end > now) && soonest - now <= MARKED_THROTTLE_MAX_WAIT_MS

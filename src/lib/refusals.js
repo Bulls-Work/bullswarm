@@ -15,7 +15,7 @@ export const BRAKE_MS = 30_000;
 const JOB_WINDOW_MS = 24 * 60 * 60_000;
 const CALLER_WINDOW_MS = 60 * 60_000;
 // The newest lines are enough for both counts: about 6,500 refusals, where
-// the busiest day seen had some 1,300.
+// the busiest day seen had some 1,300; beyond that a count starts lower.
 const TAIL_BYTES = 1024 * 1024;
 
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
