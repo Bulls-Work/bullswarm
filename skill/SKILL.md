@@ -53,8 +53,8 @@ user's rights. Use `--task-file` for long text. Options you will use:
   `interrupted`; the retry runs).
 
 Read the verdict. `ok: true`: read `outFile` (and `answer`) and check it before
-you use it. `refused: true` (exit 3): no pool had room; ask
-again only after `retryAfter`, or see `opens`. `ok: false`: inspect and report
+you use it. `refused: true` (exit 3): nothing started; ask
+again only after `retryAfter`, else see `why`. `ok: false`: inspect and report
 it; `failureKind` and `why` say what failed. `pool` and `model` ran it,
 `shortId` names the run, `details` the command for its record and cost. A build
 or chore run that changes no file (files git ignores count) fails

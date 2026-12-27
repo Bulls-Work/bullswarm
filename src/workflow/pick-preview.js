@@ -30,8 +30,8 @@ import { closedFirst, coolPart, drainingPart, errorHoldPart, heldEntry, modelPin
  * A pool is back when the last of its reasons ends; one with a reason that
  * has no end still to come (closed, signed out) has no time and is named in
  * `opens`. `wouldRefuse` is what `bullswarm run` does with it (door.js): false
- * when no pool could take the step on any day (a model or a lane none
- * offers), and when dispatch would wait out a rate-limit cool-off.
+ * when dispatch would wait out a rate-limit cool-off. `neverFits` says no pool
+ * could take the step on any day (a mode, a lane or a model none offers).
  */
 function roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, drainingAmong, capsPools }) {
   const prepare = (how) => prepareV2DispatchPools(pools, action, effort, { now, routeFilter, preferredModel: action.model ?? null, ...how });
@@ -71,7 +71,8 @@ function roomAhead({ pools, action, effort, lane, now, routeFilter, forecastOf, 
   const waits = ends.length > 0 && ends.every((end) => end > now) && soonest - now <= MARKED_THROTTLE_MAX_WAIT_MS
     && capable.some((pool) => !closed(pool) && reasons(pool).every(([, back]) => back != null && back <= soonest + COOL_STEP_JITTER_MS));
   return {
-    wouldRefuse: capable.length > 0 && !waits,
+    wouldRefuse: !waits,
+    ...(capable.length ? {} : { neverFits: true }),
     retryAfter: backs.length ? new Date(Math.min(...backs)).toISOString() : null,
     opens,
   };

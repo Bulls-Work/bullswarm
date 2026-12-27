@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `bullswarm run` also refuses a job at the door when no pool could ever take it: `--read-only` or `--connected-tools` on pools that do not offer it, a lane, a model or a tier none has. It used to leave a failed run. The answer says that only a change of the job or the pools helps; `--json` has `neverFits`.
+
 ## 0.44.0 — A job is refused at the door when every login is full
 
 - `bullswarm run` refuses a job at the door when every pool it may use is full, held or closed. Nothing starts and no run is recorded; it used to leave a failed run each time (1,902 in two weeks here). The answer names the earliest time there is room, also when one of the pools is closed, or says that no time is known and what each pool waits for. `--json` has `refused`, `retryAfter`, `opens`. **The exit code of such a refusal is 3; it was 1.** A job that would only wait for a free slot or a short cool-off starts as before.
