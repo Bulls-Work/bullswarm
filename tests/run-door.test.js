@@ -7,7 +7,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cmdRun, parseArgs } from '../src/cli.js';
+import { registerAssignment } from '../src/lib/assignments.js';
 import { acquireCallerSlot, writeCaps } from '../src/lib/caps.js';
+import { recordRefusal } from '../src/lib/refusals.js';
 import { scorecard } from '../bench/eval-suite/scorecard.mjs';
 
 const HOUR = 60 * 60_000;
@@ -160,4 +162,85 @@ test('a refusal log that cannot be written or read does not change the answer', 
   writeCaps(root, { pools: { 'acme-1': 0 } });
   writeFileSync(join(root, 'history'), 'a file where the folder should be');
   assert.equal((await ask([connector('acme-1')])).code, 3);
+});
+
+test('a hold, each reserved window, an error hold and a nearly spent week all count for the time', async (t) => {
+  const { ask } = desk(t);
+  const now = Date.now();
+  const [h1, h2, h72] = [now + HOUR, now + 2 * HOUR, now + 72 * HOUR];
+  const meter = (five, week, weekReset = h72) => ({
+    // The readings as src/lib/config.js puts them on a pool.
+    meterSnapshot: { five_hour: { utilization: five, resets_at: iso(h2) }, seven_day: { utilization: week, resets_at: iso(weekReset) } },
+    fiveHourUsedPct: five, fiveHourResetsAt: iso(h2), usedPct: week, pacingWindow: 'weekly', paceResetsAt: iso(weekReset),
+  });
+  const reserve = { reserve: { pct: 30, window: 'all' } };
+  const hold = { hold: { until: iso(h1), reason: 'kept for tests', at: iso(now) } };
+  const timeOf = async (extra) => { const { code, verdict } = await ask([connector('acme-1', extra)], ['--json']); assert.equal(code, 3, verdict.why); return verdict.retryAfter; };
+  assert.equal(await timeOf(hold), iso(h1));
+  assert.equal(await timeOf({ ...hold, ...meter(10, 80), ...reserve }), iso(h72), 'the reserve behind the hold');
+  assert.equal(await timeOf({ ...meter(80, 80), ...reserve }), iso(h72), 'the weekly window behind the 5-hour one');
+  assert.equal(await timeOf({ ...meter(80, 10), ...reserve }), iso(h2));
+  assert.equal(await timeOf({ errorHold: { until: iso(h1), at: iso(now), count: 5, kind: 'provider' } }), iso(h1));
+  assert.equal(await timeOf(meter(10, 99.5, now + 3 * HOUR)), iso(now + 3 * HOUR), 'a week that is nearly spent and ends soon');
+});
+
+test('a time already past is no time', async (t) => {
+  const { ask } = desk(t);
+  const past = iso(Date.now() - HOUR);
+  const { code, verdict } = await ask([connector('acme-1', {
+    reserve: { pct: 30, window: 'all' }, meterSnapshot: { seven_day: { utilization: 80, resets_at: past } }, usedPct: 80, pacingWindow: 'weekly', paceResetsAt: past,
+  })], ['--json']);
+  assert.deepEqual([code, verdict.retryAfter], [3, null], verdict.why);
+  assert.match(verdict.opens[0], /^acme-1: at its 30% reserve .*no time known$/);
+});
+
+test('a closed or held pool in a short cool-off is refused at once; an open one beside it is waited for', async (t) => {
+  const { root, ask, started } = desk(t);
+  writeCaps(root, { pools: { 'acme-1': 0 } });
+  const cool = (seconds) => ({ throttleCool: { at: iso(Date.now()), until: iso(Date.now() + seconds * 1000), via: 'x' } });
+  const hold = { hold: { until: iso(Date.now() + HOUR), reason: 'kept for tests', at: iso(Date.now()) } };
+  assert.equal((await ask([connector('acme-1', cool(60))])).code, 3);
+  assert.equal((await ask([connector('acme-2', { ...cool(60), ...hold })])).code, 3);
+  assert.equal((await ask([connector('acme-1', cool(60)), connector('acme-3', cool(65))])).code, 0);
+  assert.equal(started.length, 1);
+});
+
+test('a job that waits for a slot of a busy pool starts, and so does one whose look fails', async (t) => {
+  const { root, ask, started } = desk(t);
+  writeCaps(root, { pools: { 'acme-1': 1 } });
+  registerAssignment(root, { pool: 'acme-1', lane: 'analyze', effort: 'medium', source: 'run' });
+  const preview = await ask([connector('acme-1')], ['--dry-run', '--json']);
+  assert.deepEqual(preview.verdict.waitsForSlot, [{ pool: 'acme-1', running: 1, max: 1 }], 'the pool is busy');
+  assert.equal((await ask([connector('acme-1')])).code, 0);
+  const broken = connector('acme-2');
+  Object.defineProperty(broken, 'strategyAssignments', { enumerable: true, get() { throw new Error('unreadable'); } });
+  assert.equal((await ask([broken])).code, 0);
+  assert.equal(started.length, 2);
+});
+
+test('the same job is told apart by caller, folder, task, lane, effort and model; counts end after a day and an hour', (t) => {
+  const { root } = desk(t);
+  const request = { targetDir: '/w/a', taskText: 'look', lane: 'analyze', effort: 'low', model: null };
+  const now = Date.parse('2026-12-27T12:00:00Z');
+  const count = (extra = {}, caller = { name: 'lead', claudeSession: 's1' }, at = now) => recordRefusal(root, { request: { ...request, ...extra }, caller, failureKind: 'quota', retryAfter: null }, at);
+  assert.deepEqual(count({}, undefined, now - 25 * HOUR), { job: 1, caller: 1 });
+  assert.deepEqual(count({}, undefined, now - 23 * HOUR), { job: 2, caller: 1 });
+  assert.deepEqual(count({}, undefined, now), { job: 2, caller: 1 });
+  for (const [i, extra] of [{ targetDir: '/w/b' }, { taskText: 'other' }, { lane: 'build' }, { effort: 'high' }, { model: 'm' }].entries()) {
+    assert.deepEqual(count(extra), { job: 1, caller: 2 + i }, JSON.stringify(extra));
+  }
+  assert.deepEqual(count({ route: { pools: { use: ['acme-1'] } } }).job, 3, 'the pools it names do not matter');
+  assert.deepEqual(count({}, { name: 'photos', claudeSession: 's1' }), { job: 1, caller: 1 }, 'the --caller name goes first');
+  assert.deepEqual(count({}, { claudeSession: 's2', cwd: '/w' }), { job: 1, caller: 1 });
+  assert.deepEqual(count({}, { claudeSession: 's3', cwd: '/w' }), { job: 1, caller: 1 }, 'else the session, not the folder');
+});
+
+test('a run a worker starts is refused too, and --dry-run says what a real run would do', async (t) => {
+  const { root, ask } = desk(t);
+  writeCaps(root, { pools: { 'acme-1': 0 } });
+  process.env.BULLSWARM_DEPTH = '1';
+  assert.equal((await ask([connector('acme-1')])).code, 3);
+  const { code, verdict } = await ask([connector('acme-1')], ['--dry-run', '--json']);
+  assert.deepEqual([code, verdict.wouldRefuse, verdict.refused], [1, true, undefined]);
+  assert.equal(readFileSync(join(root, 'history', 'refusals.jsonl'), 'utf8').trim().split('\n').length, 1, 'a preview is not counted');
 });

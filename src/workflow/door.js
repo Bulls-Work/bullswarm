@@ -6,7 +6,7 @@ import { callerIdentity } from '../lib/caller.js';
 import { noWaitRefusal } from '../lib/caps.js';
 import { BRAKE_AT, BRAKE_MS, REPEAT_AT, recordRefusal } from '../lib/refusals.js';
 import { runStepProgram } from '../lib/run-step.js';
-import { previewStepPick, waitsForCool } from './pick-preview.js';
+import { previewStepPick } from './pick-preview.js';
 import { normaliseProgramV3 } from './program-v3.js';
 
 /** The exit code of a refused job, as `bullswarm place` uses it when nothing qualifies. */
@@ -26,9 +26,8 @@ export async function refusedAtDoor({ home, request, pools, coreState, sleep = w
   try {
     if (noWaitRefusal(home, caller)) return null;
     const [action] = normaliseProgramV3(runStepProgram(request)).steps;
-    const look = { action, pools, targetDir: request.targetDir, now };
-    seen = await previewStepPick({ ...look, bullswarmDir: home, coreState, runReasoning: request.reasoning });
-    if (seen.ok || !seen.shut || waitsForCool(look)) return null;
+    seen = await previewStepPick({ action, pools, bullswarmDir: home, coreState, targetDir: request.targetDir, runReasoning: request.reasoning, now });
+    if (seen.ok || !seen.wouldRefuse) return null;
   } catch { return null; }
   const { failureKind, retryAfter, opens } = seen;
   const asked = recordRefusal(home, { request, caller, failureKind, retryAfter }, now);

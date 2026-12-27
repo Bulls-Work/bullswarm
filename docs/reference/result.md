@@ -11,7 +11,7 @@ Judge delegate output by content, not exit code. A clean process exit is not pro
 
 ## run --json
 
-`bullswarm run --json` prints one compact verdict object (about 50 lines) whose last field, `details`, names the run again. Without `--json` it prints an `OK`/`FAIL` summary that ends with `run: <shortId> · details: bullswarm workflow runs result <shortId>`, and, on `--dry-run`, the command and a `forecast:` line. Per-attempt cost (token classes, price sources, subscription share) is not in the verdict: read it with `bullswarm workflow runs result <shortId> --json`.
+`bullswarm run --json` prints one compact verdict object (about 50 lines) whose last field, `details`, names the run again. Without `--json` it prints an `OK`/`FAIL` summary that ends with `run: <shortId> · details: bullswarm workflow runs result <shortId>`, and, on `--dry-run`, the command and a `forecast:` line. A refused job prints `REFUSED` instead, with the time there is room, and no run id. Per-attempt cost (token classes, price sources, subscription share) is not in the verdict: read it with `bullswarm workflow runs result <shortId> --json`.
 
 ```bash
 # Dispatch one bounded task and print the verdict document.
@@ -40,7 +40,8 @@ bullswarm run --lane analyze --add-dir . --json "List every TODO in src/ with fi
 | `failureKind` | `null` on success; on failure: `quota`, `throttle`, `auth`, `provider`, `process`, `schema`, `stalled`, `not-produced`, `unavailable`, `depth` (the recursion guard refused the run), `capped` (`--no-wait`: the caller had no free slot, so the step did not start) |
 | `retryAfter` | on a usage limit whose reset is known: that reset, as an ISO time. It is known when the provider's line named it, or when the pool's own meter reads 95% or more on a window still running (that window's reset; a connector may set a lower level with `quotaMeterSpentPct`). Absent otherwise. Nothing is stored about the pool: the next pick reads its meters again |
 | `refused` | `true` when nothing was started because every pool the job may use was full, held or closed (exit 3). `failureKind` is `quota` or `unavailable`, `retryAfter` the earliest time one of them has room or `null` when no time is known, `runId`, `shortId` and `outFile` are `null` |
-| `opens` | with `refused`: one line for each pool without a known time, and what keeps it out |
+| `opens` | with `refused`, and on `--dry-run` when no pool can take the job: one line for each pool without a known time, and what keeps it out |
+| `wouldRefuse` | only on `--dry-run` when no pool can take the job: `true` when a real run would be refused now, `false` when it would start (it waits for a short cool-off, or names a model or lane no pool offers) |
 | `refusals`, `stopAsking` | with `refused`: `{ job, caller }`, how often this job was refused within a day and this caller within the hour; `stopAsking: true` from the third refusal of the job or the 20th of the caller |
 | `cancelled` | `true` when a workflow cancellation stopped the worker |
 | `dryRun` | `true` on `--dry-run`. Nothing was spawned, logged, or registered in the assignment ledger |

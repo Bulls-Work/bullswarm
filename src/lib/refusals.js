@@ -20,9 +20,9 @@ const TAIL_BYTES = 256 * 1024;
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 const file = (home) => join(home, 'history', 'refusals.jsonl');
 
-/** One caller: the agent session or pane that asks, else its name, else its folder. */
+/** One caller: its --caller name, as the caps match it, else its agent session, its pane or its folder. */
 export function callerKey(caller) {
-  return hash(caller?.claudeSession ?? caller?.herdrPane ?? caller?.name ?? caller?.cwd ?? null);
+  return hash(caller?.name ?? caller?.claudeSession ?? caller?.herdrPane ?? caller?.cwd ?? null);
 }
 
 /** One job of one caller. The pools it names are left out: a program often asks again on another login. */
@@ -52,15 +52,18 @@ function newestRows(home) {
  */
 export function recordRefusal(home, { request, caller, failureKind, retryAfter }, now = Date.now()) {
   const row = { at: new Date(now).toISOString(), job: jobKey(request, caller), caller: callerKey(caller), failureKind, retryAfter: retryAfter ?? null };
-  const since = (past, windowMs) => { const at = Date.parse(past.at); return at <= now && now - at < windowMs; };
-  const rows = newestRows(home);
+  const since = (past, windowMs) => { const at = Date.parse(past.at); return at - now < 60_000 && now - at < windowMs; };
+  // Written first, then counted, so jobs asked at the same moment see each other.
+  let rows = null;
   try {
     makeOwnerOnlyDir(join(home, 'history'));
     appendFileSync(file(home), `${JSON.stringify(row)}\n`, { mode: 0o600 });
+    rows = newestRows(home);
   } catch { /* the count is a help, not a condition */ }
+  rows ??= [...newestRows(home), row];
   return {
-    job: 1 + rows.filter((past) => past.job === row.job && since(past, JOB_WINDOW_MS)).length,
-    caller: 1 + rows.filter((past) => past.caller === row.caller && since(past, CALLER_WINDOW_MS)).length,
+    job: Math.max(1, rows.filter((past) => past.job === row.job && since(past, JOB_WINDOW_MS)).length),
+    caller: Math.max(1, rows.filter((past) => past.caller === row.caller && since(past, CALLER_WINDOW_MS)).length),
   };
 }
 
