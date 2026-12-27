@@ -237,7 +237,8 @@ function routingFacts(rows) {
     const reason = String(row.routing?.reason ?? '');
     // The router's own documented exceptions to "most behind": a pool whose
     // window resets soon is used first, and a pick needs 5h headroom.
-    const rule = /^expiring soon/.test(reason) ? 'expiring-soon' : /5h headroom/.test(reason) ? '5h-headroom' : 'other';
+    // The reason may open with other notes ("grok closed (pool cap 0) · expiring soon: …").
+    const rule = /(?:^|· )expiring soon\b/.test(reason) ? 'expiring-soon' : /5h headroom/.test(reason) ? '5h-headroom' : 'other';
     rules[rule] = (rules[rule] ?? 0) + 1;
     off.push({ ts: row.ts, picked: row.picked, rule, reason: reason.slice(0, 140) });
   }
@@ -372,11 +373,18 @@ function byKind(facts) {
     const list = kind === 'all' ? facts : facts.filter((f) => f.kind === kind);
     const done = list.filter((f) => f.outcome !== 'open');
     const success = done.filter((f) => f.outcome === 'success');
+    const failed = done.filter((f) => f.outcome === 'failed');
+    const neverStarted = failed.filter((f) => f.attempts === 0).length;
+    const started = success.length + failed.length - neverStarted;
     const wall = done.map((f) => f.wallMin).filter(Number.isFinite);
     out[kind] = {
       runs: list.length,
       success: success.length,
-      failed: done.filter((f) => f.outcome === 'failed').length,
+      failed: failed.length,
+      // Part of failed: no attempt was ever made (every allowed pool was full
+      // or closed), so no work failed and no tokens were spent.
+      neverStarted,
+      successRateOnceStarted: started ? round(success.length / started, 3) : null,
       cancelled: done.filter((f) => f.outcome === 'cancelled').length,
       stalled: list.filter((f) => f.stalled).length,
       open: list.length - done.length,
@@ -396,6 +404,8 @@ function trend(current, previous) {
   const pick = (s) => ({
     runs: s.runsByKind.all.runs,
     successRate: s.runsByKind.all.runs ? s.runsByKind.all.success / s.runsByKind.all.runs : null,
+    neverStarted: s.runsByKind.all.neverStarted ?? null,
+    successRateOnceStarted: s.runsByKind.all.successRateOnceStarted ?? null,
     wallMinP50: s.runsByKind.all.wallMinP50,
     tokensPerSuccessfulRun: s.runsByKind.all.tokensPerSuccessfulRun,
     outputTokensPerSuccessfulRun: s.runsByKind.all.outputTokensPerSuccessfulRun,
@@ -417,9 +427,9 @@ function markdown(card) {
   const lines = [];
   lines.push(`# Bullswarm scorecard ${card.window.from.slice(0, 10)} → ${card.window.until.slice(0, 10)}`, '');
   lines.push(`Measured from ${card.source.home} (${card.source.runDirs} run directories in the window, ${card.routing.dispatches} dispatch rows). Scorecard v${card.version}.`, '');
-  lines.push('Definitions: a run is in the window when it started in it. review = the goal starts with the word "Review" (the blind reviews leads launch; other reviews inside workflows count as workflow); task = any other run with one step (`bullswarm run`); workflow = the rest. success = result completed; failed = partial, interrupted, or abandoned (still marked running with no event for over a day); wall time counts every finished run (completed, partial, cancelled). v2 figures: a loop ended `continued` when its caller ended it after it ran out of rounds, `rounds-spent` when it ended itself (the default from the release that carries --out-of-rounds, or --out-of-rounds end before it); a stale episode is a saved attempt.stale warning at level 1; a strict review is any run with a checked answer carrying a boolean `passed` (first try = first per working directory); loop reviewer answers are findings lists without `passed` in runs that have a dry loop.', '');
-  lines.push('## Runs', '', '| kind | runs | success | failed | cancelled | stalled | open | wall p50 (min) | wall p90 (min) | tokens / successful run (all) | output tokens / successful run | API-equivalent USD |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
-  for (const [kind, s] of Object.entries(k)) lines.push(`| ${kind} | ${s.runs} | ${s.success} | ${s.failed} | ${s.cancelled} | ${s.stalled} | ${s.open} | ${s.wallMinP50 ?? '—'} | ${s.wallMinP90 ?? '—'} | ${s.tokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.outputTokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.apiUsdEquivalent} |`);
+  lines.push('Definitions: a run is in the window when it started in it. review = the goal starts with the word "Review" (the blind reviews leads launch; other reviews inside workflows count as workflow); task = any other run with one step (`bullswarm run`); workflow = the rest. success = result completed; failed = partial, interrupted, or abandoned (still marked running with no event for over a day); never got a worker = the part of failed without a single attempt; success once started leaves those and the cancelled runs out; wall time counts every finished run (completed, partial, cancelled). v2 figures: a loop ended `continued` when its caller ended it after it ran out of rounds, `rounds-spent` when it ended itself (the default from the release that carries --out-of-rounds, or --out-of-rounds end before it); a stale episode is a saved attempt.stale warning at level 1; a strict review is any run with a checked answer carrying a boolean `passed` (first try = first per working directory); loop reviewer answers are findings lists without `passed` in runs that have a dry loop.', '');
+  lines.push('## Runs', '', '| kind | runs | success | failed | of them never got a worker | success once started | cancelled | stalled | open | wall p50 (min) | wall p90 (min) | tokens / successful run (all) | output tokens / successful run | API-equivalent USD |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+  for (const [kind, s] of Object.entries(k)) lines.push(`| ${kind} | ${s.runs} | ${s.success} | ${s.failed} | ${s.neverStarted} | ${s.successRateOnceStarted == null ? '—' : `${round(100 * s.successRateOnceStarted)}%`} | ${s.cancelled} | ${s.stalled} | ${s.open} | ${s.wallMinP50 ?? '—'} | ${s.wallMinP90 ?? '—'} | ${s.tokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.outputTokensPerSuccessfulRun?.toLocaleString('en-US') ?? '—'} | ${s.apiUsdEquivalent} |`);
   lines.push('', 'Tokens per merged or accepted outcome: not recorded (Bullswarm does not know which outputs were merged).', '');
   const r = card.routing;
   lines.push('## Routing', '');
