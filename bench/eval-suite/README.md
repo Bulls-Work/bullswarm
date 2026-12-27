@@ -70,8 +70,9 @@ point.
 ## Reading the scorecard
 
 - `of them never got a worker` is the part of `failed` without a single
-  attempt: every pool the run was allowed to use was full or closed. Nothing
-  was tried, so judge the work by `success once started`. Scorecards from
+  attempt. Mostly every pool the run was allowed to use was full or closed; a
+  few were interrupted or abandoned before their first worker. Nothing was
+  tried, so judge the work by `success once started`. Scorecards from
   before 27 Dec 2026 have neither figure; the trend shows a dash for them.
 - `not: … (by the router's rule)`: scorecards from before 27 Dec 2026 counted
   most `expiring-soon` picks as `other`, because the reason text had come to

@@ -14,14 +14,15 @@ const AT = '2026-12-26T02:30:00.000Z';
 function home(t, runs, rows = []) {
   const dir = mkdtempSync(join(tmpdir(), 'bs-scorecard-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  runs.forEach(([status, attempts], i) => {
+  runs.forEach(([status, attempts, at = AT], i) => {
     const run = join(dir, 'workflows', `wf-${i}`);
     mkdirSync(run, { recursive: true });
     writeFileSync(join(run, 'state.json'), JSON.stringify({
       shortId: `r${i}`, intent: { goal: 'x', cwd: `/w/${i}` }, actions: [{ id: 'task' }],
-      lifecycle: { status, startedAt: AT, finishedAt: AT },
-      attempts: attempts.map((s, n) => ({ id: `task-${n}`, actionId: 'task', pool: 'p', status: s, startedAt: AT, finishedAt: AT })),
+      lifecycle: { status, startedAt: at, finishedAt: status === 'running' ? null : at },
+      attempts: attempts.map((s, n) => ({ id: `task-${n}`, actionId: 'task', pool: 'p', status: s, startedAt: at, finishedAt: at })),
     }));
+    writeFileSync(join(run, 'events.jsonl'), `${JSON.stringify({ type: 'run.started', at })}\n`);
   });
   writeFileSync(join(dir, 'decision-log-archive.jsonl'), rows.map((row) => `${JSON.stringify({ ts: AT, ...row })}\n`).join(''));
   return dir;
@@ -39,6 +40,12 @@ test('scorecard: a run that never got a worker is counted apart from work that f
   assert.match(run.stdout, /\| all \| 8 \| 3 \| 4 \| 3 \| 75% \| 1 \|/);
   const table = run.stdout.split('\n').filter((line) => /^\| (kind|all) |^\|---/.test(line)).slice(0, 3);
   assert.equal(new Set(table.map((line) => line.split('|').length)).size, 1, 'the table has as many headings as cells');
+});
+
+test('scorecard: a run still open is in neither figure; one abandoned before its first worker never got one', (t) => {
+  const dir = home(t, [['completed', ['completed']], ['running', []], ['running', [], '2026-12-20T02:00:00.000Z']]);
+  const all = scorecard({ home: dir, days: 14, until: UNTIL }).runsByKind.all;
+  assert.deepEqual([all.runs, all.open, all.failed, all.neverStarted, all.successRateOnceStarted], [3, 1, 1, 1, 1]);
 });
 
 test('scorecard: nothing started gives no rate, and an older scorecard shows none in the trend', (t) => {
