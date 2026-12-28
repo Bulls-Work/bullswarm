@@ -13,7 +13,7 @@
 
 import { watchOnce } from '../lib/watch.js';
 import { probeFreeModel } from '../lib/probe.js';
-import { createRunHeartbeat } from '../lib/run-heartbeat.js';
+import { createRunHeartbeat, createRunWaitLines } from '../lib/run-heartbeat.js';
 import { RUN_STEP_ID, runStepGoal, runStepProgram } from '../lib/run-step.js';
 import { dispatchV2Action } from './v2-dispatch.js';
 import { runV2AutonomousWorkflow } from './v2-runtime.js';
@@ -58,6 +58,7 @@ export async function runOneStep({ bullswarmDir, request, pools, parentEnv = pro
       goalDocument: runStepGoal(request),
       pools,
       runId: newRunId(),
+      onEvent: createRunWaitLines(dependencies.heartbeatWrite ? { write: dependencies.heartbeatWrite } : {}),
       parentEnv,
       initialPlannerResponse: {
         schemaVersion: PLANNER_RESPONSE, kind: 'program', summary: ONE_STEP_SUMMARY, program: runStepProgram(request),

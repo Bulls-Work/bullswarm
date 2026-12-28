@@ -7,12 +7,15 @@
 import './home-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { registerAssignment, releaseAssignment } from '../src/lib/assignments.js';
+import { createRunWaitLines } from '../src/lib/run-heartbeat.js';
 import { runStepGoal, runStepProgram, runStepRequest } from '../src/lib/run-step.js';
+import { runOneStep } from '../src/workflow/run-one-step.js';
 import { normaliseProgramV3 } from '../src/workflow/program-v3.js';
 
 const REPO = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -353,4 +356,98 @@ test('workflow runs lists a goal that starts with a folder by the words after th
   assert.ok(row, listed.stdout);
   assert.match(row, /Summarise the acme readme/);
   assert.doesNotMatch(row, /Work in \//);
+});
+
+// --- waiting for a slot (28 Dec: a run that waited 20 minutes was taken for a hanging one) ---
+
+test('run: a run that waits for a full pool says so on stderr, and when its worker starts', { timeout: 60_000 }, async (t) => {
+  const f = fixture(t);
+  writeFileSync(join(f.home, 'caps.json'), JSON.stringify({ version: 1, callers: {}, pools: { echo: 1 } }));
+  const busy = registerAssignment(f.home, { pool: 'echo', lane: 'analyze', effort: 'low', source: 'run' });
+  const childEnv = { ...process.env, BULLSWARM_HOME: f.home, BULLSWARM_NO_PACKAGED_PROVIDERS: '1' };
+  delete childEnv.BULLSWARM_DEPTH;
+  const child = spawn(process.execPath, [BIN, 'run', '--lane=analyze', '--prompt=acme', '--json'], { cwd: f.repo, env: childEnv });
+  t.after(() => child.kill());
+  let out = '', err = '';
+  child.stdout.on('data', (chunk) => { out += chunk; });
+  child.stderr.on('data', (chunk) => {
+    err += chunk;
+    if (/waiting for a free slot/.test(err)) releaseAssignment(f.home, busy.id);
+  });
+  // Without the line the slot is freed anyway, so the test fails instead of waiting for ever.
+  const late = setTimeout(() => releaseAssignment(f.home, busy.id), 15_000);
+  const code = await new Promise((resolve) => { child.on('close', resolve); });
+  clearTimeout(late);
+  assert.equal(code, 0, err);
+  assert.equal(JSON.parse(out).ok, true, 'stdout stays one JSON object');
+  assert.match(err, /waiting for a free slot: echo runs 1 of 1 · it starts by itself[^\n]*\nbullswarm run · started after \d+s of waiting/);
+  assert.equal(err.match(/waiting for a free slot/g).length, 1);
+  const free = bullswarm(f, ['run', '--lane=analyze', '--prompt=acme', '--json']);
+  assert.equal(free.status, 0, free.stderr);
+  assert.doesNotMatch(free.stderr, /waiting/);
+});
+
+test('run: the waiting line names the caller\'s own limit, and a changed count is no new line', () => {
+  const lines = []; let at = 0;
+  const say = createRunWaitLines({ write: (line) => lines.push(line), now: () => at });
+  say({ type: 'attempt.started', payload: {} });
+  assert.deepEqual(lines, [], 'a run that never waited says nothing');
+  say({ type: 'action.queued', payload: { kind: 'caller', group: 'acme-lead', max: 2, running: 2, ahead: 3 } });
+  say({ type: 'action.queued', payload: { kind: 'caller', group: 'acme-lead', max: 2, running: 2, ahead: 1 } });
+  say({ type: 'action.queued', payload: { kind: 'pool', pools: [{ pool: 'acme-1', running: 2, max: 1 }] } });
+  at = 1_200_000;
+  say({ type: 'attempt.started', payload: {} }); say({ type: 'attempt.started', payload: {} });
+  assert.equal(lines.length, 3, lines.join('\n'));
+  assert.match(lines[0], /caller acme-lead runs 2 of 2, and 3 waiting ahead/);
+  assert.match(lines[1], /acme-1 runs 2 of 1/);
+  assert.match(lines[2], /started after 20m of waiting/);
+});
+
+for (const [name, args] of [['a waiting line', []], ['a heartbeat', ['--heartbeat=1']]]) {
+  test(`run: ${name} that nobody can read (stderr closed) does not end the run`, { timeout: 60_000 }, async (t) => {
+    const f = fixture(t);
+    writeFileSync(join(f.home, 'caps.json'), JSON.stringify({ version: 1, callers: {}, pools: { echo: 1 } }));
+    const busy = registerAssignment(f.home, { pool: 'echo', lane: 'analyze', effort: 'low', source: 'run' });
+    const childEnv = { ...process.env, BULLSWARM_HOME: f.home, BULLSWARM_NO_PACKAGED_PROVIDERS: '1' };
+    delete childEnv.BULLSWARM_DEPTH;
+    const child = spawn(process.execPath, [BIN, 'run', '--lane=analyze', '--prompt=acme', '--json', ...args], { cwd: f.repo, env: childEnv });
+    child.stderr.destroy();
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    // Free the slot once the run has written that it waits.
+    const waits = () => { try { return readdirSync(join(f.home, 'workflows')).some((run) => /"action\.queued"/.test(readFileSync(join(f.home, 'workflows', run, 'events.jsonl'), 'utf8'))); } catch { return false; } };
+    const poll = setInterval(() => { if (waits()) { clearInterval(poll); setTimeout(() => releaseAssignment(f.home, busy.id), 1500); } }, 100);
+    t.after(() => { clearInterval(poll); child.kill(); });
+    const code = await new Promise((resolve) => { child.on('close', resolve); });
+    assert.equal(code, 0);
+    assert.equal(JSON.parse(out).ok, true);
+  });
+}
+
+test('run: a retry that waits for the same full pool again says so again', async (t) => {
+  const f = fixture(t);
+  const { request } = runStepRequest({ lane: 'analyze', prompt: 'look', 'add-dir': f.repo });
+  const lines = [];
+  await runOneStep({
+    bullswarmDir: f.home, request, pools: [],
+    dependencies: {
+      heartbeatWrite: (line) => lines.push(line),
+      dispatchV2Action: async (options) => {
+        const full = { kind: 'pool', pools: [{ pool: 'acme-1', running: 1, max: 1 }] };
+        const attempts = [1, 2].map((ordinal) => {
+          const at = new Date().toISOString();
+          const files = options.paths(ordinal);
+          writeFileSync(files.taskFile, options.taskText);
+          writeFileSync(files.outFile, 'looked\n');
+          const record = { ordinal, pool: 'acme-1', model: 'm', status: ordinal === 1 ? 'failed' : 'succeeded', startedAt: at, finishedAt: at, taskFile: files.taskFile, outFile: files.outFile, failureKind: ordinal === 1 ? 'interrupted' : null };
+          options.onQueued(full); options.onQueued(full);
+          options.onAttempt('started', record);
+          options.onAttempt('finished', record);
+          return record;
+        });
+        return { ok: true, status: 'succeeded', attempts, verdict: { ok: true, outFile: attempts[1].outFile } };
+      },
+    },
+  });
+  assert.deepEqual(lines.map((line) => (/waiting for a free slot: acme-1 runs 1 of 1/.test(line) ? 'waits' : /started after/.test(line) ? 'starts' : line)), ['waits', 'starts', 'waits', 'starts']);
 });

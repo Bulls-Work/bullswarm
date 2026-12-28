@@ -649,6 +649,7 @@ async function runV2Kernel({
           const ordinal = baseAttemptOrdinal + record.ordinal;
           currentAttemptId = `${action.id}-${ordinal}`;
           runtime.attempts = ordinal;
+          queuedSeen.delete(action.id);   // the wait is over; a retry that waits again says so again
           // The step reads as running while an attempt runs, with no failure.
           runtime.status = 'running';
           runtime.lastFailure = null;
